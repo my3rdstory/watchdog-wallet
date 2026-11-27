@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"watchdog-wallet/internal/corerpc"
@@ -23,6 +24,7 @@ const (
 	rpcErrNotFound   = -5
 	maxReorgReturns  = 3
 	msgReorgLimit    = "재조직 확인으로 세 번 돌아가도 블록 해시가 맞지 않는다"
+	abortTimeout     = 5 * time.Second // scanblocks "abort" 한 번의 시간 제한
 )
 
 // errReorg는 묶음 처리 중 재조직을 알아챘다는 신호다. 그 묶음은 저장하지 않고 6.5.3절의 4로 돌아간다.
@@ -30,9 +32,11 @@ var errReorg = errors.New("재조직 신호")
 
 // hooks는 일꾼이 진행 상황을 받는 곳이다.
 type hooks struct {
-	runID  func(id int64)
-	start  func(cursor int64) // 실행을 시작할 때 체크포인트
+	// begin은 실행 행이 생긴 직후 run_id와 시작 체크포인트를 한 번에 알린다.
+	begin  func(runID, cursor int64)
 	height func(cursor, target int64)
+	// backfill은 되짚기 진행을 알린다. active가 거짓이면 되짚기 중이 아니다(phase는 scan).
+	backfill func(active bool, cursor, target int64)
 }
 
 // run은 한 번의 실행이 들고 있는 메모리 상태다.
@@ -80,29 +84,29 @@ func errCode(err error) (string, int) {
 
 // runAccount는 계정 하나를 한 번 돌린다(규격 6.5.3절). 지웠거나 지우는 중이면 실행 행 없이 돌아온다.
 func (o *Options) runAccount(ctx context.Context, accountID int64, trigger string, hk hooks) {
-	acct, err := store.GetAccount(ctx, o.DB, accountID)
+	// 1단계(계정과 상태 읽기, 실행 행 만들기)는 취소에 끊기지 않게 한다. 막 시작한 실행에 취소가 와도
+	// 실행 행이 생기고, execute의 첫 확인이 cancelled로 닫는다(6.5.8절).
+	setup := context.WithoutCancel(ctx)
+	acct, err := store.GetAccount(setup, o.DB, accountID)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			o.Log.Error("동기화할 계정을 읽지 못했다", "account", accountID)
 		}
 		return
 	}
-	st, err := store.GetSyncState(ctx, o.DB, accountID)
+	st, err := store.GetSyncState(setup, o.DB, accountID)
 	if err != nil {
 		o.Log.Error("동기화 상태를 읽지 못했다", "account", accountID)
 		return
 	}
 	resumed := st.FirstSyncedAt == nil && st.CursorHeight >= 0
-	runID, err := store.CreateRun(ctx, o.DB, accountID, trigger, st.CursorHeight+1, resumed)
+	runID, err := store.CreateRun(setup, o.DB, accountID, trigger, st.CursorHeight+1, resumed)
 	if err != nil {
 		o.Log.Error("실행 기록을 만들지 못했다", "account", accountID)
 		return
 	}
-	if hk.runID != nil {
-		hk.runID(runID)
-	}
-	if hk.start != nil {
-		hk.start(st.CursorHeight)
+	if hk.begin != nil {
+		hk.begin(runID, st.CursorHeight)
 	}
 	began := time.Now()
 	o.Log.Info("동기화를 시작한다", "account", accountID, "run", runID, "start_height", st.CursorHeight+1)
@@ -120,16 +124,22 @@ func (o *Options) runAccount(ctx context.Context, accountID int64, trigger strin
 		o.Log.Info("동기화를 마쳤다", "account", accountID, "run", runID, "end_height", cur, "elapsed_ms", time.Since(began).Milliseconds())
 		return
 	}
-	if ctx.Err() != nil {
-		// 프로세스 종료: 실행 행과 last_error를 그대로 둔다(6.5.9절, 6.5.12절). 24장이 interrupted로 고친다.
-		o.Log.Info("동기화를 멈췄다", "account", accountID, "run", runID, "end_height", r.cursor)
-		return
-	}
-	text := describeErr(err)
 	end := r.cursor
 	if s, serr := store.GetSyncState(fin, o.DB, accountID); serr == nil {
 		end = s.CursorHeight
 	}
+	if ctx.Err() != nil {
+		// 사용자 취소든 프로세스 종료 신호든 cancelled로 마친다(6.5.8절). error 칸과 last_error는 건드리지 않는다.
+		// 행이 안 닫힌 채 남는 것은 kill -9처럼 이 코드가 돌지 못한 경우뿐이고, 그것은 시작할 때 이어받기(6.5.12절)가 interrupted로 고친다.
+		if ferr := store.FinishRunFailed(fin, o.DB, accountID, runID, "cancelled", end, ""); ferr != nil {
+			o.Log.Error("실행 기록을 마치지 못했다", "account", accountID, "run", runID)
+			return
+		}
+		o.Log.Info("동기화를 취소했다", "account", accountID, "run", runID, "end_height", end,
+			"elapsed_ms", time.Since(began).Milliseconds())
+		return
+	}
+	text := describeErr(err)
 	if ferr := store.FinishRunFailed(fin, o.DB, accountID, runID, "error", end, text); ferr != nil {
 		o.Log.Error("실행 기록을 마치지 못했다", "account", accountID, "run", runID)
 		return
@@ -147,11 +157,17 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 	r.keep, r.window, r.bf = st.KeepEnd, st.WindowEnd, st.Backfill
 	r.desc = [2]string{r.acct.DescExternal, r.acct.DescInternal}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	node, err := r.o.Node(ctx)
 	if err != nil {
 		return err
 	}
 	r.node = node
+	if err := ctx.Err(); err != nil { // 노드 팩토리가 돌아온 뒤에도 취소를 확인한다. 노드를 부르기 전에 끝낸다
+		return err
+	}
 
 	// 2. 노드 확인
 	bi, err := node.GetBlockchainInfo(ctx)
@@ -200,6 +216,9 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 		if returns > maxReorgReturns {
 			return errors.New(msgReorgLimit)
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		// 4. 재조직 확인
 		if r.cursor >= 0 {
 			ok, err := r.checkpointMatches(ctx)
@@ -239,6 +258,9 @@ func (r *run) sweep(ctx context.Context) error {
 		return err
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		tip, err := r.node.GetBlockCount(ctx)
 		if err != nil {
 			return err
@@ -263,6 +285,7 @@ func (r *run) sweep(ctx context.Context) error {
 
 // rollback은 맞는 기준점까지 되돌린다(규격 6.5.6절).
 func (r *run) rollback(ctx context.Context) error {
+	r.backfillProgress(false, 0, 0)
 	anchors, err := store.ListAnchors(ctx, r.o.DB, r.acct.ID)
 	if err != nil {
 		return err
@@ -307,6 +330,12 @@ func (r *run) rollback(ctx context.Context) error {
 	return nil
 }
 
+func (r *run) backfillProgress(active bool, cursor, target int64) {
+	if r.hk.backfill != nil {
+		r.hk.backfill(active, cursor, target)
+	}
+}
+
 func (r *run) progress() {
 	if r.hk.height != nil {
 		r.hk.height(r.cursor, r.tip)
@@ -319,26 +348,20 @@ func (r *run) batchErr(err error) error {
 	var ce *corerpc.Error
 	if errors.As(err, &ce) && ce.Kind == corerpc.KindRPC {
 		sig := false
-		logMsg := false
 		switch ce.Method {
 		case "getblockhash":
 			sig = ce.Code == rpcErrOutOfRange
 		case "getblockheader":
 			sig = ce.Code == rpcErrNotFound || strings.Contains(ce.Message, "not in main chain")
-			logMsg = true // 인자가 블록 해시 하나라 문구에 비밀값이 들어갈 수 없다
 		case "getdescriptoractivity":
 			// scanobjects를 해석하지 못할 때의 오류 문구에는 키 조각이 들어갈 수 있어 문구를 로그에 넣지 않는다(6.2.9절).
 			sig = (ce.Code == rpcErrNotFound && strings.Contains(ce.Message, "Block not found")) ||
 				(ce.Code == rpcErrOutOfRange && strings.Contains(ce.Message, "not in main chain"))
 		}
 		if sig {
-			if logMsg {
-				r.o.Log.Info("활성 체인 밖 블록이라 묶음을 버린다", "account", r.acct.ID, "run", r.runID,
-					"rpc_method", ce.Method, "rpc_code", ce.Code, "rpc_message", ce.Message)
-			} else {
-				r.o.Log.Info("활성 체인 밖 블록이라 묶음을 버린다", "account", r.acct.ID, "run", r.runID,
-					"rpc_method", ce.Method, "rpc_code", ce.Code)
-			}
+			// 코어 오류 문구는 로그에 남기지 않는다(6.2.9절).
+			r.o.Log.Info("활성 체인 밖 블록이라 묶음을 버린다", "account", r.acct.ID, "run", r.runID,
+				"rpc_method", ce.Method, "rpc_code", ce.Code)
 			return errReorg
 		}
 	}
@@ -380,6 +403,10 @@ func (r *run) ensureDerived(ctx context.Context, b, upto int) error {
 
 func (r *run) finishBackfill(ctx context.Context) error {
 	for r.bf != nil {
+		r.backfillProgress(true, r.bf.CursorHeight, r.bf.TargetHeight)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		start := r.bf.CursorHeight + 1
 		if start > r.bf.TargetHeight {
 			return errors.New("되짚기 상태가 맞지 않는다")
@@ -389,6 +416,7 @@ func (r *run) finishBackfill(ctx context.Context) error {
 			return err
 		}
 	}
+	r.backfillProgress(false, 0, 0)
 	return nil
 }
 
@@ -421,11 +449,15 @@ func (r *run) pause(ctx context.Context) error {
 	}
 }
 
+// scan은 scanblocks "start"를 부르고 결과를 돌려준다. 실행 ctx가 취소됐으면 결과가 있어도 ctx.Err()를 돌려준다.
 func (r *run) scan(ctx context.Context, objs []corerpc.ScanObject, start, end int64) (*corerpc.ScanBlocksResult, error) {
-	res, err := r.node.ScanBlocksStart(ctx, objs, start, end)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	res, err := r.startScan(ctx, objs, start, end)
 	if err != nil {
 		var ce *corerpc.Error
-		if errors.As(err, &ce) && strings.Contains(ce.Message, scanBusyMarker) {
+		if ctx.Err() == nil && errors.As(err, &ce) && strings.Contains(ce.Message, scanBusyMarker) {
 			t := time.NewTimer(r.o.ScanBusyRetry)
 			select {
 			case <-t.C:
@@ -433,8 +465,12 @@ func (r *run) scan(ctx context.Context, objs []corerpc.ScanObject, start, end in
 				t.Stop()
 				return nil, ctx.Err()
 			}
-			res, err = r.node.ScanBlocksStart(ctx, objs, start, end)
+			res, err = r.startScan(ctx, objs, start, end)
 		}
+	}
+	// 취소됐으면 오류든 completed든 그 묶음은 버린다. 노드가 abort를 무시하고 completed:true로 끝낼 수 있다.
+	if cerr := ctx.Err(); cerr != nil {
+		return nil, cerr
 	}
 	if err != nil {
 		return nil, err
@@ -443,6 +479,77 @@ func (r *run) scan(ctx context.Context, objs []corerpc.ScanObject, start, end in
 		return nil, errors.New("scanblocks가 끝까지 돌지 못했다")
 	}
 	return res, nil
+}
+
+// startScan은 scanblocks "start" 한 번을 부른다(규격 6.5.8절).
+//
+// start 호출의 ctx는 실행 ctx의 취소에 바로 끊기지 않게 WithoutCancel에서 파생한다. 호출 동안만 도는 감시 고루틴이
+// 실행 ctx가 취소되면 scanblocks "abort"를 한 번 보낸다. start가 아직 노드에 걸려 있는 동안에만 보내므로
+// (start가 돌아온 뒤에는 stop이 닫혀 보내지 않고, 돌아오기 전에는 우리 start가 노드의 스캔 자리를 쥐고 있다)
+// 다른 계정의 스캔을 멈추지 않는다. abort를 보낸 뒤 AbortGrace가 지나도 start가 돌아오지 않으면 start 호출의
+// ctx도 취소한다(종료 30초 상한). 이 함수는 감시 고루틴이 끝난 뒤에 돌아온다.
+func (r *run) startScan(ctx context.Context, objs []corerpc.ScanObject, start, end int64) (*corerpc.ScanBlocksResult, error) {
+	base := context.WithoutCancel(ctx)
+	callCtx, cancelCall := context.WithCancel(base)
+	defer cancelCall()
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		select {
+		case <-stop:
+			return
+		case <-ctx.Done():
+		}
+		select {
+		case <-stop: // 취소와 start의 반환이 동시에 오면 abort를 보내지 않는다
+			return
+		default:
+		}
+		actx, cancelAbort := context.WithTimeout(base, abortTimeout)
+		ok, aerr := r.node.ScanBlocksAbort(actx)
+		cancelAbort()
+		if aerr != nil {
+			r.o.Log.Warn("scanblocks abort를 보내지 못했다", "account", r.acct.ID, "run", r.runID, "error_kind", errKind(aerr))
+		} else {
+			r.o.Log.Info("scanblocks abort를 보냈다", "account", r.acct.ID, "run", r.runID, "aborted", ok)
+		}
+		t := time.NewTimer(r.o.AbortGrace)
+		defer t.Stop()
+		select {
+		case <-stop:
+		case <-t.C:
+			r.o.Log.Warn("abort 뒤에도 scanblocks가 돌아오지 않아 호출을 끊는다", "account", r.acct.ID, "run", r.runID)
+			cancelCall()
+		}
+	}()
+	res, err := r.node.ScanBlocksStart(callCtx, objs, start, end)
+	close(stop)
+	wg.Wait()
+	if ctx.Err() != nil {
+		if err != nil {
+			r.o.Log.Info("scanblocks start가 돌아왔다", "account", r.acct.ID, "run", r.runID, "error_kind", errKind(err))
+		} else {
+			r.o.Log.Info("scanblocks start가 돌아왔다", "account", r.acct.ID, "run", r.runID, "completed", res.Completed)
+		}
+	}
+	return res, err
+}
+
+// errKind는 로그에 남길 오류 종류다. 문구는 넣지 않는다.
+func errKind(err error) string {
+	var ce *corerpc.Error
+	if errors.As(err, &ce) {
+		return ce.Kind.String()
+	}
+	if errors.Is(err, context.Canceled) {
+		return "canceled"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	return "other"
 }
 
 // batch는 묶음 하나를 처리한다(규격 6.5.4절). 본 훑기와 되짚기가 같다.
@@ -580,6 +687,9 @@ func (r *run) batch(ctx context.Context, backfill bool, start, end int64) error 
 	br.KeepEnd, br.WindowEnd, br.Backfill, br.Passes = newKeep, newWindow, newBF, newPasses
 	if !backfill {
 		br.SetCursor, br.CursorHeight, br.CursorHash = true, end, hBefore
+	}
+	if err := ctx.Err(); err != nil { // 저장하지 않은 묶음은 버린다
+		return err
 	}
 	if err := store.ApplyBatch(ctx, r.o.DB, br); err != nil {
 		return err

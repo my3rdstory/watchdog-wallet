@@ -76,6 +76,21 @@ func TestScanBlocksStart(t *testing.T) {
 	}
 }
 
+func TestScanBlocksAbort(t *testing.T) {
+	var resp string
+	var body map[string]any
+	c := syncServer(t, &resp, &body)
+	resp = `{"result":true,"error":null,"id":1}`
+	ok, err := c.ScanBlocksAbort(context.Background())
+	if err != nil || !ok || body["method"] != "scanblocks" || rawParams(t, body) != `["abort"]` {
+		t.Fatalf("%v %v %s", ok, err, rawParams(t, body))
+	}
+	resp = `{"result":false,"error":null,"id":1}`
+	if ok, err := c.ScanBlocksAbort(context.Background()); err != nil || ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+}
+
 func TestGetDescriptorActivity(t *testing.T) {
 	var resp string
 	var body map[string]any

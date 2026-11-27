@@ -448,8 +448,10 @@ func (s *server) accountDelete(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "계정을 지우는 중으로 표시하지 못했다", err)
 		return
 	}
-	// 6.4.7절 1단계의 대기 줄 정리. 2단계는 22장에서는 취소하지 않고 끝날 때까지 기다린다(24장에서 취소로 바꾼다).
+	// 6.4.7절 1단계의 대기 줄 정리, 2단계의 취소(6.5.8절)와 기다림. Remove가 대기 줄을 비운 뒤라
+	// Cancel은 돌고 있는 실행만 취소하고, 도는 실행이 없으면 아무것도 하지 않는다.
 	s.sync.Remove(id)
+	s.sync.Cancel(id)
 	if !s.sync.WaitNotRunning(ctx, id, s.deleteWait) {
 		s.sync.Unblock(id)
 		if uerr := store.UnmarkDeleting(context.WithoutCancel(ctx), s.opts.DB, id); uerr != nil {

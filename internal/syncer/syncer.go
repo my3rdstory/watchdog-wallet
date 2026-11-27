@@ -22,6 +22,7 @@ type Node interface {
 	GetBlockHeader(ctx context.Context, hash string) (*corerpc.BlockHeader, error)
 	DeriveAddresses(ctx context.Context, desc string, start, end int) ([]string, error)
 	ScanBlocksStart(ctx context.Context, objs []corerpc.ScanObject, start, end int64) (*corerpc.ScanBlocksResult, error)
+	ScanBlocksAbort(ctx context.Context) (bool, error)
 	GetDescriptorActivity(ctx context.Context, hashes []string, objs []corerpc.ScanObject, includeMempool bool) ([]corerpc.ActivityEvent, error)
 }
 
@@ -42,6 +43,7 @@ type Options struct {
 	BatchPause    time.Duration // WATCHDOG_SCAN_BATCH_PAUSE_MS
 	Node          NodeFactory
 	ScanBusyRetry time.Duration // 기본 30초
+	AbortGrace    time.Duration // scanblocks abort를 보낸 뒤 start가 돌아오기를 기다리는 시간. 기본 5초. 넘으면 start 호출도 끊는다
 	SyncInterval  time.Duration // WATCHDOG_SYNC_INTERVAL. 0이면 자동 주기를 돌리지 않는다
 }
 
@@ -51,6 +53,9 @@ func (o *Options) normalize() {
 	}
 	if o.BatchBlocks < 1 {
 		o.BatchBlocks = 1000
+	}
+	if o.AbortGrace <= 0 {
+		o.AbortGrace = 5 * time.Second
 	}
 	if o.ScanBusyRetry <= 0 {
 		o.ScanBusyRetry = 30 * time.Second

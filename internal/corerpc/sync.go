@@ -72,6 +72,15 @@ func (c *Client) ScanBlocksStart(ctx context.Context, objs []ScanObject, start, 
 	return &r, nil
 }
 
+// ScanBlocksAbort는 scanblocks "abort"를 부른다. 진행 중인 스캔이 있어 멈추라고 했으면 true다.
+func (c *Client) ScanBlocksAbort(ctx context.Context) (bool, error) {
+	var ok bool
+	if err := c.Call(ctx, "scanblocks", []any{"abort"}, &ok); err != nil {
+		return false, err
+	}
+	return ok, nil
+}
+
 // ActivityEvent는 getdescriptoractivity 이벤트 하나다. Type은 "receive"나 "spend"다.
 // Height가 nil이면 멤풀 이벤트다. Address는 receive면 output_spk, spend면 prevout_spk의 주소다.
 type ActivityEvent struct {

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -132,6 +133,12 @@ func serve(stderr io.Writer) int {
 	}
 	defer closeStore() // 잠금(lock.Close)보다 먼저 실행된다
 
+	// 6.5.12절: 일꾼을 띄우기 전에 끝나지 않은 실행 행을 interrupted로 고친다. 실패하면 시작하지 않는다.
+	if err := recoverRuns(ctx, st.DB(), log); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+
 	worker := syncer.New(syncer.Options{
 		DB:           st.DB(),
 		Log:          log,
@@ -144,7 +151,18 @@ func serve(stderr io.Writer) int {
 	worker.Start(ctx)
 	var stopWorker sync.Once
 	stopSync := func() { stopWorker.Do(worker.Stop) }
-	defer stopSync() // DB를 닫기(closeStore) 전에 실행된다
+	syncAbandoned := false // 30초 안에 멈추지 않아 기다림을 포기했으면 true. 이때 defer가 다시 기다리지 않는다
+	defer func() {         // DB를 닫기(closeStore) 전에 실행된다
+		if !syncAbandoned {
+			stopSync()
+		}
+	}()
+
+	// 6.5.12절: 모든 계정을 ID 순서로 요청한다(trigger startup). HTTP 리스너를 열기 전에 끝낸다.
+	if _, err := requestStartup(ctx, st.DB(), worker, log); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 
 	handler, err := appweb.New(appweb.Options{
 		Network:          cfg.Network,
@@ -202,6 +220,12 @@ func serve(stderr io.Writer) int {
 		log.Info("종료 신호를 받았다")
 		// 신호를 받은 때부터 30초 하나 안에서 서버 정리와 DB 닫기를 끝낸다.
 		deadline := time.Now().Add(30 * time.Second)
+		// 돌던 동기화의 취소는 신호 ctx에서 이미 시작됐다(일꾼 ctx가 거기서 나온다). 서버 정리와 나란히 일꾼이 끝나기를 기다린다.
+		syncStopped := make(chan struct{})
+		go func() {
+			stopSync()
+			close(syncStopped)
+		}()
 		sctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(sctx); err != nil {
@@ -210,11 +234,48 @@ func serve(stderr io.Writer) int {
 				log.Error("서버를 닫지 못했다", "error", err)
 			}
 		}
-		stopSync()
+		select {
+		case <-syncStopped:
+		case <-time.After(time.Until(deadline)):
+			log.Warn("동기화가 30초 안에 멈추지 않아 DB를 닫고 끝낸다")
+			syncAbandoned = true
+		}
 		closeStore()
 		log.Info("종료한다", "remaining", time.Until(deadline).Round(time.Millisecond).String())
 	}
 	return 0
+}
+
+// recoverRuns는 끝나지 않은 실행 행을 interrupted로 고친다(규격 6.5.12절). 고친 행 수만 로그에 남긴다.
+func recoverRuns(ctx context.Context, db *sql.DB, log *slog.Logger) error {
+	n, err := store.InterruptOpenRuns(ctx, db)
+	if err != nil {
+		return err
+	}
+	log.Info("끝나지 않은 동기화 실행을 고쳤다", "interrupted", n)
+	return nil
+}
+
+// syncRequester는 동기화 요청을 받는 쪽이다. *syncer.Worker가 그렇다.
+type syncRequester interface {
+	Request(accountID int64, trigger string) syncer.RequestResult
+}
+
+// requestStartup은 지우는 중이 아닌 모든 계정을 ID 오름차순으로 trigger startup으로 요청한다(규격 6.5.12절).
+// 요청한 계정 수만 로그에 남긴다. 계정 목록을 읽지 못하면 오류를 돌려주고, serve는 시작하지 않는다.
+func requestStartup(ctx context.Context, db *sql.DB, w syncRequester, log *slog.Logger) (int, error) {
+	list, err := store.ListAccounts(ctx, db) // deleting = 0만, id 오름차순
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, a := range list {
+		if w.Request(a.ID, "startup") != syncer.Rejected {
+			n++
+		}
+	}
+	log.Info("시작할 때 동기화를 요청했다", "accounts", n)
+	return n, nil
 }
 
 // resetSecrets는 reset-secrets 하위 명령이다(규격 6.12.1절).

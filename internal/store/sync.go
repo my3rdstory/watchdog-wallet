@@ -527,6 +527,31 @@ func FinishRunFailed(ctx context.Context, db *sql.DB, accountID, runID int64, re
 	return tx.Commit()
 }
 
+// InterruptOpenRuns는 finished_at이 빈 실행 행을 모두 result = 'interrupted'로 고친다(규격 6.5.9절, 6.5.12절).
+// end_height에는 그 계정의 지금 cursor_height를 적는다. 한 트랜잭션이고, 고친 행 수를 돌려준다.
+// 프로세스를 시작할 때 일꾼을 띄우기 전에 한 번 부른다.
+func InterruptOpenRuns(ctx context.Context, db *sql.DB) (int64, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("끝나지 않은 실행을 고치지 못했다: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE sync_runs SET finished_at = ?, result = 'interrupted',
+  end_height = (SELECT s.cursor_height FROM sync_state s WHERE s.account_id = sync_runs.account_id)
+WHERE finished_at IS NULL`, nowNano())
+	if err != nil {
+		return 0, fmt.Errorf("끝나지 않은 실행을 고치지 못했다: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("끝나지 않은 실행을 고치지 못했다: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("끝나지 않은 실행을 고치지 못했다: %w", err)
+	}
+	return n, nil
+}
+
 // Run은 sync_runs 한 행이다.
 type Run struct {
 	ID, AccountID   int64
@@ -536,7 +561,7 @@ type Run struct {
 	Result          *string
 	StartHeight     int64
 	EndHeight       *int64
-	Resumed         bool
+	Resumed         bool // DB는 INTEGER 0/1. API는 정수로 내보낸다
 	ReorgRollbackTo *int64
 	Passes          []Pass
 	Error           *string

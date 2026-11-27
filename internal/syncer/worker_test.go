@@ -189,13 +189,13 @@ func TestWorkerStopCancelsRun(t *testing.T) {
 		t.Fatal("Stop이 끝나지 않는다")
 	}
 	runs, _ := store.ListRuns(context.Background(), e.st.DB(), &e.id, 0)
-	if len(runs) != 1 || runs[0].Result != nil || runs[0].FinishedAt != nil || runs[0].Error != nil {
-		t.Fatalf("실행 행이 끝나지 않은 채 남아야 한다: %+v", runs)
+	if len(runs) != 1 || runs[0].Result == nil || *runs[0].Result != "cancelled" || runs[0].FinishedAt == nil || runs[0].Error != nil {
+		t.Fatalf("실행 행이 cancelled로 끝나야 한다: %+v", runs)
 	}
 	if st, _ := store.GetSyncState(context.Background(), e.st.DB(), e.id); st.LastError != nil {
 		t.Fatal("last_error를 건드렸다")
 	}
-	if w.State(e.id) != "idle" {
+	if w.State(e.id) != "cancelled" {
 		t.Fatal(w.State(e.id))
 	}
 }
@@ -244,8 +244,18 @@ func TestSnapshotConsistent(t *testing.T) {
 	w.running = &Running{AccountID: e.id}
 	w.queue = w.queue[1:]
 	w.mu.Unlock()
+	// 실행 행이 아직 없으면 running은 null이고 그 계정이 대기 줄 맨 앞에 queued로 보인다.
 	st, states = w.Snapshot([]int64{e.id, 99})
-	if st.Running == nil || st.Running.HasRunID || st.Running.HasCursor || st.Running.HasTarget ||
+	if st.Running != nil || len(st.Queue) != 2 || st.Queue[0].AccountID != e.id ||
+		states[e.id] != "queued" || states[99] != "queued" {
+		t.Fatalf("%+v %v", st, states)
+	}
+	w.mu.Lock()
+	w.running.RunID, w.running.HasRunID = 4, true
+	w.running.CursorHeight, w.running.HasCursor = -1, true
+	w.mu.Unlock()
+	st, states = w.Snapshot([]int64{e.id, 99})
+	if st.Running == nil || st.Running.HasTarget || len(st.Queue) != 1 ||
 		states[e.id] != "running" || states[99] != "queued" {
 		t.Fatalf("%+v %v", st, states)
 	}

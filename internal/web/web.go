@@ -59,17 +59,18 @@ func New(o Options) (http.Handler, error) {
 }
 
 type server struct {
-	opts     Options
-	log      *slog.Logger
-	pages    map[string]*template.Template
-	static   fs.FS
-	pw       *auth.PasswordStore
-	sessions *auth.Sessions
-	hasher   *auth.Hasher
-	limiter  *auth.Limiter
-	schema   int
-	cookie   string
-	handler  http.Handler
+	opts      Options
+	log       *slog.Logger
+	pages     map[string]*template.Template
+	fragments map[string]*template.Template // layout 없이 돌려주는 조각
+	static    fs.FS
+	pw        *auth.PasswordStore
+	sessions  *auth.Sessions
+	hasher    *auth.Hasher
+	limiter   *auth.Limiter
+	schema    int
+	cookie    string
+	handler   http.Handler
 
 	chain      string           // 이 네트워크의 코어 chain 값(3.5절)
 	rpcPort    int              // 코어 RPC 기본 포트(3.5절)
@@ -118,12 +119,22 @@ func newServer(o Options) (*server, error) {
 			Node: SyncNodeFactory(o.DB, o.Secrets)})
 	}
 	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync"} {
-		t, err := template.ParseFS(appweb.FS, "templates/layout.html", "templates/"+name+".html")
+		files := []string{"templates/layout.html", "templates/" + name + ".html"}
+		if name == "sync" {
+			files = append(files, "templates/sync_fragment.html")
+		}
+		t, err := template.ParseFS(appweb.FS, files...)
 		if err != nil {
 			return nil, err
 		}
 		s.pages[name] = t
 	}
+	s.fragments = map[string]*template.Template{}
+	ft, err := template.ParseFS(appweb.FS, "templates/sync_fragment.html")
+	if err != nil {
+		return nil, err
+	}
+	s.fragments["sync_fragment"] = ft
 	if s.static, err = fs.Sub(appweb.FS, "static"); err != nil {
 		return nil, err
 	}
@@ -160,8 +171,10 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /accounts/{id}", page(s.protect(s.accountGet)))
 	mux.Handle("POST /accounts/{id}/delete", cop.Handler(page(s.protect(s.accountDelete))))
 	mux.Handle("POST /accounts/{id}/sync", cop.Handler(page(s.protect(s.accountSyncPost))))
+	mux.Handle("POST /accounts/{id}/sync/cancel", cop.Handler(page(s.protect(s.accountSyncCancelPost))))
 	mux.Handle("POST /sync/all", cop.Handler(page(s.protect(s.syncAllPost))))
 	mux.Handle("GET /sync", page(s.protect(s.syncGet)))
+	mux.Handle("GET /fragments/sync", page(s.protect(s.syncFragmentGet)))
 	mux.Handle("GET /api/accounts/{id}/utxos", page(s.protect(s.apiUTXOs)))
 	mux.Handle("GET /api/accounts/{id}/transactions", page(s.protect(s.apiTransactions)))
 	mux.Handle("GET /api/sync/status", page(s.protect(s.apiSyncStatus)))

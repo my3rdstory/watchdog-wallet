@@ -300,8 +300,8 @@ func TestContextCancel(t *testing.T) {
 	<-f.entered
 	cancel()
 	r := <-done
-	if r.Result != nil || r.FinishedAt != nil || r.Error != nil {
-		t.Fatalf("실행 행이 끝나지 않은 채 남아야 한다: %+v", r)
+	if r.Result == nil || *r.Result != "cancelled" || r.FinishedAt == nil || r.Error != nil {
+		t.Fatalf("실행 행이 cancelled로 끝나야 한다: %+v", r)
 	}
 	if st, _ := store.GetSyncState(context.Background(), e.st.DB(), e.id); st.LastError != nil {
 		t.Fatal("last_error를 건드렸다")
@@ -366,4 +366,51 @@ func TestTipGrowsDuringRun(t *testing.T) {
 	if n := e.n(t, `SELECT count(*) FROM utxos`); n != 1 {
 		t.Fatalf("utxos %d", n)
 	}
+}
+
+// 되짚기 도중 끊긴 첫 동기화는 저장된 cursor_height와 bf_*에서 이어 간다(규격 6.5.12절).
+// 남은 되짚기부터 마치고, 이미 훑은 구간을 다시 훑지 않으며, resumed가 1이다.
+func TestResumeMidBackfill(t *testing.T) {
+	f := newFake(20)
+	f.recv(3, 0, 995, "tx-1", 0, 1000)
+	f.recv(7, 0, 1500, "tx-2", 0, 2000)
+	e := newEnv(t, f, 2)
+	// 본 훑기 0~1, 2~3(탐색 창이 넓어짐), 되짚기 0~1은 성공, 되짚기 2~3에서 끊긴다.
+	boom := &corerpc.Error{Method: "scanblocks", Kind: corerpc.KindRPC, Code: -1, Message: "boom"}
+	f.scanErrs = []error{nil, nil, nil, boom}
+	mustErr(t, e, e.run(t), "scanblocks 실패")
+	st, _ := store.GetSyncState(context.Background(), e.st.DB(), e.id)
+	if st.Backfill == nil || st.Backfill.CursorHeight != 1 || st.Backfill.TargetHeight != 3 || st.CursorHeight != 3 || st.FirstSyncedAt != nil {
+		t.Fatalf("끊긴 상태 %+v bf %+v", st, st.Backfill)
+	}
+	f.mu.Lock()
+	first := len(f.scans)
+	orderBefore := len(f.order)
+	f.mu.Unlock()
+
+	r := e.run(t)
+	mustOK(t, r)
+	if !r.Resumed || r.StartHeight != 4 {
+		t.Fatalf("resumed %v, 시작 높이 %d", r.Resumed, r.StartHeight)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// 이어 가는 실행의 첫 scanblocks보다 앞서 getblockhash(체크포인트 높이 3)를 불러야 한다(6.5.3절 4).
+	hashAt, scanAt := -1, -1
+	for i, c := range f.order[orderBefore:] {
+		if c == "hash:3" && hashAt < 0 {
+			hashAt = i
+		}
+		if c == "scan" && scanAt < 0 {
+			scanAt = i
+		}
+	}
+	if hashAt < 0 || scanAt < 0 || hashAt > scanAt {
+		t.Fatalf("체크포인트 해시 확인이 첫 scanblocks보다 앞서야 한다: hash %d, scan %d, 순서 %v", hashAt, scanAt, f.order[orderBefore:])
+	}
+	got := f.scans[first]
+	if got.start != 2 || got.end != 3 || len(got.objs) != 1 || got.objs[0].Range != [2]int{1000, 1995} {
+		t.Fatalf("이어 가는 첫 요청은 남은 되짚기 2~3이어야 한다: %+v", got)
+	}
+	assertNoDoubleScan(t, append(append([]scanReq(nil), f.scans[:first-1]...), f.scans[first:]...))
 }

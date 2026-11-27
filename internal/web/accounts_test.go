@@ -526,7 +526,7 @@ func TestAccountPagesAndAPI(t *testing.T) {
 	if n := strings.Count(page, "data-address="); n != 20 {
 		t.Errorf("주소 행 %d", n)
 	}
-	if strings.Contains(page, "/send") || strings.Contains(page, "/sync/cancel") {
+	if strings.Contains(page, "/send") {
 		t.Error("뒤 장의 단추가 있다")
 	}
 

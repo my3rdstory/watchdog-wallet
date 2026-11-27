@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -816,5 +817,72 @@ func TestRollbackKeepsLowestInRun(t *testing.T) {
 	}
 	if ok, err := Recollecting(ctx, s.DB(), id); err != nil || !ok {
 		t.Fatalf("Recollecting %v %v", ok, err)
+	}
+}
+
+func TestInterruptOpenRuns(t *testing.T) {
+	s := open(t, t.TempDir(), "regtest")
+	defer s.Close()
+	ctx := context.Background()
+	a, err := InsertAccount(ctx, s.DB(), newAcct("tpub-int-a", "native_segwit"), addrs("ae", 10), addrs("ai", 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := InsertAccount(ctx, s.DB(), newAcct("tpub-int-b", "native_segwit"), addrs("be", 10), addrs("bi", 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a: 닫힌 실행 하나와 열린 실행 하나. b: 열린 실행 둘(비정상이지만 모두 고친다)
+	done, _ := CreateRun(ctx, s.DB(), a, "register", 0, false)
+	if err := FinishRunOK(ctx, s.DB(), a, done, 5); err != nil {
+		t.Fatal(err)
+	}
+	var before string
+	if err := s.DB().QueryRow(`SELECT finished_at FROM sync_runs WHERE id = ?`, done).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	openA, _ := CreateRun(ctx, s.DB(), a, "startup", 6, true)
+	openB1, _ := CreateRun(ctx, s.DB(), b, "manual", 0, false)
+	openB2, _ := CreateRun(ctx, s.DB(), b, "auto", 0, false)
+	if _, err := s.DB().Exec(`UPDATE sync_state SET cursor_height = 17 WHERE account_id = ?`, a); err != nil {
+		t.Fatal(err)
+	}
+	// b의 cursor_height는 기본값(-1)
+
+	n, err := InterruptOpenRuns(ctx, s.DB())
+	if err != nil || n != 3 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	type row struct {
+		fin, res sql.NullString
+		end      sql.NullInt64
+	}
+	read := func(id int64) row {
+		var r row
+		if err := s.DB().QueryRow(`SELECT finished_at, result, end_height FROM sync_runs WHERE id = ?`, id).Scan(&r.fin, &r.res, &r.end); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for _, c := range []struct {
+		id  int64
+		end int64
+	}{{openA, 17}, {openB1, -1}, {openB2, -1}} {
+		r := read(c.id)
+		if !r.fin.Valid || r.fin.String == "" || r.res.String != "interrupted" || !r.end.Valid || r.end.Int64 != c.end {
+			t.Errorf("run %d: %+v, end_height %d를 기대", c.id, r, c.end)
+		}
+	}
+	// 이미 닫힌 행은 그대로
+	if r := read(done); r.fin.String != before || r.res.String != "ok" || r.end.Int64 != 5 {
+		t.Errorf("닫힌 행이 바뀌었다: %+v", r)
+	}
+	// 다시 부르면 고칠 것이 없다
+	if n, err := InterruptOpenRuns(ctx, s.DB()); err != nil || n != 0 {
+		t.Fatalf("두 번째 n=%d err=%v", n, err)
+	}
+	// interrupted 행은 계정 상태에 오류로 번지지 않는다
+	if res, err := LastRunResult(ctx, s.DB(), a); err != nil || res == nil || *res != "interrupted" {
+		t.Fatalf("마지막 결과 %v %v", res, err)
 	}
 }

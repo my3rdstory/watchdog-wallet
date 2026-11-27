@@ -3,12 +3,14 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"watchdog-wallet/internal/corerpc"
 	"watchdog-wallet/internal/store"
 	"watchdog-wallet/internal/syncer"
 )
@@ -187,7 +189,7 @@ func TestSyncAPIs(t *testing.T) {
 	}
 	r0 := runs[0].(map[string]any)
 	if r0["account_id"] != float64(id) || r0["trigger"] != "register" || r0["result"] != "ok" ||
-		r0["end_height"] != float64(20) || r0["resumed"] != false || r0["error"] != nil || r0["reorg_rollback_to"] != nil {
+		r0["end_height"] != float64(20) || r0["resumed"] != float64(0) || r0["error"] != nil || r0["reorg_rollback_to"] != nil {
 		t.Fatalf("run %v", r0)
 	}
 	ps := r0["passes"].([]any)
@@ -259,7 +261,7 @@ func TestSyncAPIAuth(t *testing.T) {
 	}
 }
 
-// 일꾼이 도는 동안 지우면 기다리다 500으로 끝나고 deleting이 되돌려진다(6.4.7절).
+// 취소에 응하지 않는 실행이 도는 동안 지우면 취소하고 30초(시험에서는 짧게) 기다리다 500으로 끝나고 deleting이 되돌려진다(6.4.7절).
 func TestDeleteWaitTimeoutRestores(t *testing.T) {
 	e := newAcctEnv(t, true)
 	id := syncAcct(t, e, 0)
@@ -267,10 +269,7 @@ func TestDeleteWaitTimeoutRestores(t *testing.T) {
 	release := make(chan struct{})
 	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest",
 		Node: func(ctx context.Context) (syncer.Node, error) {
-			select {
-			case <-release:
-			case <-ctx.Done():
-			}
+			<-release // 취소에 응하지 않는 실행이다
 			return nil, syncer.ErrNoRPC
 		}})
 	w.Start(context.Background())
@@ -345,5 +344,379 @@ func TestSyncStatusNextAutoAndRecollecting(t *testing.T) {
 	}
 	if _, body := e.get("/accounts/" + ids); !strings.Contains(body, "다시 수집 중") || strings.Contains(body, "첫 동기화 중") {
 		t.Fatalf("다시 수집 화면 %s", body)
+	}
+}
+
+// 도는 실행을 지우면 취소하고 끝나기를 기다린 뒤 계정을 지운다(6.4.7절 2단계).
+func TestDeleteCancelsRunningSync(t *testing.T) {
+	e := newAcctEnv(t, true)
+	id := syncAcct(t, e, 0)
+	ids := strconv.FormatInt(id, 10)
+	entered := make(chan struct{}, 1)
+	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest",
+		Node: func(ctx context.Context) (syncer.Node, error) {
+			entered <- struct{}{}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}})
+	w.Start(context.Background())
+	t.Cleanup(w.Stop)
+	e.s.sync = w
+	e.s.deleteWait = 5 * time.Second
+	w.Request(id, "manual")
+	<-entered
+	wantLocation(t, "삭제", e.postPath("/accounts/"+ids+"/delete"), 303, "/")
+	if code, _ := e.get("/accounts/" + ids); code != 404 {
+		t.Fatalf("계정이 남았다 %d", code)
+	}
+	if st := w.Status(); st.Running != nil {
+		t.Fatal("실행이 남았다")
+	}
+}
+
+func TestSyncCancelRoute(t *testing.T) {
+	e := newAcctEnv(t, true)
+	id := syncAcct(t, e, 0)
+	ids := strconv.FormatInt(id, 10)
+	p := "/accounts/" + ids + "/sync/cancel"
+
+	// 로그인 없이는 /sync로 가지 않는다
+	if r := e.do(req{method: "POST", path: p}); r.Header.Get("Location") == "/sync" {
+		t.Fatal("로그인 없이 취소가 받아들여졌다")
+	}
+	// 서 있지 않으면 아무 일도 없이 303
+	wantLocation(t, "대기 아님", e.postPath(p), 303, "/sync")
+	if s := e.s.sync.State(id); s != "idle" {
+		t.Fatalf("상태 %s", s)
+	}
+	// 대기 줄에 있으면 빼고 cancelled
+	e.s.sync.Request(id, "manual")
+	wantLocation(t, "대기 중", e.postPath(p), 303, "/sync")
+	if q := e.s.sync.Status().Queue; len(q) != 0 {
+		t.Fatalf("queue %v", q)
+	}
+	st := e.apiJSON(t, "/api/sync/status", 200)
+	if s := st["accounts"].([]any)[0].(map[string]any)["state"]; s != "cancelled" {
+		t.Fatalf("state %v", s)
+	}
+	// 없는 계정, 잘못된 ID, 지우는 중인 계정은 404
+	wantStatus(t, "없는 계정", e.postPath("/accounts/999/sync/cancel"), 404)
+	wantStatus(t, "잘못된 ID", e.postPath("/accounts/abc/sync/cancel"), 404)
+	if err := store.MarkDeleting(context.Background(), e.s.opts.DB, id); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "지우는 중", e.postPath(p), 404)
+}
+
+// resumed는 JSON에 정수 0 또는 1로 나간다(규격 4.2절, AT-24-02/03).
+func TestAPIRunsResumedInteger(t *testing.T) {
+	e := newAcctEnv(t, true)
+	id := syncAcct(t, e, 0)
+	ctx := context.Background()
+	if _, err := store.CreateRun(ctx, e.s.opts.DB, id, "startup", 5, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateRun(ctx, e.s.opts.DB, id, "manual", 5, false); err != nil {
+		t.Fatal(err)
+	}
+	resp := e.do(req{method: "GET", path: "/api/sync/runs?account=" + strconv.FormatInt(id, 10), token: e.tok})
+	var raw struct {
+		Runs []map[string]json.RawMessage `json:"runs"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(raw.Runs) != 2 {
+		t.Fatalf("runs %d", len(raw.Runs))
+	}
+	// 새것부터: manual(0), startup(1)
+	if got := string(raw.Runs[0]["resumed"]); got != "0" {
+		t.Errorf("manual resumed = %s", got)
+	}
+	if got := string(raw.Runs[1]["resumed"]); got != "1" {
+		t.Errorf("startup resumed = %s", got)
+	}
+}
+
+func TestNewAPIRunning(t *testing.T) {
+	if newAPIRunning(nil) != nil {
+		t.Fatal("running이 없으면 nil")
+	}
+	// 실행 행이 생기기 전의 계정은 일꾼이 running으로 내보내지 않는다(syncer.Status). 목표 높이를 아직 모르면 percent 0
+	o := newAPIRunning(&syncer.Running{AccountID: 3, RunID: 5, CursorHeight: 9, HasRunID: true, HasCursor: true})
+	b, _ := json.Marshal(o)
+	if string(b) != `{"account_id":3,"run_id":5,"phase":"scan","cursor_height":9,"target_height":null,"percent":0,"backfill":null}` {
+		t.Errorf("목표 모름: %s", b)
+	}
+	// 본 훑기
+	o = newAPIRunning(&syncer.Running{AccountID: 1, RunID: 7, CursorHeight: 120, TargetHeight: 300,
+		HasRunID: true, HasCursor: true, HasTarget: true})
+	b, _ = json.Marshal(o)
+	if string(b) != `{"account_id":1,"run_id":7,"phase":"scan","cursor_height":120,"target_height":300,"percent":40.2,"backfill":null}` {
+		t.Errorf("본 훑기: %s", b)
+	}
+	// 되짚기 중에도 cursor_height, target_height는 본 훑기 값
+	o = newAPIRunning(&syncer.Running{AccountID: 1, RunID: 7, CursorHeight: 120, TargetHeight: 300,
+		HasRunID: true, HasCursor: true, HasTarget: true, InBackfill: true, BfCursor: 40, BfTarget: 120})
+	b, _ = json.Marshal(o)
+	if string(b) != `{"account_id":1,"run_id":7,"phase":"backfill","cursor_height":120,"target_height":300,"percent":33.9,"backfill":{"from_height":0,"cursor_height":40,"target_height":120}}` {
+		t.Errorf("되짚기: %s", b)
+	}
+}
+
+func TestProgressText(t *testing.T) {
+	cases := []struct {
+		r    syncer.Running
+		want string
+	}{
+		{syncer.Running{CursorHeight: 120, TargetHeight: 300, HasCursor: true, HasTarget: true}, "본 훑기 120 / 300 (40.2%)"},
+		{syncer.Running{CursorHeight: 299, TargetHeight: 299, HasCursor: true, HasTarget: true}, "본 훑기 299 / 299 (100.0%)"},
+		{syncer.Running{HasCursor: true, CursorHeight: 5}, "본 훑기 준비 중"},
+		{syncer.Running{HasCursor: true, CursorHeight: -1, TargetHeight: 300, HasTarget: true}, "본 훑기 없음 / 300 (0.0%)"},
+		{syncer.Running{TargetHeight: 300, HasTarget: true}, "본 훑기 없음 / 300 (0.0%)"},
+		{syncer.Running{}, "본 훑기 준비 중"},
+		{syncer.Running{CursorHeight: 120, TargetHeight: 300, HasCursor: true, HasTarget: true,
+			InBackfill: true, BfCursor: 40, BfTarget: 120}, "되짚기 40 / 120 (33.9%)"},
+	}
+	for _, c := range cases {
+		if got := progressText(&c.r); got != c.want {
+			t.Errorf("got %q want %q", got, c.want)
+		}
+	}
+}
+
+func renderFragment(t *testing.T, e *acctEnv, v *syncView) string {
+	t.Helper()
+	var sb strings.Builder
+	if err := e.s.fragments["sync_fragment"].ExecuteTemplate(&sb, "sync_fragment", v); err != nil {
+		t.Fatal(err)
+	}
+	return sb.String()
+}
+
+func TestSyncFragmentTemplate(t *testing.T) {
+	e := newAcctEnv(t, true)
+	out := renderFragment(t, e, &syncView{Running: "a: 본 훑기 120 / 300 (40.2%)", Every: "2s",
+		Accounts: []syncAcctRow{{ID: 4, Label: "a", State: "running"}}})
+	for _, want := range []string{`hx-get="/fragments/sync"`, `hx-trigger="every 2s"`, `hx-swap="outerHTML"`,
+		"본 훑기 120 / 300 (40.2%)", `action="/accounts/4/sync/cancel"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("조각에 %q 없음", want)
+		}
+	}
+	if strings.Contains(out, "<script") || strings.Contains(out, " onclick") {
+		t.Error("인라인 스크립트")
+	}
+	if !strings.Contains(renderFragment(t, e, &syncView{Every: "10s"}), `hx-trigger="every 10s"`) {
+		t.Error("10s 없음")
+	}
+}
+
+func TestSyncFragmentRoute(t *testing.T) {
+	e := newAcctEnv(t, true)
+	id := syncAcct(t, e, 0)
+	ids := strconv.FormatInt(id, 10)
+	// 로그인 필요
+	wantLocation(t, "로그인 없음", e.do(req{method: "GET", path: "/fragments/sync"}), 303, "/login")
+	r := e.do(req{method: "GET", path: "/fragments/sync", header: map[string]string{"HX-Request": "true"}})
+	wantStatus(t, "htmx", r, 401)
+	if r.Header.Get("HX-Redirect") != "/login" {
+		t.Errorf("HX-Redirect %q", r.Header.Get("HX-Redirect"))
+	}
+
+	// 쉴 때
+	code, frag := e.get("/fragments/sync")
+	if code != 200 {
+		t.Fatalf("status %d", code)
+	}
+	if strings.Contains(frag, "<html") || strings.Contains(frag, "<script") || strings.Contains(frag, "<head") {
+		t.Fatal("layout이나 스크립트가 들어갔다")
+	}
+	for _, want := range []string{`hx-trigger="every 10s"`, `hx-get="/fragments/sync"`, `hx-swap="outerHTML"`,
+		`id="sync-running"`, "없음", `action="/accounts/` + ids + `/sync/cancel"`} {
+		if !strings.Contains(frag, want) {
+			t.Errorf("쉴 때 조각에 %q 없음", want)
+		}
+	}
+
+	// 일꾼이 바쁠 때(대기 줄에 있다)
+	e.s.sync.Request(id, "manual")
+	_, frag = e.get("/fragments/sync")
+	if !strings.Contains(frag, `hx-trigger="every 2s"`) || !strings.Contains(frag, `id="sync-queue"`) {
+		t.Errorf("바쁠 때 조각: %s", frag)
+	}
+
+	// 보안 헤더는 다른 화면과 같다
+	a := e.do(req{method: "GET", path: "/fragments/sync", token: e.tok})
+	b := e.do(req{method: "GET", path: "/sync", token: e.tok})
+	for _, h := range []string{"Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy", "Cache-Control"} {
+		if a.Header.Get(h) != b.Header.Get(h) {
+			t.Errorf("%s 다름: %q %q", h, a.Header.Get(h), b.Header.Get(h))
+		}
+	}
+	if a.Header.Get("Content-Security-Policy") == "" {
+		t.Error("CSP 없음")
+	}
+}
+
+func TestSyncPageIncludesFragment(t *testing.T) {
+	e := newAcctEnv(t, true)
+	id := syncAcct(t, e, 0)
+	ids := strconv.FormatInt(id, 10)
+	_, body := e.get("/sync?notice=queued")
+	for _, want := range []string{`id="sync-notice"`, "대기 줄에 세웠다", `hx-get="/fragments/sync"`, `hx-trigger="every 10s"`,
+		`id="sync-running"`, `action="/accounts/` + ids + `/sync/cancel"`, "<html"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/sync에 %q 없음", want)
+		}
+	}
+	if strings.Index(body, "sync-notice") > strings.Index(body, "sync-fragment") {
+		t.Error("notice가 조각 밖 맨 위에 있지 않다")
+	}
+	if strings.Contains(body, "<script>") || strings.Contains(body, " onclick") {
+		t.Error("인라인 스크립트")
+	}
+	// 계정 요약의 취소 단추
+	_, body = e.get("/accounts/" + ids)
+	if !strings.Contains(body, `action="/accounts/`+ids+`/sync/cancel"`) {
+		t.Error("계정 요약에 취소 폼 없음")
+	}
+}
+
+// blockNode는 본 훑기의 첫 묶음에서 멈추는 노드다. 높이 20만 해시를 곧바로 돌려준다.
+type blockNode struct{ tip int64 }
+
+func (n blockNode) GetBlockchainInfo(context.Context) (*corerpc.BlockchainInfo, error) {
+	return &corerpc.BlockchainInfo{Chain: "regtest", Blocks: n.tip}, nil
+}
+func (n blockNode) GetNetworkInfo(context.Context) (*corerpc.NetworkInfo, error) {
+	return &corerpc.NetworkInfo{Version: 999999999}, nil
+}
+func (n blockNode) GetIndexInfo(context.Context) (*corerpc.IndexInfo, error) {
+	return &corerpc.IndexInfo{Present: true, Synced: true, BestBlockHeight: n.tip}, nil
+}
+func (n blockNode) GetBlockCount(context.Context) (int64, error) { return n.tip, nil }
+func (n blockNode) GetBlockHash(ctx context.Context, h int64) (string, error) {
+	if h == 20 {
+		return "h20", nil
+	}
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+func (n blockNode) GetBlockHeader(ctx context.Context, _ string) (*corerpc.BlockHeader, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+func (n blockNode) DeriveAddresses(_ context.Context, d string, start, end int) ([]string, error) {
+	out := []string{}
+	for i := start; i <= end; i++ {
+		out = append(out, fmt.Sprintf("fake-%s-%d", d, i))
+	}
+	return out, nil
+}
+func (n blockNode) ScanBlocksStart(ctx context.Context, _ []corerpc.ScanObject, _, _ int64) (*corerpc.ScanBlocksResult, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+func (n blockNode) ScanBlocksAbort(context.Context) (bool, error) { return false, nil }
+func (n blockNode) GetDescriptorActivity(ctx context.Context, _ []string, _ []corerpc.ScanObject, _ bool) ([]corerpc.ActivityEvent, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// runBlocked는 blockNode로 일꾼을 돌려 계정 id의 실행이 단계 조건에 닿을 때까지 기다린다.
+func runBlocked(t *testing.T, e *acctEnv, id int64, ready func(*syncer.Running) bool) {
+	t.Helper()
+	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest",
+		Node: func(context.Context) (syncer.Node, error) { return blockNode{tip: 300}, nil }})
+	w.Start(context.Background())
+	t.Cleanup(w.Stop)
+	e.s.sync = w
+	w.Request(id, "manual")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if r := w.Status().Running; r != nil && ready(r) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("실행이 기다리는 단계에 닿지 않았다")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// fragRunning은 조각의 #sync-running 문단 글을 돌려준다.
+func fragRunning(t *testing.T, e *acctEnv) string {
+	t.Helper()
+	_, frag := e.get("/fragments/sync")
+	const open = `<p id="sync-running">`
+	i := strings.Index(frag, open)
+	j := strings.Index(frag[i+1:], "</p>")
+	if i < 0 || j < 0 {
+		t.Fatalf("sync-running 없음: %s", frag)
+	}
+	return frag[i+len(open) : i+1+j]
+}
+
+func apiRunningOf(t *testing.T, e *acctEnv) map[string]any {
+	t.Helper()
+	m, ok := e.apiJSON(t, "/api/sync/status", 200)["running"].(map[string]any)
+	if !ok {
+		t.Fatal("running이 없다")
+	}
+	return m
+}
+
+func TestFragmentMatchesAPIRunning(t *testing.T) {
+	// 체크포인트가 없을 때(cursor -1)
+	e := newAcctEnv(t, true)
+	id := syncAcct(t, e, 0)
+	runBlocked(t, e, id, func(r *syncer.Running) bool { return r.HasTarget })
+	api := apiRunningOf(t, e)
+	if api["cursor_height"].(float64) != -1 || api["target_height"].(float64) != 300 || api["percent"].(float64) != 0 {
+		t.Fatalf("api %v", api)
+	}
+	var label string
+	if err := e.s.opts.DB.QueryRow(`SELECT label FROM accounts WHERE id=?`, id).Scan(&label); err != nil {
+		t.Fatal(err)
+	}
+	if got := fragRunning(t, e); got != label+": 본 훑기 없음 / 300 (0.0%)" {
+		t.Fatalf("조각 %q", got)
+	}
+
+	// 체크포인트 20에서 본 훑기
+	e = newAcctEnv(t, true)
+	id = syncAcct(t, e, 0)
+	seedChain(t, e, id)
+	runBlocked(t, e, id, func(r *syncer.Running) bool { return r.HasTarget })
+	api = apiRunningOf(t, e)
+	want := fmt.Sprintf("%s: 본 훑기 %d / %d (%.1f%%)", label, int(api["cursor_height"].(float64)),
+		int(api["target_height"].(float64)), api["percent"].(float64))
+	if api["phase"] != "scan" || api["cursor_height"].(float64) != 20 || api["target_height"].(float64) != 300 {
+		t.Fatalf("api %v", api)
+	}
+	if got := fragRunning(t, e); got != want || !strings.Contains(got, "본 훑기 20 / 300 (7.0%)") {
+		t.Fatalf("조각 %q, 기대 %q", got, want)
+	}
+
+	// 되짚기
+	e = newAcctEnv(t, true)
+	id = syncAcct(t, e, 0)
+	seedChain(t, e, id)
+	if _, err := e.s.opts.DB.Exec(`UPDATE sync_state SET bf_from_0=0, bf_to_0=5, bf_from_1=0, bf_to_1=5,
+  bf_cursor_height=40, bf_target_height=120 WHERE account_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	runBlocked(t, e, id, func(r *syncer.Running) bool { return r.InBackfill })
+	api = apiRunningOf(t, e)
+	bf := api["backfill"].(map[string]any)
+	want = fmt.Sprintf("%s: 되짚기 %d / %d (%.1f%%)", label, int(bf["cursor_height"].(float64)),
+		int(bf["target_height"].(float64)), api["percent"].(float64))
+	if api["phase"] != "backfill" || want != label+": 되짚기 40 / 120 (33.9%)" {
+		t.Fatalf("api %v, want %q", api, want)
+	}
+	if got := fragRunning(t, e); got != want {
+		t.Fatalf("조각 %q, 기대 %q", got, want)
 	}
 }

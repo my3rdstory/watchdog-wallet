@@ -1,0 +1,35 @@
+{{define "sync_fragment"}}<div id="sync-fragment" hx-get="/fragments/sync" hx-trigger="every {{.Every}}" hx-swap="outerHTML">
+<h2>진행 중</h2>
+<p id="sync-running">{{.Running}}</p>
+{{if .NextAuto}}<p id="sync-next-auto">다음 자동 동기화: {{.NextAuto}}</p>{{end}}
+<h2>대기 줄</h2>
+{{if .Queue}}
+<ul id="sync-queue">
+{{range .Queue}}<li>{{.Label}} <small>{{.Trigger}}</small></li>
+{{end}}</ul>
+{{else}}
+<p>비어 있다.</p>
+{{end}}
+<h2>계정</h2>
+{{if .Accounts}}
+<table id="sync-accounts">
+<thead><tr><th>계정</th><th>상태</th><th></th></tr></thead>
+<tbody>
+{{range .Accounts}}<tr><td>{{.Label}}</td><td>{{.State}}</td><td><form method="post" action="/accounts/{{.ID}}/sync/cancel"><button type="submit" class="secondary">취소</button></form></td></tr>
+{{end}}</tbody>
+</table>
+{{else}}
+<p>계정이 없다.</p>
+{{end}}
+<h2>최근 실행</h2>
+{{if .Runs}}
+<table>
+<thead><tr><th>계정</th><th>trigger</th><th>시작</th><th>끝</th><th>결과</th><th>시작 높이</th><th>끝 높이</th><th>오류</th></tr></thead>
+<tbody>
+{{range .Runs}}<tr><td>{{.Label}}</td><td>{{.Trigger}}</td><td>{{.StartedAt}}</td><td>{{.FinishedAt}}</td><td>{{.Result}}</td><td>{{.StartHeight}}</td><td>{{.EndHeight}}</td><td>{{.Error}}</td></tr>
+{{end}}</tbody>
+</table>
+{{else}}
+<p>실행 기록이 없다.</p>
+{{end}}
+</div>{{end}}

@@ -3,13 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"watchdog-wallet/internal/secret"
 	"watchdog-wallet/internal/store"
+	"watchdog-wallet/internal/syncer"
 )
 
 func TestVersion(t *testing.T) {
@@ -214,4 +218,87 @@ func TestServeRefusesMissingKey(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, secret.KeyFileName)); err == nil {
 		t.Fatal("키를 만들었다")
 	}
+}
+
+type recordRequester struct {
+	t      *testing.T
+	db     *sql.DB
+	ids    []int64
+	trigs  []string
+	reject map[int64]bool
+}
+
+func (r *recordRequester) Request(id int64, trigger string) syncer.RequestResult {
+	var open int
+	if err := r.db.QueryRow(`SELECT count(*) FROM sync_runs WHERE finished_at IS NULL`).Scan(&open); err != nil {
+		r.t.Fatal(err)
+	}
+	if open != 0 {
+		r.t.Errorf("요청 전에 끝나지 않은 실행 행이 %d개 남았다", open)
+	}
+	r.ids = append(r.ids, id)
+	r.trigs = append(r.trigs, trigger)
+	if r.reject[id] {
+		return syncer.Rejected
+	}
+	return syncer.Queued
+}
+
+// 시작할 때 이어받기(규격 6.5.12절): 끝나지 않은 실행을 interrupted로 고친 뒤,
+// 지우는 중이 아닌 모든 계정을 ID 오름차순으로 trigger startup으로 요청한다.
+func TestRecoverThenRequestStartup(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), store.DBFileName), "regtest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var ids []int64
+	for i, x := range []string{"tpub-a", "tpub-b", "tpub-c"} {
+		pre := string(rune('a' + i))
+		id, err := store.InsertAccount(ctx, st.DB(), store.NewAccount{Network: "regtest", Label: "계정 " + pre, ScriptType: "native_segwit",
+			Xpub: x, MasterFingerprint: "d34db33f", AccountPath: "84h/1h/0h", DescExternal: "desc-ext#aaaaaaaa", DescInternal: "desc-int#bbbbbbbb"},
+			addrs(pre+"e"), addrs(pre+"i"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	for _, id := range ids {
+		if _, err := store.CreateRun(ctx, st.DB(), id, "manual", 0, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.MarkDeleting(ctx, st.DB(), ids[1]); err != nil { // 지우는 중인 계정은 요청하지 않는다
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	if err := recoverRuns(ctx, st.DB(), log); err != nil {
+		t.Fatal(err)
+	}
+	rq := &recordRequester{t: t, db: st.DB()}
+	if n, err := requestStartup(ctx, st.DB(), rq, log); err != nil || n != 2 {
+		t.Fatalf("요청 수 %d, %v", n, err)
+	}
+	if !reflect.DeepEqual(rq.ids, []int64{ids[0], ids[2]}) || !reflect.DeepEqual(rq.trigs, []string{"startup", "startup"}) {
+		t.Fatalf("요청 %v %v", rq.ids, rq.trigs)
+	}
+	var n int
+	if err := st.DB().QueryRow(`SELECT count(*) FROM sync_runs WHERE result = 'interrupted'`).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("interrupted %d %v", n, err)
+	}
+	for _, want := range []string{"interrupted=3", "accounts=2"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("로그에 %q가 없다: %s", want, logs.String())
+		}
+	}
+}
+
+func addrs(prefix string) []string {
+	out := make([]string, store.FirstAddressCount)
+	for i := range out {
+		out[i] = prefix + "-" + string(rune('0'+i))
+	}
+	return out
 }

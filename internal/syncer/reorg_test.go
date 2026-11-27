@@ -422,7 +422,8 @@ func TestBatchErrMapping(t *testing.T) {
 	}
 	logs.Reset()
 	reorg(rpcErr("getblockheader", -5, "Block not found"))
-	if !strings.Contains(logs.String(), "rpc_message=") {
-		t.Fatalf("getblockheader 로그에 문구가 없다:\n%s", logs.String())
+	if out := logs.String(); !strings.Contains(out, "rpc_method=getblockheader") || !strings.Contains(out, "rpc_code=-5") ||
+		strings.Contains(out, "rpc_message") || strings.Contains(out, "Block not found") { // 6.2.9절: 코어 문구는 남기지 않는다
+		t.Fatalf("getblockheader 로그:\n%s", out)
 	}
 }

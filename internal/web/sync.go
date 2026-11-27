@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -79,6 +80,24 @@ func (s *server) accountSyncPost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, loc, http.StatusSeeOther)
 }
 
+// accountSyncCancelPost는 POST /accounts/{id}/sync/cancel이다(규격 6.5.8절). 바로 303 /sync를 돌려준다.
+func (s *server) accountSyncCancelPost(w http.ResponseWriter, r *http.Request) {
+	if !limitBody(w, r, defaultBodyLimit) {
+		return
+	}
+	a, found, err := s.loadAccount(r)
+	if err != nil {
+		s.serverError(w, "계정을 읽지 못했다", err)
+		return
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	s.sync.Cancel(a.ID)
+	http.Redirect(w, r, "/sync", http.StatusSeeOther)
+}
+
 func (s *server) syncAllPost(w http.ResponseWriter, r *http.Request) {
 	if !limitBody(w, r, defaultBodyLimit) {
 		return
@@ -110,36 +129,60 @@ type syncRunRow struct {
 	Error       string
 }
 
+type syncAcctRow struct {
+	ID    int64
+	Label string
+	State string
+}
+
 type syncView struct {
 	Notice   string
-	Running  string // 계정 이름, 없으면 "없음"
+	Running  string // 계정 이름과 진행률 문구, 없으면 "없음"
 	NextAuto string // 다음 자동 동기화 시각(UTC), 시작 전이면 빈 문자열
+	Every    string // HTMX 갱신 주기: 일꾼이 바쁘면 2s, 쉬면 10s(6.5.9절)
 	Queue    []syncQueueRow
+	Accounts []syncAcctRow
 	Runs     []syncRunRow
 }
 
-func (s *server) syncGet(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+// progressText는 6.5.9절의 진행률 문구다. 소수 첫째 자리까지 늘 한 자리로 쓴다.
+func progressText(r *syncer.Running) string {
+	p := r.Progress()
+	pct := strconv.FormatFloat(p.Percent, 'f', 1, 64)
+	if p.Backfill != nil {
+		return "되짚기 " + strconv.FormatInt(p.Backfill.CursorHeight, 10) + " / " +
+			strconv.FormatInt(p.Backfill.TargetHeight, 10) + " (" + pct + "%)"
+	}
+	if !r.HasTarget {
+		return "본 훑기 준비 중"
+	}
+	cur := "없음" // 체크포인트가 아직 없다(계정 화면과 같은 말)
+	if r.HasCursor && r.CursorHeight >= 0 {
+		cur = strconv.FormatInt(r.CursorHeight, 10)
+	}
+	return "본 훑기 " + cur + " / " + strconv.FormatInt(r.TargetHeight, 10) + " (" + pct + "%)"
+}
+
+// buildSyncView는 /sync와 /fragments/sync가 함께 쓰는 값이다. 일꾼의 상태는 한 번 찍은 사본으로 쓴다.
+func (s *server) buildSyncView(ctx context.Context) (*syncView, error) {
 	list, err := store.ListAccounts(ctx, s.opts.DB)
 	if err != nil {
-		s.serverError(w, "계정 목록을 읽지 못했다", err)
-		return
+		return nil, err
 	}
 	labels := make(map[int64]string, len(list))
+	ids := make([]int64, 0, len(list))
 	for _, a := range list {
 		labels[a.ID] = a.Label
+		ids = append(ids, a.ID)
 	}
-	v := &syncView{Running: "없음", Queue: []syncQueueRow{}, Runs: []syncRunRow{}}
-	switch r.URL.Query().Get("notice") {
-	case "queued":
-		v.Notice = msgNoticeQueued
-	case "already":
-		v.Notice = msgNoticeAlready
+	v := &syncView{Running: "없음", Every: "10s", Queue: []syncQueueRow{}, Accounts: []syncAcctRow{}, Runs: []syncRunRow{}}
+	st, states := s.sync.Snapshot(ids)
+	if st.Running != nil || len(st.Queue) > 0 {
+		v.Every = "2s"
 	}
-	st := s.sync.Status()
 	if st.Running != nil {
 		if l, ok := labels[st.Running.AccountID]; ok {
-			v.Running = l
+			v.Running = l + ": " + progressText(st.Running)
 		}
 	}
 	if !st.NextAuto.IsZero() {
@@ -150,10 +193,12 @@ func (s *server) syncGet(w http.ResponseWriter, r *http.Request) {
 			v.Queue = append(v.Queue, syncQueueRow{Label: l, Trigger: it.Trigger})
 		}
 	}
+	for _, a := range list {
+		v.Accounts = append(v.Accounts, syncAcctRow{ID: a.ID, Label: a.Label, State: states[a.ID]})
+	}
 	runs, err := store.ListRuns(ctx, s.opts.DB, nil, recentRunsShown)
 	if err != nil {
-		s.serverError(w, "실행 기록을 읽지 못했다", err)
-		return
+		return nil, err
 	}
 	for _, ru := range runs {
 		row := syncRunRow{Label: labels[ru.AccountID], Trigger: ru.Trigger, StartedAt: ru.StartedAt,
@@ -172,7 +217,39 @@ func (s *server) syncGet(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Runs = append(v.Runs, row)
 	}
+	return v, nil
+}
+
+func (s *server) syncGet(w http.ResponseWriter, r *http.Request) {
+	v, err := s.buildSyncView(r.Context())
+	if err != nil {
+		s.serverError(w, "동기화 상태를 읽지 못했다", err)
+		return
+	}
+	switch r.URL.Query().Get("notice") {
+	case "queued":
+		v.Notice = msgNoticeQueued
+	case "already":
+		v.Notice = msgNoticeAlready
+	}
 	s.render(w, http.StatusOK, "sync", pageData{LoggedIn: true, Sync: v, Stale: s.nodeUnreachable()})
+}
+
+// syncFragmentGet은 GET /fragments/sync다. layout 없이 진행 조각만 돌려준다.
+func (s *server) syncFragmentGet(w http.ResponseWriter, r *http.Request) {
+	v, err := s.buildSyncView(r.Context())
+	if err != nil {
+		s.serverError(w, "동기화 상태를 읽지 못했다", err)
+		return
+	}
+	var buf bytes.Buffer
+	if err := s.fragments["sync_fragment"].ExecuteTemplate(&buf, "sync_fragment", v); err != nil {
+		s.log.Error("조각을 그리지 못했다", "error", err)
+		http.Error(w, "서버 오류", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(buf.Bytes())
 }
 
 // ---- JSON API ----
@@ -267,11 +344,46 @@ func (s *server) apiTransactions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"transactions": out})
 }
 
+type apiBackfill struct {
+	FromHeight   int64 `json:"from_height"`
+	CursorHeight int64 `json:"cursor_height"`
+	TargetHeight int64 `json:"target_height"`
+}
+
 type apiRunning struct {
-	AccountID    int64  `json:"account_id"`
-	RunID        *int64 `json:"run_id"`
-	CursorHeight *int64 `json:"cursor_height"`
-	TargetHeight *int64 `json:"target_height"`
+	AccountID    int64        `json:"account_id"`
+	RunID        *int64       `json:"run_id"`
+	Phase        string       `json:"phase"`
+	CursorHeight *int64       `json:"cursor_height"`
+	TargetHeight *int64       `json:"target_height"`
+	Percent      float64      `json:"percent"`
+	Backfill     *apiBackfill `json:"backfill"`
+}
+
+// newAPIRunning은 일꾼의 Running을 5.5절의 running 객체로 바꾼다. 계산은 syncer.Running.Progress가 한다.
+func newAPIRunning(r *syncer.Running) *apiRunning {
+	if r == nil {
+		return nil
+	}
+	p := r.Progress()
+	out := &apiRunning{AccountID: r.AccountID, Phase: p.Phase, Percent: p.Percent}
+	if r.HasRunID {
+		v := r.RunID
+		out.RunID = &v
+	}
+	if r.HasCursor {
+		v := r.CursorHeight
+		out.CursorHeight = &v
+	}
+	if r.HasTarget {
+		v := r.TargetHeight
+		out.TargetHeight = &v
+	}
+	if p.Backfill != nil {
+		out.Backfill = &apiBackfill{FromHeight: p.Backfill.FromHeight, CursorHeight: p.Backfill.CursorHeight,
+			TargetHeight: p.Backfill.TargetHeight}
+	}
+	return out
 }
 
 type apiSyncAccount struct {
@@ -293,22 +405,7 @@ func (s *server) apiSyncStatus(w http.ResponseWriter, r *http.Request) {
 		ids = append(ids, a.ID)
 	}
 	st, states := s.sync.Snapshot(ids) // running, queue, state는 한 시점의 값이다
-	var running *apiRunning
-	if r := st.Running; r != nil {
-		running = &apiRunning{AccountID: r.AccountID}
-		if r.HasRunID {
-			v := r.RunID
-			running.RunID = &v
-		}
-		if r.HasCursor {
-			v := r.CursorHeight
-			running.CursorHeight = &v
-		}
-		if r.HasTarget {
-			v := r.TargetHeight
-			running.TargetHeight = &v
-		}
-	}
+	running := newAPIRunning(st.Running)
 	queue := make([]int64, 0, len(st.Queue))
 	for _, it := range st.Queue {
 		queue = append(queue, it.AccountID)
@@ -344,7 +441,7 @@ type apiRun struct {
 	Result          *string      `json:"result"`
 	StartHeight     int64        `json:"start_height"`
 	EndHeight       *int64       `json:"end_height"`
-	Resumed         bool         `json:"resumed"`
+	Resumed         int          `json:"resumed"` // 4.2절 INTEGER 0/1
 	ReorgRollbackTo *int64       `json:"reorg_rollback_to"`
 	Passes          []store.Pass `json:"passes"`
 	Error           *string      `json:"error"`
@@ -384,9 +481,13 @@ func (s *server) apiSyncRuns(w http.ResponseWriter, r *http.Request) {
 		if passes == nil {
 			passes = []store.Pass{}
 		}
+		resumed := 0
+		if ru.Resumed {
+			resumed = 1
+		}
 		out = append(out, apiRun{ID: ru.ID, AccountID: ru.AccountID, Trigger: ru.Trigger, StartedAt: ru.StartedAt,
 			FinishedAt: ru.FinishedAt, Result: ru.Result, StartHeight: ru.StartHeight, EndHeight: ru.EndHeight,
-			Resumed: ru.Resumed, ReorgRollbackTo: ru.ReorgRollbackTo, Passes: passes, Error: ru.Error})
+			Resumed: resumed, ReorgRollbackTo: ru.ReorgRollbackTo, Passes: passes, Error: ru.Error})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runs": out})
 }

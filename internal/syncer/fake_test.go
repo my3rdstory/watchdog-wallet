@@ -27,6 +27,7 @@ type fakeNode struct {
 	events  map[int64][]corerpc.ActivityEvent
 	scans   []scanReq
 	counts  map[string]int
+	order   []string // getblockhash와 scanblocks 호출 순서("hash:<높이>", "scan")
 
 	notCompleted                                bool
 	scanErrs                                    []error // 앞에서부터 하나씩 scanblocks가 돌려준다
@@ -43,6 +44,9 @@ type fakeNode struct {
 	onActivity func(f *fakeNode) error
 	onCount    func(f *fakeNode, n int)
 	blockCalls int
+	aborts     int
+	scanHook   func(ctx context.Context)
+	onAbort    func(f *fakeNode) bool // f.mu를 잡지 않고 부른다
 	gen        int
 }
 
@@ -156,6 +160,8 @@ func (f *fakeNode) GetBlockCount(ctx context.Context) (int64, error) {
 func (f *fakeNode) GetBlockHash(ctx context.Context, h int64) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.counts["getblockhash"]++
+	f.order = append(f.order, fmt.Sprintf("hash:%d", h))
 	if err := f.failHash[h]; err != nil {
 		return "", err
 	}
@@ -204,9 +210,16 @@ func (f *fakeNode) DeriveAddresses(ctx context.Context, desc string, start, end 
 func (f *fakeNode) ScanBlocksStart(ctx context.Context, objs []corerpc.ScanObject, start, end int64) (*corerpc.ScanBlocksResult, error) {
 	f.count("scanblocks")
 	f.mu.Lock()
+	hook := f.scanHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook(ctx) // f.mu를 잡지 않는다. 시험이 start를 붙잡아 둘 때 쓴다
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.scans = append(f.scans, scanReq{append([]corerpc.ScanObject(nil), objs...), start, end})
 	f.scanned = true
+	f.order = append(f.order, "scan")
 	if f.onScan != nil {
 		f.onScan(f)
 	}
@@ -227,6 +240,18 @@ func (f *fakeNode) ScanBlocksStart(ctx context.Context, objs []corerpc.ScanObjec
 		}
 	}
 	return res, nil
+}
+
+func (f *fakeNode) ScanBlocksAbort(ctx context.Context) (bool, error) {
+	f.count("scanblocks_abort")
+	f.mu.Lock()
+	f.aborts++
+	hook := f.onAbort
+	f.mu.Unlock()
+	if hook != nil {
+		return hook(f), nil
+	}
+	return true, nil
 }
 
 func (f *fakeNode) GetDescriptorActivity(ctx context.Context, hashes []string, objs []corerpc.ScanObject, mempool bool) ([]corerpc.ActivityEvent, error) {
