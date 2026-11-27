@@ -1,4 +1,12 @@
 {{define "content"}}
 <h1>대시보드</h1>
-<p class="placeholder">대시보드는 26장에서 채운다.</p>
+{{if .Stale}}<p>노드에 연결하지 못해 최신이 아닐 수 있다.</p>{{end}}
+<p><a href="/accounts/new">계정 등록</a></p>
+{{if .Accounts}}
+<ul>
+{{range .Accounts}}<li data-account-id="{{.ID}}" data-total-sats="{{.TotalSats}}" data-confirmed-sats="{{.ConfirmedSats}}"><a href="/accounts/{{.ID}}">{{.Label}}</a> <small>{{.ScriptName}}</small></li>
+{{end}}</ul>
+{{else}}
+<p class="placeholder">등록한 계정이 없다.</p>
+{{end}}
 {{end}}

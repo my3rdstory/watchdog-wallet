@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"watchdog-wallet/internal/account"
 	"watchdog-wallet/internal/corerpc"
 	"watchdog-wallet/internal/secret"
 	"watchdog-wallet/internal/store"
@@ -52,6 +53,9 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 		s.serverError(w, "RPC 설정을 읽지 못했다", err)
 		return
 	}
+	if d.BlankRPC {
+		f = &rpcForm{DefaultPort: f.DefaultPort, HasPassword: f.HasPassword}
+	}
 	d.RPC = f
 	s.render(w, status, "settings", d)
 }
@@ -66,6 +70,19 @@ func (s *server) rpcPost(w http.ResponseWriter, r *http.Request) {
 	}
 	bad := func(status int, msg string) {
 		s.renderSettings(w, r, status, pageData{LoggedIn: true, Error: msg, ErrorForm: "rpc"})
+	}
+	// 6.4.4절: 비밀번호 칸을 뺀 모든 글자 칸을 다른 검사보다 먼저 본다. 값은 어디에도 남기지 않는다.
+	for k, vs := range r.PostForm {
+		if k == "password" {
+			continue
+		}
+		for _, v := range vs {
+			if account.LooksSecret(v) {
+				s.renderSettings(w, r, http.StatusBadRequest,
+					pageData{LoggedIn: true, Error: account.SecretMessage, ErrorForm: "rpc", BlankRPC: true})
+				return
+			}
+		}
 	}
 	host := strings.TrimSpace(r.PostForm.Get("host"))
 	if host != "127.0.0.1" && host != "localhost" && host != "::1" {

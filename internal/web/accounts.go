@@ -1,0 +1,576 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"watchdog-wallet/internal/account"
+	"watchdog-wallet/internal/corerpc"
+	"watchdog-wallet/internal/store"
+)
+
+const (
+	msgNoRPC       = "먼저 설정에서 RPC를 저장한다"
+	msgStale       = "노드에 연결하지 못해 최신이 아닐 수 있다"
+	maxLabelRunes  = 60
+	msgLabelBad    = "이름은 앞뒤 공백을 뺀 1자에서 60자로 넣는다. 제어 문자는 쓰지 않는다."
+	msgScriptBad   = "주소 종류는 네이티브 세그윗, 네스티드 세그윗, 레거시 가운데 하나를 고른다."
+	msgDeriveCount = "deriveaddresses: 잘못된 응답"
+)
+
+// accountForm은 등록 화면에 다시 채우는 값이다. xpub, 지문, 경로는 담지 않는다(5.2절).
+type accountForm struct {
+	Label      string
+	ScriptType string
+}
+
+// accountItem은 대시보드의 계정 한 줄이다.
+type accountItem struct {
+	ID            int64
+	Label         string
+	ScriptName    string
+	ConfirmedSats int64
+	TotalSats     int64
+}
+
+type addrRow struct {
+	Index   int
+	Address string
+	Used    bool
+}
+
+// accountView는 계정 요약 화면의 값이다.
+type accountView struct {
+	ID          int64
+	Label       string
+	ScriptName  string
+	Xpub        string
+	Fingerprint string
+	Path        string
+	DescExt     string
+	DescInt     string
+	Confirmed   string
+	Unconfirmed string
+	Total       string
+	FirstSynced bool
+	Checkpoint  string
+	CheckHash   string
+	KeepEnd0    int
+	KeepEnd1    int
+	WindowEnd0  int
+	WindowEnd1  int
+	LastSynced  string
+	LastError   string
+	External    []addrRow
+	Internal    []addrRow
+}
+
+func scriptName(t string) string {
+	switch t {
+	case account.NativeSegwit:
+		return "네이티브 세그윗(wpkh)"
+	case account.NestedSegwit:
+		return "네스티드 세그윗(sh-wpkh)"
+	case account.Legacy:
+		return "레거시(pkh)"
+	}
+	return t
+}
+
+// parseAccountID는 경로의 ID가 양의 정수(앞에 0이 없는 십진수)일 때만 받는다.
+func parseAccountID(s string) (int64, bool) {
+	if s == "" || s[0] == '0' {
+		return 0, false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func formatBTC(sats int64) string {
+	return fmt.Sprintf("%d.%08d BTC", sats/100000000, sats%100000000)
+}
+
+// formatSats는 세 자리마다 쉼표를 넣는다(6.1.1절). 음수도 받는다.
+func formatSats(sats int64) string {
+	neg := sats < 0
+	u := uint64(sats)
+	if neg {
+		u = -u
+	}
+	d := strconv.FormatUint(u, 10)
+	var b strings.Builder
+	if neg {
+		b.WriteByte('-')
+	}
+	for i, c := range d {
+		if i > 0 && (len(d)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(c)
+	}
+	return b.String() + " sats"
+}
+
+// limitBody는 6.2.7절의 본문 상한을 건다. 상한을 넘으면 413을 쓰고 false를 돌려준다.
+func limitBody(w http.ResponseWriter, r *http.Request, limit int64) bool {
+	if r.ContentLength > limit {
+		tooLarge(w)
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if _, err := io.Copy(io.Discard, r.Body); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			tooLarge(w)
+			return false
+		}
+	}
+	return true
+}
+
+// nodeUnreachable은 노드 상태 캐시만 본다. RPC를 새로 부르지 않는다(6.3.4절).
+func (s *server) nodeUnreachable() bool {
+	c := &s.nodeCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.valid && c.val.Configured && !c.val.Reachable
+}
+
+func (s *server) renderAcctNew(w http.ResponseWriter, status int, d pageData) {
+	d.LoggedIn = true
+	if d.AcctForm == nil {
+		d.AcctForm = &accountForm{}
+	}
+	s.render(w, status, "account_new", d)
+}
+
+func (s *server) accountNewGet(w http.ResponseWriter, r *http.Request) {
+	_, ok, err := store.GetRPCSettings(r.Context(), s.opts.DB)
+	if err != nil {
+		s.serverError(w, "RPC 설정을 읽지 못했다", err)
+		return
+	}
+	s.renderAcctNew(w, http.StatusOK, pageData{NoRPC: !ok})
+}
+
+func hasControl(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *server) accountPost(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rs, hasRPC, err := store.GetRPCSettings(ctx, s.opts.DB)
+	if err != nil {
+		s.serverError(w, "RPC 설정을 읽지 못했다", err)
+		return
+	}
+	if !hasRPC {
+		s.renderAcctNew(w, http.StatusBadRequest, pageData{Error: msgNoRPC, NoRPC: true})
+		return
+	}
+	if !s.parseForm(w, r, defaultBodyLimit, "account_new", true) {
+		return
+	}
+	// 비밀값 검사는 다른 검사보다 먼저, 모든 필드에 한다(6.4.4절). 값은 어디에도 남기지 않는다.
+	for k, vs := range r.PostForm {
+		for _, v := range vs {
+			secret := account.LooksSecret(v)
+			if k == "xpub" {
+				secret = account.LooksSecretXpubField(v)
+			}
+			if secret {
+				s.renderAcctNew(w, http.StatusBadRequest, pageData{Error: account.SecretMessage})
+				return
+			}
+		}
+	}
+
+	// 검사를 통과한 label과 script_type만 다시 그린 폼에 남긴다.
+	form := &accountForm{}
+	label := strings.TrimSpace(r.PostForm.Get("label"))
+	labelOK := false
+	if n := utf8.RuneCountInString(label); n >= 1 && n <= maxLabelRunes && !hasControl(label) {
+		labelOK, form.Label = true, label
+	}
+	scriptType := r.PostForm.Get("script_type")
+	scriptOK := scriptType == account.NativeSegwit || scriptType == account.NestedSegwit || scriptType == account.Legacy
+	if scriptOK {
+		form.ScriptType = scriptType
+	}
+	reject := func(status int, msg string) {
+		s.renderAcctNew(w, status, pageData{Error: msg, AcctForm: form})
+	}
+	bad := func(msg string) { reject(http.StatusBadRequest, msg) }
+	if !labelOK {
+		bad(msgLabelBad)
+		return
+	}
+	if !scriptOK {
+		bad(msgScriptBad)
+		return
+	}
+
+	origin, keyText, err := account.SplitXpubField(r.PostForm.Get("xpub"))
+	if err == nil {
+		var key *account.ExtKey
+		var org *account.Origin
+		if key, err = account.ParseExtendedKey(keyText, s.opts.Network); err == nil {
+			if err = key.CheckScriptType(scriptType); err == nil {
+				if org, err = account.ResolveOrigin(origin, r.PostForm.Get("fingerprint"), r.PostForm.Get("path")); err == nil {
+					if err = account.CheckOrigin(key, org); err == nil {
+						s.registerAccount(w, r, rs, form, label, scriptType, key, org)
+						return
+					}
+				}
+			}
+		}
+	}
+	var ie *account.InputError
+	if errors.As(err, &ie) {
+		bad(ie.Msg)
+		return
+	}
+	s.serverError(w, "계정 입력을 해석하지 못했다", err)
+}
+
+// registerAccount는 6.4.2절 6단계부터 끝까지 한다.
+func (s *server) registerAccount(w http.ResponseWriter, r *http.Request, rs store.RPCSettings, form *accountForm,
+	label, scriptType string, key *account.ExtKey, org *account.Origin) {
+	ctx := r.Context()
+	reject := func(status int, msg string) {
+		s.renderAcctNew(w, status, pageData{Error: msg, AcctForm: form})
+	}
+	dup := func(name string) {
+		reject(http.StatusBadRequest, "이미 등록한 계정이다("+name+")")
+	}
+
+	if name, found, err := findDup(ctx, s, key.Normalized, scriptType); err != nil {
+		s.serverError(w, "계정을 찾지 못했다", err)
+		return
+	} else if found {
+		dup(name)
+		return
+	}
+
+	descExt, descInt, err := account.Descriptors(scriptType, org, key)
+	if err != nil {
+		s.serverError(w, "descriptor를 만들지 못했다", err)
+		return
+	}
+	cfg, kind, detail := rpcConfig(s.opts.Secrets, rs)
+	if kind != "" {
+		reject(http.StatusBadGateway, detail)
+		return
+	}
+	cl := corerpc.New(cfg)
+	qctx, cancel := context.WithTimeout(ctx, s.rpcCheck)
+	defer cancel()
+	rpcFail := func(err error) {
+		var ce *corerpc.Error
+		if errors.As(err, &ce) {
+			s.log.Warn("계정 등록의 RPC가 실패했다", "method", ce.Method, "kind", ce.Kind.String(), "code", ce.Code)
+			reject(http.StatusBadGateway, ce.Error())
+			return
+		}
+		s.serverError(w, "계정 등록의 RPC가 실패했다", err)
+	}
+
+	var descs [2]string
+	for i, d := range []string{descExt, descInt} {
+		info, err := cl.GetDescriptorInfo(qctx, d)
+		if err != nil {
+			rpcFail(err)
+			return
+		}
+		if info.HasPrivateKeys {
+			s.renderAcctNew(w, http.StatusBadRequest, pageData{Error: account.SecretMessage})
+			return
+		}
+		if info.Descriptor == "" {
+			reject(http.StatusBadGateway, "getdescriptorinfo: 잘못된 응답")
+			return
+		}
+		descs[i] = info.Descriptor
+	}
+	var addrs [2][]string
+	for i, d := range descs {
+		list, err := cl.DeriveAddresses(qctx, d, 0, store.FirstAddressCount-1)
+		if err != nil {
+			rpcFail(err)
+			return
+		}
+		if len(list) != store.FirstAddressCount {
+			reject(http.StatusBadGateway, msgDeriveCount)
+			return
+		}
+		addrs[i] = list
+	}
+
+	id, err := store.InsertAccount(ctx, s.opts.DB, store.NewAccount{
+		Network: s.opts.Network, Label: label, ScriptType: scriptType, Xpub: key.Normalized,
+		MasterFingerprint: org.Fingerprint, AccountPath: org.Path, DescExternal: descs[0], DescInternal: descs[1],
+	}, addrs[0], addrs[1])
+	if errors.Is(err, store.ErrDuplicate) {
+		if name, found, ferr := findDup(ctx, s, key.Normalized, scriptType); ferr == nil && found {
+			dup(name)
+		} else {
+			reject(http.StatusBadRequest, "이미 등록한 계정이다")
+		}
+		return
+	}
+	if err != nil {
+		s.serverError(w, "계정을 저장하지 못했다", err)
+		return
+	}
+	// 6.4.2절 10단계(대기 줄)는 22장에서 만든다.
+	http.Redirect(w, r, "/accounts/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+}
+
+func findDup(ctx context.Context, s *server, xpub, scriptType string) (name string, found bool, err error) {
+	_, name, _, found, err = store.FindAccountByKey(ctx, s.opts.DB, s.opts.Network, xpub, scriptType)
+	return
+}
+
+func (s *server) viewAccount(ctx context.Context, a store.Account) (*accountView, error) {
+	v := &accountView{
+		ID: a.ID, Label: a.Label, ScriptName: scriptName(a.ScriptType), Xpub: a.Xpub,
+		Fingerprint: a.MasterFingerprint, Path: a.AccountPath, DescExt: a.DescExternal, DescInt: a.DescInternal,
+		Confirmed:   formatBTC(a.Balance.ConfirmedSats) + " / " + formatSats(a.Balance.ConfirmedSats),
+		Unconfirmed: formatBTC(a.Balance.UnconfirmedSats) + " / " + formatSats(a.Balance.UnconfirmedSats),
+		Total:       formatBTC(a.Balance.TotalSats) + " / " + formatSats(a.Balance.TotalSats),
+		FirstSynced: a.FirstSyncedAt != nil, Checkpoint: "없음",
+		KeepEnd0: a.KeepEnd0, KeepEnd1: a.KeepEnd1, WindowEnd0: a.WindowEnd0, WindowEnd1: a.WindowEnd1,
+	}
+	if a.CursorHeight >= 0 {
+		v.Checkpoint = strconv.FormatInt(a.CursorHeight, 10)
+	}
+	if a.CursorHash != nil {
+		v.CheckHash = *a.CursorHash
+	}
+	if a.LastSyncedAt != nil {
+		v.LastSynced = *a.LastSyncedAt
+	}
+	if a.LastError != nil {
+		v.LastError = *a.LastError
+	}
+	for branch, dst := range []*[]addrRow{&v.External, &v.Internal} {
+		rows, err := store.ListAddresses(ctx, s.opts.DB, a.ID, branch)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			*dst = append(*dst, addrRow{Index: r.Index, Address: r.Address, Used: r.Used})
+		}
+	}
+	return v, nil
+}
+
+// loadAccount는 경로의 ID로 계정을 읽는다. 없으면 found가 false다.
+func (s *server) loadAccount(r *http.Request) (store.Account, bool, error) {
+	id, ok := parseAccountID(r.PathValue("id"))
+	if !ok {
+		return store.Account{}, false, nil
+	}
+	a, err := store.GetAccount(r.Context(), s.opts.DB, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.Account{}, false, nil
+	}
+	if err != nil {
+		return store.Account{}, false, err
+	}
+	return a, true, nil
+}
+
+func (s *server) accountGet(w http.ResponseWriter, r *http.Request) {
+	a, found, err := s.loadAccount(r)
+	if err != nil {
+		s.serverError(w, "계정을 읽지 못했다", err)
+		return
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	v, err := s.viewAccount(r.Context(), a)
+	if err != nil {
+		s.serverError(w, "주소를 읽지 못했다", err)
+		return
+	}
+	s.render(w, http.StatusOK, "account", pageData{LoggedIn: true, Acct: v, Stale: s.nodeUnreachable()})
+}
+
+func (s *server) accountDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseAccountID(r.PathValue("id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if !limitBody(w, r, defaultBodyLimit) {
+		return
+	}
+	ctx := r.Context()
+	if err := store.MarkDeleting(ctx, s.opts.DB, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		s.serverError(w, "계정을 지우는 중으로 표시하지 못했다", err)
+		return
+	}
+	// 6.4.7절 1단계의 대기 줄 정리와 2단계의 취소는 22장과 24장에서 만든다.
+	if err := store.DeleteAccount(ctx, s.opts.DB, id); err != nil {
+		if uerr := store.UnmarkDeleting(context.WithoutCancel(ctx), s.opts.DB, id); uerr != nil {
+			s.log.Error("지우는 중 표시를 되돌리지 못했다", "account", id, "error", uerr)
+		}
+		s.serverError(w, "계정을 지우지 못했다", err)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// ---- JSON API ----
+
+type apiPair[T any] struct {
+	External T `json:"external"`
+	Internal T `json:"internal"`
+}
+
+type apiAccount struct {
+	ID                int64           `json:"id"`
+	Label             string          `json:"label"`
+	ScriptType        string          `json:"script_type"`
+	Xpub              string          `json:"xpub"`
+	MasterFingerprint string          `json:"master_fingerprint"`
+	AccountPath       string          `json:"account_path"`
+	Descriptors       apiPair[string] `json:"descriptors"`
+	Balance           struct {
+		Confirmed   int64 `json:"confirmed_sats"`
+		Unconfirmed int64 `json:"unconfirmed_sats"`
+		Total       int64 `json:"total_sats"`
+	} `json:"balance"`
+	Sync struct {
+		State            string         `json:"state"`
+		FirstSyncDone    bool           `json:"first_sync_done"`
+		CheckpointHeight *int64         `json:"checkpoint_height"`
+		CheckpointHash   *string        `json:"checkpoint_hash"`
+		KeepEnd          apiPair[int]   `json:"keep_end"`
+		WindowEnd        apiPair[int]   `json:"window_end"`
+		LastUsed         *apiPair[*int] `json:"last_used"`
+		LastSyncedAt     *string        `json:"last_synced_at"`
+		LastError        *string        `json:"last_error"`
+	} `json:"sync"`
+	CanSend   bool   `json:"can_send"`
+	CreatedAt string `json:"created_at"`
+}
+
+func toAPIAccount(a store.Account) apiAccount {
+	o := apiAccount{
+		ID: a.ID, Label: a.Label, ScriptType: a.ScriptType, Xpub: a.Xpub,
+		MasterFingerprint: a.MasterFingerprint, AccountPath: a.AccountPath,
+		Descriptors: apiPair[string]{a.DescExternal, a.DescInternal},
+		CanSend:     a.ScriptType != account.Legacy, CreatedAt: a.CreatedAt,
+	}
+	o.Balance.Confirmed, o.Balance.Unconfirmed, o.Balance.Total =
+		a.Balance.ConfirmedSats, a.Balance.UnconfirmedSats, a.Balance.TotalSats
+	o.Sync.State = "idle" // 대기 줄은 22장에서 만든다
+	o.Sync.FirstSyncDone = a.FirstSyncedAt != nil
+	if a.CursorHeight >= 0 {
+		h := a.CursorHeight
+		o.Sync.CheckpointHeight = &h
+	}
+	o.Sync.CheckpointHash = a.CursorHash
+	o.Sync.KeepEnd = apiPair[int]{a.KeepEnd0, a.KeepEnd1}
+	o.Sync.WindowEnd = apiPair[int]{a.WindowEnd0, a.WindowEnd1}
+	if a.LastUsed0 != nil || a.LastUsed1 != nil {
+		o.Sync.LastUsed = &apiPair[*int]{a.LastUsed0, a.LastUsed1}
+	}
+	o.Sync.LastSyncedAt, o.Sync.LastError = a.LastSyncedAt, a.LastError
+	return o
+}
+
+func apiNotFound(w http.ResponseWriter) {
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "계정이 없다"})
+}
+
+func (s *server) apiAccounts(w http.ResponseWriter, r *http.Request) {
+	list, err := store.ListAccounts(r.Context(), s.opts.DB)
+	if err != nil {
+		s.serverError(w, "계정 목록을 읽지 못했다", err)
+		return
+	}
+	out := make([]apiAccount, 0, len(list))
+	for _, a := range list {
+		out = append(out, toAPIAccount(a))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"accounts": out})
+}
+
+func (s *server) apiAccountGet(w http.ResponseWriter, r *http.Request) {
+	a, found, err := s.loadAccount(r)
+	if err != nil {
+		s.serverError(w, "계정을 읽지 못했다", err)
+		return
+	}
+	if !found {
+		apiNotFound(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, toAPIAccount(a))
+}
+
+func (s *server) apiAddresses(w http.ResponseWriter, r *http.Request) {
+	a, found, err := s.loadAccount(r)
+	if err != nil {
+		s.serverError(w, "계정을 읽지 못했다", err)
+		return
+	}
+	if !found {
+		apiNotFound(w)
+		return
+	}
+	var branch int
+	switch r.URL.Query().Get("branch") {
+	case "0":
+		branch = 0
+	case "1":
+		branch = 1
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "branch는 0 또는 1이다"})
+		return
+	}
+	rows, err := store.ListAddresses(r.Context(), s.opts.DB, a.ID, branch)
+	if err != nil {
+		s.serverError(w, "주소를 읽지 못했다", err)
+		return
+	}
+	type item struct {
+		Index   int    `json:"index"`
+		Address string `json:"address"`
+		Used    bool   `json:"used"`
+	}
+	out := make([]item, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, item{r.Index, r.Address, r.Used})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"branch": branch, "addresses": out})
+}

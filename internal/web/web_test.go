@@ -254,9 +254,14 @@ func TestFirstRunRedirects(t *testing.T) {
 	wantStatus(t, "GET /setup", e.do(req{method: "GET", path: "/setup"}), 200)
 	wantStatus(t, "healthz", e.do(req{method: "GET", path: "/healthz"}), 200)
 	wantStatus(t, "static", e.do(req{method: "GET", path: "/static/css/app.css"}), 200)
-	for _, p := range []string{"/nope", "/accounts/1", "/api/nope", "/api/accounts"} {
+	for _, p := range []string{"/nope", "/accounts/1/utxos", "/api/nope", "/api/accounts/1/utxos"} {
 		wantStatus(t, p, e.do(req{method: "GET", path: p}), 404)
 	}
+	// 21장에서 등록한 경로는 첫 실행 리디렉션을 거친다.
+	for _, p := range []string{"/accounts/new", "/accounts/1"} {
+		wantLocation(t, p, e.do(req{method: "GET", path: p}), 303, "/setup")
+	}
+	wantStatus(t, "api/accounts", e.do(req{method: "GET", path: "/api/accounts"}), 401)
 	wantStatus(t, "POST /nope", e.do(req{method: "POST", path: "/nope", header: map[string]string{"Origin": evilOrigin}}), 404)
 }
 

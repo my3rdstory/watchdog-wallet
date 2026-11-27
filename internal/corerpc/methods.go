@@ -58,3 +58,30 @@ func (c *Client) GetIndexInfo(ctx context.Context) (*IndexInfo, error) {
 	}
 	return &IndexInfo{Present: true, Synced: v.Synced, BestBlockHeight: v.BestBlockHeight}, nil
 }
+
+// DescriptorInfo는 getdescriptorinfo의 응답이다. Descriptor는 체크섬이 붙은 문자열이다.
+type DescriptorInfo struct {
+	Descriptor     string `json:"descriptor"`
+	Checksum       string `json:"checksum"`
+	IsRange        bool   `json:"isrange"`
+	IsSolvable     bool   `json:"issolvable"`
+	HasPrivateKeys bool   `json:"hasprivatekeys"`
+}
+
+// GetDescriptorInfo는 descriptor에 체크섬을 붙이고 성질을 돌려준다.
+func (c *Client) GetDescriptorInfo(ctx context.Context, desc string) (*DescriptorInfo, error) {
+	var r DescriptorInfo
+	if err := c.Call(ctx, "getdescriptorinfo", []any{desc}, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// DeriveAddresses는 desc의 start~end번(양 끝 포함) 주소를 돌려준다.
+func (c *Client) DeriveAddresses(ctx context.Context, desc string, start, end int) ([]string, error) {
+	var r []string
+	if err := c.Call(ctx, "deriveaddresses", []any{desc, []int{start, end}}, &r); err != nil {
+		return nil, err
+	}
+	return r, nil
+}

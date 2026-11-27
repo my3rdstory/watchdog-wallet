@@ -58,7 +58,7 @@ CREATE TABLE notify_log (
 );
 
 CREATE TABLE accounts (
-  id                 INTEGER PRIMARY KEY,
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,  -- 한 번 쓴 ID를 다시 쓰지 않는다(지운 계정의 주소가 다른 계정을 열지 않게)
   label              TEXT NOT NULL,
   network            TEXT NOT NULL,   -- meta.network와 같다
   script_type        TEXT NOT NULL CHECK (script_type IN ('native_segwit', 'nested_segwit', 'legacy')),

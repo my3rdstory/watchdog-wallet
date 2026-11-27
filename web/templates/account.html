@@ -1,0 +1,54 @@
+{{define "content"}}
+{{with .Acct}}
+<h1>{{.Label}}</h1>
+{{if $.Stale}}<p>노드에 연결하지 못해 최신이 아닐 수 있다.</p>{{end}}
+<table>
+<tbody>
+<tr><th scope="row">주소 종류</th><td>{{.ScriptName}}</td></tr>
+<tr><th scope="row">xpub</th><td><code>{{.Xpub}}</code></td></tr>
+<tr><th scope="row">마스터 지문</th><td><code>{{.Fingerprint}}</code></td></tr>
+<tr><th scope="row">파생 경로</th><td><code>{{.Path}}</code></td></tr>
+<tr><th scope="row">입금 descriptor</th><td><code>{{.DescExt}}</code></td></tr>
+<tr><th scope="row">잔돈 descriptor</th><td><code>{{.DescInt}}</code></td></tr>
+</tbody>
+</table>
+<h2>잔액</h2>
+<table>
+<tbody>
+<tr><th scope="row">확정</th><td>{{.Confirmed}}</td></tr>
+<tr><th scope="row">미확인</th><td>{{.Unconfirmed}}</td></tr>
+<tr><th scope="row">합계</th><td>{{.Total}}</td></tr>
+</tbody>
+</table>
+<h2>동기화 상태</h2>
+<table>
+<tbody>
+<tr><th scope="row">첫 동기화</th><td>{{if .FirstSynced}}마쳤다{{else}}첫 동기화 전{{end}}</td></tr>
+<tr><th scope="row">체크포인트 높이</th><td>{{.Checkpoint}}</td></tr>
+{{if .CheckHash}}<tr><th scope="row">체크포인트 해시</th><td><code>{{.CheckHash}}</code></td></tr>{{end}}
+<tr><th scope="row">보관 범위 끝</th><td>입금 {{.KeepEnd0}}, 잔돈 {{.KeepEnd1}}</td></tr>
+<tr><th scope="row">탐색 창 끝</th><td>입금 {{.WindowEnd0}}, 잔돈 {{.WindowEnd1}}</td></tr>
+{{if .LastSynced}}<tr><th scope="row">마지막 동기화</th><td>{{.LastSynced}}</td></tr>{{end}}
+{{if .LastError}}<tr><th scope="row">마지막 오류</th><td>{{.LastError}}</td></tr>{{end}}
+</tbody>
+</table>
+<h2>입금 주소</h2>
+<table>
+<thead><tr><th>번호</th><th>주소</th><th>사용</th></tr></thead>
+<tbody>
+{{range .External}}<tr data-address="{{.Address}}" data-index="{{.Index}}" data-used="{{.Used}}"><td>{{.Index}}</td><td><code>{{.Address}}</code></td><td>{{if .Used}}사용함{{else}}아직 안 씀{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+<h2>잔돈 주소</h2>
+<table>
+<thead><tr><th>번호</th><th>주소</th><th>사용</th></tr></thead>
+<tbody>
+{{range .Internal}}<tr data-address="{{.Address}}" data-index="{{.Index}}" data-used="{{.Used}}"><td>{{.Index}}</td><td><code>{{.Address}}</code></td><td>{{if .Used}}사용함{{else}}아직 안 씀{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+<h2>계정 지우기</h2>
+<form method="post" action="/accounts/{{.ID}}/delete" data-confirm="이 계정을 지운다. 주소와 기록이 함께 지워진다. 계속하겠는가?">
+<button type="submit" class="secondary">계정 지우기</button>
+</form>
+{{end}}
+{{end}}

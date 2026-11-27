@@ -21,6 +21,7 @@ import (
 	"watchdog-wallet/internal/auth"
 	"watchdog-wallet/internal/config"
 	"watchdog-wallet/internal/secret"
+	"watchdog-wallet/internal/store"
 	appweb "watchdog-wallet/web"
 )
 
@@ -105,7 +106,7 @@ func newServer(o Options) (*server, error) {
 		schema:   schema,
 		cookie:   auth.CookieName(o.Network),
 	}
-	for _, name := range []string{"dashboard", "setup", "login", "settings", "node"} {
+	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account"} {
 		t, err := template.ParseFS(appweb.FS, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -143,6 +144,13 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /node", page(s.protect(s.nodeGet)))
 	mux.Handle("POST /settings/password", cop.Handler(page(s.protect(s.passwordPost))))
 	mux.Handle("GET /api/status", page(s.protect(s.apiStatus)))
+	mux.Handle("GET /accounts/new", page(s.protect(s.accountNewGet)))
+	mux.Handle("POST /accounts", cop.Handler(page(s.protect(s.accountPost))))
+	mux.Handle("GET /accounts/{id}", page(s.protect(s.accountGet)))
+	mux.Handle("POST /accounts/{id}/delete", cop.Handler(page(s.protect(s.accountDelete))))
+	mux.Handle("GET /api/accounts", page(s.protect(s.apiAccounts)))
+	mux.Handle("GET /api/accounts/{id}", page(s.protect(s.apiAccountGet)))
+	mux.Handle("GET /api/accounts/{id}/addresses", page(s.protect(s.apiAddresses)))
 	s.handler = s.logRequests(securityHeaders(mux))
 	return s, nil
 }
@@ -229,6 +237,13 @@ type pageData struct {
 	ErrorForm string // "rpc"이면 오류를 RPC 폼 위에, 아니면 비밀번호 폼 위에 보인다
 	RPC       *rpcForm
 	Node      *nodeStatus
+	BlankRPC  bool // 비밀값 검사에 걸렸다. RPC 폼의 모든 칸을 비워 그린다
+
+	Accounts []accountItem
+	AcctForm *accountForm
+	NoRPC    bool // RPC 설정이 없다
+	Acct     *accountView
+	Stale    bool // 노드에 연결하지 못했다(6.3.4절)
 }
 
 func (s *server) render(w http.ResponseWriter, status int, name string, d pageData) {
@@ -365,7 +380,17 @@ const (
 )
 
 func (s *server) index(w http.ResponseWriter, r *http.Request) {
-	s.render(w, http.StatusOK, "dashboard", pageData{LoggedIn: true})
+	list, err := store.ListAccounts(r.Context(), s.opts.DB)
+	if err != nil {
+		s.serverError(w, "계정 목록을 읽지 못했다", err)
+		return
+	}
+	items := make([]accountItem, 0, len(list))
+	for _, a := range list {
+		items = append(items, accountItem{ID: a.ID, Label: a.Label, ScriptName: scriptName(a.ScriptType),
+			ConfirmedSats: a.Balance.ConfirmedSats, TotalSats: a.Balance.TotalSats})
+	}
+	s.render(w, http.StatusOK, "dashboard", pageData{LoggedIn: true, Accounts: items, Stale: s.nodeUnreachable()})
 }
 
 func (s *server) setupGet(w http.ResponseWriter, r *http.Request) {
@@ -480,6 +505,9 @@ func (s *server) loginPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	if !limitBody(w, r, defaultBodyLimit) {
+		return
+	}
 	if err := s.sessions.Delete(r.Context(), s.sessionToken(r)); err != nil {
 		s.serverError(w, "세션을 지우지 못했다", err)
 		return

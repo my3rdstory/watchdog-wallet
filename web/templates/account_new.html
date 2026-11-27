@@ -1,0 +1,30 @@
+{{define "content"}}
+<h1>계정 등록</h1>
+<p>확장 공개 키(xpub, tpub, vpub, upub 등)와 키 출처만 넣는다. 니모닉이나 개인 키를 넣지 않는다.</p>
+<p>키 출처는 아래 두 칸에 넣거나, xpub 칸 앞에 <code>[지문/경로]</code> 꼴로 붙여도 된다.</p>
+{{if .NoRPC}}{{if not .Error}}<p>먼저 설정에서 RPC를 저장한다.</p>{{end}}<p><a href="/settings">설정</a>에서 RPC 접속 정보를 저장한다.</p>{{end}}
+{{if .Error}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
+{{$st := ""}}{{with .AcctForm}}{{$st = .ScriptType}}{{end}}
+<form method="post" action="/accounts" autocomplete="off">
+<label>이름
+<input type="text" name="label" value="{{with .AcctForm}}{{.Label}}{{end}}" maxlength="60" autocomplete="off" spellcheck="false" required>
+</label>
+<label>주소 종류
+<select name="script_type">
+<option value="native_segwit"{{if eq $st "native_segwit"}} selected{{end}}>네이티브 세그윗(wpkh)</option>
+<option value="nested_segwit"{{if eq $st "nested_segwit"}} selected{{end}}>네스티드 세그윗(sh-wpkh)</option>
+<option value="legacy"{{if eq $st "legacy"}} selected{{end}}>레거시(pkh)</option>
+</select>
+</label>
+<label>확장 공개 키
+<input type="text" name="xpub" value="" autocomplete="off" spellcheck="false" required>
+</label>
+<label>마스터 지문(16진수 8자)
+<input type="text" name="fingerprint" value="" autocomplete="off" spellcheck="false" maxlength="8">
+</label>
+<label>파생 경로
+<input type="text" name="path" value="" autocomplete="off" spellcheck="false" placeholder="84h/1h/0h">
+</label>
+<button type="submit">계정 등록</button>
+</form>
+{{end}}
