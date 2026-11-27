@@ -3,41 +3,198 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
+	"watchdog-wallet/internal/auth"
 	appweb "watchdog-wallet/web"
 )
 
+// Options는 처리기를 만드는 데 필요한 값이다.
+type Options struct {
+	Network          string
+	CookieSecure     bool
+	TrustedOrigins   []string
+	ScanBatchBlocks  int
+	ScanBatchPauseMs int
+	SyncIntervalSec  int
+	DB               *sql.DB
+	SchemaVersion    string // DB의 스키마 판 번호(정수 문자열)
+	AppVersion       string
+	Log              *slog.Logger
+}
+
+const (
+	loginBodyLimit   = 16 << 10
+	defaultBodyLimit = 1 << 20
+)
+
+const securityCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+
 // New는 화면과 정적 파일을 내는 처리기를 돌려준다. 템플릿은 한 번 파싱한다.
-func New(log *slog.Logger) (http.Handler, error) {
-	if log == nil {
-		log = slog.Default()
-	}
-	tmpl, err := template.ParseFS(appweb.FS, "templates/layout.html", "templates/dashboard.html")
+func New(o Options) (http.Handler, error) {
+	s, err := newServer(o)
 	if err != nil {
 		return nil, err
 	}
-	static, err := fs.Sub(appweb.FS, "static")
-	if err != nil {
-		return nil, err
-	}
-	s := &server{log: log, tmpl: tmpl, static: static}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", s.healthz)
-	mux.HandleFunc("GET /static/", s.serveStatic)
-	mux.HandleFunc("GET /{$}", s.index)
-	return mux, nil
+	return s.handler, nil
 }
 
 type server struct {
-	log    *slog.Logger
-	tmpl   *template.Template
-	static fs.FS
+	opts     Options
+	log      *slog.Logger
+	pages    map[string]*template.Template
+	static   fs.FS
+	pw       *auth.PasswordStore
+	sessions *auth.Sessions
+	hasher   *auth.Hasher
+	limiter  *auth.Limiter
+	schema   int
+	cookie   string
+	handler  http.Handler
+}
+
+func newServer(o Options) (*server, error) {
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	if o.DB == nil {
+		return nil, errors.New("DB가 없다")
+	}
+	schema, err := strconv.Atoi(o.SchemaVersion)
+	if err != nil {
+		return nil, fmt.Errorf("스키마 판 번호가 정수가 아니다: %w", err)
+	}
+	s := &server{
+		opts:     o,
+		log:      o.Log,
+		pages:    map[string]*template.Template{},
+		pw:       auth.NewPasswordStore(o.DB),
+		sessions: auth.NewSessions(o.DB),
+		hasher:   auth.NewHasher(),
+		limiter:  auth.NewLimiter(),
+		schema:   schema,
+		cookie:   auth.CookieName(o.Network),
+	}
+	for _, name := range []string{"dashboard", "setup", "login", "settings"} {
+		t, err := template.ParseFS(appweb.FS, "templates/layout.html", "templates/"+name+".html")
+		if err != nil {
+			return nil, err
+		}
+		s.pages[name] = t
+	}
+	if s.static, err = fs.Sub(appweb.FS, "static"); err != nil {
+		return nil, err
+	}
+
+	cop := http.NewCrossOriginProtection()
+	for _, origin := range o.TrustedOrigins {
+		if err := cop.AddTrustedOrigin(origin); err != nil {
+			return nil, fmt.Errorf("신뢰할 출처를 더하지 못했다: %w", err)
+		}
+	}
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "교차 출처 요청은 받지 않는다", http.StatusForbidden)
+	}))
+
+	// 등록 경로마다 쓰는 감싸기. POST는 교차 출처 보호를 가장 먼저 거친다.
+	mux := http.NewServeMux()
+	page := func(h http.Handler) http.Handler { return noStore(h) }
+	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /static/", s.serveStatic)
+	mux.Handle("GET /setup", page(http.HandlerFunc(s.setupGet)))
+	mux.Handle("POST /setup", cop.Handler(page(http.HandlerFunc(s.setupPost))))
+	mux.Handle("GET /login", page(http.HandlerFunc(s.loginGet)))
+	mux.Handle("POST /login", cop.Handler(page(http.HandlerFunc(s.loginPost))))
+	mux.Handle("GET /{$}", page(s.protect(s.index)))
+	mux.Handle("POST /logout", cop.Handler(page(s.protect(s.logout))))
+	mux.Handle("GET /settings", page(s.protect(s.settingsGet)))
+	mux.Handle("POST /settings/password", cop.Handler(page(s.protect(s.passwordPost))))
+	mux.Handle("GET /api/status", page(s.protect(s.apiStatus)))
+	s.handler = s.logRequests(securityHeaders(mux))
+	return s, nil
+}
+
+func noStore(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		h.ServeHTTP(w, r)
+	})
+}
+
+func securityHeaders(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hd := w.Header()
+		hd.Set("Content-Security-Policy", securityCSP)
+		hd.Set("X-Frame-Options", "DENY")
+		hd.Set("X-Content-Type-Options", "nosniff")
+		hd.Set("Referrer-Policy", "no-referrer")
+		hd.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=(), usb=(), hid=(), serial=()")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			hd.Set("Cache-Control", "no-store") // 등록하지 않은 /api/ 경로의 404, 405에도 붙는다(5.1절)
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	if r.status == 0 {
+		r.status = code
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// logRequests는 메서드, 경로(쿼리 제외), 상태 코드만 남긴다(6.2.9절).
+func (s *server) logRequests(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w}
+		h.ServeHTTP(rec, r)
+		if rec.status == 0 {
+			rec.status = http.StatusOK
+		}
+		s.log.Debug("요청", "method", r.Method, "path", r.URL.Path, "status", rec.status)
+	})
+}
+
+// SessionCleanup은 만료된 세션 행을 한 시간마다 지운다. ctx가 끝나면 돌아온다.
+func SessionCleanup(ctx context.Context, db *sql.DB, log *slog.Logger) {
+	sessions := auth.NewSessions(db)
+	run := func() {
+		if _, err := sessions.DeleteExpired(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Error("만료된 세션을 지우지 못했다", "error", err)
+		}
+	}
+	run()
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			run()
+		}
+	}
 }
 
 func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
@@ -46,17 +203,347 @@ func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte("ok"))
 }
 
-func (s *server) index(w http.ResponseWriter, r *http.Request) {
+// pageData는 화면 템플릿에 넘기는 값이다.
+type pageData struct {
+	LoggedIn bool
+	Error    string
+}
+
+func (s *server) render(w http.ResponseWriter, status int, name string, d pageData) {
 	var buf bytes.Buffer
-	if err := s.tmpl.ExecuteTemplate(&buf, "layout", nil); err != nil {
-		s.log.Error("화면을 그리지 못했다", "path", r.URL.Path, "error", err)
+	if err := s.pages[name].ExecuteTemplate(&buf, "layout", d); err != nil {
+		s.log.Error("화면을 그리지 못했다", "page", name, "error", err)
 		http.Error(w, "서버 오류", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
+}
+
+func (s *server) serverError(w http.ResponseWriter, what string, err error) {
+	// 클라이언트가 끊었거나 시간이 지난 경우다. 응답할 상대가 없으니 조용히 끝낸다.
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		s.log.Debug(what + ": 요청이 끝났다")
+		return
+	}
+	s.log.Error(what, "error", err)
+	http.Error(w, "서버 오류", http.StatusInternalServerError)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		http.Error(w, "서버 오류", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(b, '\n'))
+}
+
+func isAPI(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/api/") }
+
+func (s *server) loginRequired(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case isAPI(r):
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "로그인이 필요하다"})
+	case r.Header.Get("HX-Request") == "true":
+		w.Header().Set("HX-Redirect", "/login")
+		w.WriteHeader(http.StatusUnauthorized)
+	default:
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}
+}
+
+func (s *server) sessionToken(r *http.Request) string {
+	c, err := r.Cookie(s.cookie)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// protect는 첫 실행과 세션을 확인한 뒤에야 처리기를 부른다. 본문은 읽지 않는다.
+func (s *server) protect(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, exists, err := s.pw.Get(r.Context())
+		if err != nil {
+			s.serverError(w, "비밀번호 행을 읽지 못했다", err)
+			return
+		}
+		if !exists {
+			if isAPI(r) {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "로그인이 필요하다"})
+				return
+			}
+			http.Redirect(w, r, "/setup", http.StatusSeeOther)
+			return
+		}
+		ok, err := s.sessions.Valid(r.Context(), s.sessionToken(r), time.Now())
+		if err != nil {
+			s.serverError(w, "세션을 확인하지 못했다", err)
+			return
+		}
+		if !ok {
+			s.loginRequired(w, r)
+			return
+		}
+		next(w, r)
+	})
+}
+
+func tooLarge(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Connection", "close")
+	http.Error(w, "요청 본문이 너무 크다", http.StatusRequestEntityTooLarge)
+}
+
+// parseForm은 본문 상한을 걸고 폼을 읽는다. 상한을 넘으면 413을 쓰고, 해석에 실패하면
+// 해당 화면을 400으로 다시 그린다(입력값은 되풀이하지 않는다). 쓸 수 있으면 true를 돌려준다.
+func (s *server) parseForm(w http.ResponseWriter, r *http.Request, limit int64, page string, loggedIn bool) bool {
+	if r.ContentLength > limit {
+		tooLarge(w)
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := r.ParseForm(); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			tooLarge(w)
+			return false
+		}
+		s.render(w, http.StatusBadRequest, page, pageData{LoggedIn: loggedIn, Error: "요청 본문을 읽지 못했다. 폼을 다시 열어 보낸다."})
+		return false
+	}
+	return true
+}
+
+func (s *server) setCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     s.cookie,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   s.opts.CookieSecure,
+		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+const (
+	msgBusy        = "잠시 뒤 다시 시도한다"
+	msgPasswordLen = "비밀번호는 앞뒤 공백을 뺀 길이로 12자 이상 128자 이하여야 한다. 길이를 맞춰 다시 넣는다."
+	msgMismatch    = "두 비밀번호가 같지 않다. 같은 값을 두 번 넣는다."
+)
+
+func (s *server) index(w http.ResponseWriter, r *http.Request) {
+	s.render(w, http.StatusOK, "dashboard", pageData{LoggedIn: true})
+}
+
+func (s *server) setupGet(w http.ResponseWriter, r *http.Request) {
+	_, exists, err := s.pw.Get(r.Context())
+	if err != nil {
+		s.serverError(w, "비밀번호 행을 읽지 못했다", err)
+		return
+	}
+	if exists {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	s.render(w, http.StatusOK, "setup", pageData{})
+}
+
+func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
+	_, exists, err := s.pw.Get(r.Context())
+	if err != nil {
+		s.serverError(w, "비밀번호 행을 읽지 못했다", err)
+		return
+	}
+	if exists {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if !s.parseForm(w, r, loginBodyLimit, "setup", false) {
+		return
+	}
+	pass, confirm := r.PostForm.Get("password"), r.PostForm.Get("password_confirm")
+	if pass != confirm {
+		s.render(w, http.StatusBadRequest, "setup", pageData{Error: msgMismatch})
+		return
+	}
+	if !auth.PasswordLengthOK(pass) {
+		s.render(w, http.StatusBadRequest, "setup", pageData{Error: msgPasswordLen})
+		return
+	}
+	hash, err := s.hasher.Hash(r.Context(), pass)
+	if errors.Is(err, auth.ErrBusy) {
+		s.render(w, http.StatusServiceUnavailable, "setup", pageData{Error: msgBusy})
+		return
+	}
+	if err != nil {
+		s.serverError(w, "비밀번호를 해시하지 못했다", err)
+		return
+	}
+	if _, err := s.pw.Create(r.Context(), hash, time.Now()); err != nil {
+		s.serverError(w, "비밀번호를 저장하지 못했다", err)
+		return
+	}
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+func (s *server) loginGet(w http.ResponseWriter, r *http.Request) {
+	_, exists, err := s.pw.Get(r.Context())
+	if err != nil {
+		s.serverError(w, "비밀번호 행을 읽지 못했다", err)
+		return
+	}
+	if !exists {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
+	s.render(w, http.StatusOK, "login", pageData{})
+}
+
+func (s *server) loginPost(w http.ResponseWriter, r *http.Request) {
+	hash, exists, err := s.pw.Get(r.Context())
+	if err != nil {
+		s.serverError(w, "비밀번호 행을 읽지 못했다", err)
+		return
+	}
+	if !exists {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
+	if r.ContentLength > loginBodyLimit {
+		tooLarge(w)
+		return
+	}
+	if wait, ok := s.limiter.Check(time.Now()); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(auth.RetryAfterSeconds(wait)))
+		s.render(w, http.StatusTooManyRequests, "login", pageData{Error: msgBusy})
+		return
+	}
+	if !s.parseForm(w, r, loginBodyLimit, "login", false) {
+		return
+	}
+	res, err := s.hasher.Login(r.Context(), s.limiter, r.PostForm.Get("password"), hash)
+	switch {
+	case errors.Is(err, auth.ErrBusy):
+		s.render(w, http.StatusServiceUnavailable, "login", pageData{Error: msgBusy})
+		return
+	case err != nil:
+		s.serverError(w, "비밀번호를 검증하지 못했다", err)
+		return
+	case res.Wait > 0:
+		w.Header().Set("Retry-After", strconv.Itoa(auth.RetryAfterSeconds(res.Wait)))
+		s.render(w, http.StatusTooManyRequests, "login", pageData{Error: msgBusy})
+		return
+	case !res.OK:
+		s.render(w, http.StatusUnauthorized, "login", pageData{Error: "비밀번호가 맞지 않다"})
+		return
+	}
+	tok, err := s.sessions.Create(r.Context(), time.Now())
+	if err != nil {
+		s.serverError(w, "세션을 만들지 못했다", err)
+		return
+	}
+	s.setCookie(w, tok, auth.SessionMaxAgeSecs)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	if err := s.sessions.Delete(r.Context(), s.sessionToken(r)); err != nil {
+		s.serverError(w, "세션을 지우지 못했다", err)
+		return
+	}
+	s.setCookie(w, "", -1)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+func (s *server) settingsGet(w http.ResponseWriter, r *http.Request) {
+	s.render(w, http.StatusOK, "settings", pageData{LoggedIn: true})
+}
+
+func (s *server) passwordPost(w http.ResponseWriter, r *http.Request) {
+	if !s.parseForm(w, r, defaultBodyLimit, "settings", true) {
+		return
+	}
+	bad := func(status int, msg string) {
+		s.render(w, status, "settings", pageData{LoggedIn: true, Error: msg})
+	}
+	cur := r.PostForm.Get("current_password")
+	pass := r.PostForm.Get("new_password")
+	confirm := r.PostForm.Get("new_password_confirm")
+	if cur == "" || pass == "" || confirm == "" {
+		bad(http.StatusBadRequest, "현재 비밀번호와 새 비밀번호를 모두 넣는다.")
+		return
+	}
+	if pass != confirm {
+		bad(http.StatusBadRequest, msgMismatch)
+		return
+	}
+	if !auth.PasswordLengthOK(pass) {
+		bad(http.StatusBadRequest, msgPasswordLen)
+		return
+	}
+	const wrongCurrent = "현재 비밀번호가 맞지 않다. 지금 쓰는 비밀번호를 다시 넣는다."
+	if utf8.RuneCountInString(cur) > auth.MaxPasswordLen {
+		bad(http.StatusBadRequest, wrongCurrent)
+		return
+	}
+	hash, exists, err := s.pw.Get(r.Context())
+	if err == nil && !exists {
+		err = errors.New("비밀번호 행이 없다")
+	}
+	if err != nil {
+		s.serverError(w, "비밀번호 행을 읽지 못했다", err)
+		return
+	}
+	ok, err := s.hasher.Verify(r.Context(), cur, hash)
+	if errors.Is(err, auth.ErrBusy) {
+		bad(http.StatusServiceUnavailable, msgBusy)
+		return
+	}
+	if err != nil {
+		s.serverError(w, "비밀번호를 검증하지 못했다", err)
+		return
+	}
+	if !ok {
+		bad(http.StatusBadRequest, wrongCurrent)
+		return
+	}
+	newHash, err := s.hasher.Hash(r.Context(), pass)
+	if errors.Is(err, auth.ErrBusy) {
+		bad(http.StatusServiceUnavailable, msgBusy)
+		return
+	}
+	if err != nil {
+		s.serverError(w, "비밀번호를 해시하지 못했다", err)
+		return
+	}
+	tok, err := s.pw.ChangeWithSession(r.Context(), newHash, time.Now())
+	if err != nil {
+		s.serverError(w, "비밀번호를 바꾸지 못했다", err)
+		return
+	}
+	s.setCookie(w, tok, auth.SessionMaxAgeSecs)
+	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+}
+
+func (s *server) apiStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"network":        s.opts.Network,
+		"app_version":    s.opts.AppVersion,
+		"schema_version": s.schema,
+		"config": map[string]any{
+			"scan_batch_blocks":   s.opts.ScanBatchBlocks,
+			"scan_batch_pause_ms": s.opts.ScanBatchPauseMs,
+			"sync_interval_sec":   s.opts.SyncIntervalSec,
+			"cookie_secure":       s.opts.CookieSecure,
+		},
+		"node": map[string]any{"configured": false},
+	})
 }
 
 var contentTypes = map[string]string{

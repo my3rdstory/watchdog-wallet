@@ -1,0 +1,10 @@
+{{define "content"}}
+<h1>로그인</h1>
+{{if .Error}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
+<form method="post" action="/login">
+<label>비밀번호
+<input type="password" name="password" autocomplete="current-password" required>
+</label>
+<button type="submit">로그인</button>
+</form>
+{{end}}

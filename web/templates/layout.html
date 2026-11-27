@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
 <title>와치독 월렛</title>
 <link rel="stylesheet" href="/static/vendor/pico.min.css">
 <link rel="stylesheet" href="/static/css/app.css">
@@ -10,7 +11,13 @@
 </head>
 <body>
 <header class="container">
-<nav><strong>와치독 월렛</strong></nav>
+<nav>
+<ul><li><strong>와치독 월렛</strong></li></ul>
+{{if .LoggedIn}}<ul>
+<li><a href="/settings">설정</a></li>
+<li><form method="post" action="/logout"><button type="submit" class="secondary">로그아웃</button></form></li>
+</ul>{{end}}
+</nav>
 </header>
 <main class="container">
 {{template "content" .}}

@@ -1,0 +1,18 @@
+{{define "content"}}
+<h1>설정</h1>
+<h2>비밀번호 바꾸기</h2>
+<p>바꾸면 다른 기기의 로그인은 모두 끊긴다.</p>
+{{if .Error}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
+<form method="post" action="/settings/password">
+<label>현재 비밀번호
+<input type="password" name="current_password" autocomplete="current-password" required>
+</label>
+<label>새 비밀번호
+<input type="password" name="new_password" autocomplete="new-password" required>
+</label>
+<label>새 비밀번호 확인
+<input type="password" name="new_password_confirm" autocomplete="new-password" required>
+</label>
+<button type="submit">비밀번호 바꾸기</button>
+</form>
+{{end}}

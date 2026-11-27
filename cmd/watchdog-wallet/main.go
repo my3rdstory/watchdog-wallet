@@ -101,9 +101,14 @@ func serve(stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	// 세션 정리 고루틴은 DB를 닫기 전에 멈춘다.
+	cleanupCtx, stopCleanup := context.WithCancel(ctx)
+	var cleanupWG sync.WaitGroup
 	var closeOnce sync.Once
 	closeStore := func() {
 		closeOnce.Do(func() {
+			stopCleanup()
+			cleanupWG.Wait()
 			if err := st.Close(); err != nil {
 				log.Error("DB를 닫지 못했다", "error", err)
 			}
@@ -111,11 +116,27 @@ func serve(stderr io.Writer) int {
 	}
 	defer closeStore() // 잠금(lock.Close)보다 먼저 실행된다
 
-	handler, err := appweb.New(log)
+	handler, err := appweb.New(appweb.Options{
+		Network:          cfg.Network,
+		CookieSecure:     cfg.CookieSecure,
+		TrustedOrigins:   cfg.TrustedOrigins,
+		ScanBatchBlocks:  cfg.ScanBatchBlocks,
+		ScanBatchPauseMs: cfg.ScanBatchPauseMs,
+		SyncIntervalSec:  int(cfg.SyncInterval / time.Second),
+		DB:               st.DB(),
+		SchemaVersion:    st.SchemaVersion(),
+		AppVersion:       version,
+		Log:              log,
+	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	cleanupWG.Add(1)
+	go func() {
+		defer cleanupWG.Done()
+		appweb.SessionCleanup(cleanupCtx, st.DB(), log)
+	}()
 	ln, err := net.Listen("tcp4", cfg.ListenAddr())
 	if err != nil {
 		fmt.Fprintln(stderr, err)

@@ -1,0 +1,14 @@
+{{define "content"}}
+<h1>비밀번호 만들기</h1>
+<p>처음 쓰는 인스턴스다. 로그인에 쓸 비밀번호를 만든다. 앞뒤 공백을 뺀 길이로 12자 이상 128자 이하여야 한다.</p>
+{{if .Error}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
+<form method="post" action="/setup">
+<label>비밀번호
+<input type="password" name="password" autocomplete="new-password" required>
+</label>
+<label>비밀번호 확인
+<input type="password" name="password_confirm" autocomplete="new-password" required>
+</label>
+<button type="submit">비밀번호 만들기</button>
+</form>
+{{end}}
