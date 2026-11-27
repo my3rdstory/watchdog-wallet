@@ -1,0 +1,19 @@
+/bin/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+secret.key
+*.key
+*.env
+!*.env.example
+*.psbt
+/acceptance/regtest.env
+/acceptance/out/
+# 책 파일과 가이드북(요청문이 든 구매한 책과 zip)
+*.pdf
+*.epub
+*.zip
+/book/
+/guidebook/
