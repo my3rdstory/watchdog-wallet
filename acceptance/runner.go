@@ -143,6 +143,9 @@ type Env struct {
 	// AccountIDs는 AT-21-01, AT-21-02가 등록한 A1~A3의 앱 계정 ID다(A1, A2, A3 순서). 0은 아직 없음.
 	// 뒤 테스트가 쓰고, AT-21-08이 A3을 다시 등록하면 새 ID로 바꾼다.
 	AccountIDs [3]int64
+
+	// AT25Txids는 AT-25-01이 만든 두 거래 ID(채굴 지갑 입금, 서명 지갑 지출)다. AT-25-02가 쓴다. 비어 있으면 AT-25-01이 일찍 실패한 것이다.
+	AT25Txids []string
 }
 
 func NewEnv(cfg Config) *Env {
