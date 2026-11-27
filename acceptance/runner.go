@@ -139,6 +139,10 @@ type Env struct {
 	// AppPassword는 지금 앱 비밀번호다(7.1.4절). 처음에는 -password이고,
 	// AT-19-08이 비밀번호 바꾸기에 성공하면 acceptance-pass-0002로 바뀐다.
 	AppPassword string
+
+	// AccountIDs는 AT-21-01, AT-21-02가 등록한 A1~A3의 앱 계정 ID다(A1, A2, A3 순서). 0은 아직 없음.
+	// 뒤 테스트가 쓰고, AT-21-08이 A3을 다시 등록하면 새 ID로 바꾼다.
+	AccountIDs [3]int64
 }
 
 func NewEnv(cfg Config) *Env {

@@ -16,6 +16,19 @@ const (
 	verTpub uint32 = 0x043587CF
 	verUpub uint32 = 0x044A5262
 	verVpub uint32 = 0x045F1CF6
+
+	// 메인넷 확장 공개 키(6.4.3절)
+	verXpub uint32 = 0x0488B21E
+	verYpub uint32 = 0x049D7CB2
+	verZpub uint32 = 0x04B24746
+
+	// 6.4.4절 표의 확장 개인 키 버전. 시험이 거부를 보려고 실행 중에 문자열을 만드는 데만 쓴다.
+	verTprv uint32 = 0x04358394
+	verUprv uint32 = 0x044A4E28
+	verVprv uint32 = 0x045F18BC
+	verXprv uint32 = 0x0488ADE4
+	verYprv uint32 = 0x049D7878
+	verZprv uint32 = 0x04B2430C
 )
 
 func doubleSHA(b []byte) []byte {
