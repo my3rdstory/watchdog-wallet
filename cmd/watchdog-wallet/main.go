@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"watchdog-wallet/internal/config"
+	"watchdog-wallet/internal/secret"
 	"watchdog-wallet/internal/store"
 	appweb "watchdog-wallet/internal/web"
 )
@@ -38,11 +39,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch cmd {
 	case "serve":
 		return serve(stderr)
+	case "reset-secrets":
+		return resetSecrets(stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return 0
 	default:
-		fmt.Fprintf(stderr, "알 수 없는 하위 명령이다: %s\n쓸 수 있는 명령: serve, version\n", cmd)
+		fmt.Fprintf(stderr, "알 수 없는 하위 명령이다: %s\n쓸 수 있는 명령: serve, reset-secrets, version\n", cmd)
 		return 2
 	}
 }
@@ -101,6 +104,18 @@ func serve(stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	has, err := store.HasEncryptedSecrets(ctx, st.DB())
+	if err != nil {
+		st.Close()
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	box, err := secret.LoadOrCreate(cfg.DataDir, has)
+	if err != nil {
+		st.Close()
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 	// 세션 정리 고루틴은 DB를 닫기 전에 멈춘다.
 	cleanupCtx, stopCleanup := context.WithCancel(ctx)
 	var cleanupWG sync.WaitGroup
@@ -127,6 +142,7 @@ func serve(stderr io.Writer) int {
 		SchemaVersion:    st.SchemaVersion(),
 		AppVersion:       version,
 		Log:              log,
+		Secrets:          box,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -181,5 +197,79 @@ func serve(stderr io.Writer) int {
 		closeStore()
 		log.Info("종료한다", "remaining", time.Until(deadline).Round(time.Millisecond).String())
 	}
+	return 0
+}
+
+// resetSecrets는 reset-secrets 하위 명령이다(규격 6.12.1절).
+func resetSecrets(stdout, stderr io.Writer) int {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if _, err := os.Stat(cfg.DataDir); err != nil {
+		fmt.Fprintf(stderr, "데이터 폴더를 열지 못했다. reset-secrets는 폴더를 만들지 않는다: %v\n", err)
+		return 1
+	}
+	if err := cfg.PrepareDataDir(); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	lock, err := acquireLock(cfg.DataDir)
+	if err != nil {
+		if errors.Is(err, errLocked) {
+			fmt.Fprintf(stderr, "%v. 서버가 돌고 있으면 먼저 멈춘다\n", err)
+		} else {
+			fmt.Fprintln(stderr, err)
+		}
+		return 1
+	}
+	defer lock.Close()
+
+	dbPath := filepath.Join(cfg.DataDir, store.DBFileName)
+	if _, err := os.Stat(dbPath); err == nil {
+		st, err := store.Open(dbPath, cfg.Network)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		err = store.ResetSecrets(context.Background(), st.DB())
+		if cerr := st.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintln(stdout, "저장한 RPC 비밀번호와 텔레그램 토큰을 지우고 알림을 껐다")
+	} else if errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintln(stdout, "watchdog.db가 없어 DB 단계는 건너뛴다")
+	} else {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+
+	keyPath := filepath.Join(cfg.DataDir, secret.KeyFileName)
+	if _, err := os.Lstat(keyPath); err == nil {
+		old := keyPath + ".old-" + time.Now().UTC().Format("20060102T150405Z")
+		// 덮어쓰지 않도록 하드 링크로 이름을 붙인 뒤 원래 이름을 지운다.
+		if err := os.Link(keyPath, old); err != nil {
+			fmt.Fprintf(stderr, "기존 secret.key의 이름을 바꾸지 못했다: %v\n", err)
+			return 1
+		}
+		if err := os.Remove(keyPath); err != nil {
+			fmt.Fprintf(stderr, "기존 secret.key를 치우지 못했다: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "기존 secret.key를 %s 로 옮겼다\n", filepath.Base(old))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if _, err := secret.Create(cfg.DataDir); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "새 secret.key를 만들었다")
 	return 0
 }

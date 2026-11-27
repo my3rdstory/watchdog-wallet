@@ -1,8 +1,43 @@
 {{define "content"}}
 <h1>설정</h1>
+<h2>RPC 접속 정보</h2>
+<p>이 서버 안(127.0.0.1)에서 도는 비트코인 코어에만 연결한다. 저장하기 전에 노드에 연결해 확인한다.</p>
+{{if and .Error (eq .ErrorForm "rpc")}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
+{{with .RPC}}
+<form method="post" action="/settings/rpc">
+<label>호스트
+<select name="host">
+<option value="127.0.0.1"{{if eq .Host "127.0.0.1"}} selected{{end}}>127.0.0.1</option>
+<option value="localhost"{{if eq .Host "localhost"}} selected{{end}}>localhost</option>
+<option value="::1"{{if eq .Host "::1"}} selected{{end}}>::1</option>
+</select>
+</label>
+<label>포트
+<input type="text" name="port" inputmode="numeric" value="{{.Port}}" placeholder="{{.DefaultPort}}">
+<small>비우면 기본 포트({{.DefaultPort}})를 쓴다.</small>
+</label>
+<label>인증 방식
+<select name="auth_mode">
+<option value="userpass"{{if eq .AuthMode "userpass"}} selected{{end}}>사용자 이름과 비밀번호</option>
+<option value="cookie"{{if eq .AuthMode "cookie"}} selected{{end}}>쿠키 파일</option>
+</select>
+</label>
+<label>사용자 이름
+<input type="text" name="username" value="{{.Username}}" autocomplete="off" maxlength="64">
+</label>
+<label>비밀번호
+<input type="password" name="password" value="" autocomplete="new-password" placeholder="바꿀 때만 입력">
+<small>{{if .HasPassword}}저장한 비밀번호가 있다. 비워 두면 그대로 둔다.{{else}}저장한 비밀번호가 없다. 사용자 이름과 비밀번호 방식에서는 꼭 넣는다.{{end}}</small>
+</label>
+<label>쿠키 파일(절대 경로)
+<input type="text" name="cookie_file" value="{{.CookieFile}}" autocomplete="off">
+</label>
+<button type="submit">RPC 설정 저장</button>
+</form>
+{{end}}
 <h2>비밀번호 바꾸기</h2>
 <p>바꾸면 다른 기기의 로그인은 모두 끊긴다.</p>
-{{if .Error}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
+{{if and .Error (ne .ErrorForm "rpc")}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
 <form method="post" action="/settings/password">
 <label>현재 비밀번호
 <input type="password" name="current_password" autocomplete="current-password" required>

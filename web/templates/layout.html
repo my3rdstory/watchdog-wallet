@@ -14,6 +14,7 @@
 <nav>
 <ul><li><strong>와치독 월렛</strong></li></ul>
 {{if .LoggedIn}}<ul>
+<li><a href="/node">노드 상태</a></li>
 <li><a href="/settings">설정</a></li>
 <li><form method="post" action="/logout"><button type="submit" class="secondary">로그아웃</button></form></li>
 </ul>{{end}}

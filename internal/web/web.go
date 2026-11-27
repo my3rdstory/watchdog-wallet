@@ -19,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"watchdog-wallet/internal/auth"
+	"watchdog-wallet/internal/config"
+	"watchdog-wallet/internal/secret"
 	appweb "watchdog-wallet/web"
 )
 
@@ -34,6 +36,7 @@ type Options struct {
 	SchemaVersion    string // DB의 스키마 판 번호(정수 문자열)
 	AppVersion       string
 	Log              *slog.Logger
+	Secrets          *secret.Box
 }
 
 const (
@@ -64,6 +67,12 @@ type server struct {
 	schema   int
 	cookie   string
 	handler  http.Handler
+
+	chain     string           // 이 네트워크의 코어 chain 값(3.5절)
+	rpcPort   int              // 코어 RPC 기본 포트(3.5절)
+	now       func() time.Time // 테스트에서 바꾼다
+	rpcCheck  time.Duration    // POST /settings/rpc의 확인 호출 상한. 서버 WriteTimeout(60초)보다 짧아야 한다
+	nodeCache nodeCache
 }
 
 func newServer(o Options) (*server, error) {
@@ -77,7 +86,15 @@ func newServer(o Options) (*server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("스키마 판 번호가 정수가 아니다: %w", err)
 	}
+	ni, ok := config.Networks[o.Network]
+	if !ok {
+		return nil, fmt.Errorf("알 수 없는 네트워크다: %s", o.Network)
+	}
 	s := &server{
+		chain:    ni.CoreChain,
+		rpcPort:  ni.CoreRPCPort,
+		now:      time.Now,
+		rpcCheck: nodeQueryTimeout,
 		opts:     o,
 		log:      o.Log,
 		pages:    map[string]*template.Template{},
@@ -88,7 +105,7 @@ func newServer(o Options) (*server, error) {
 		schema:   schema,
 		cookie:   auth.CookieName(o.Network),
 	}
-	for _, name := range []string{"dashboard", "setup", "login", "settings"} {
+	for _, name := range []string{"dashboard", "setup", "login", "settings", "node"} {
 		t, err := template.ParseFS(appweb.FS, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -122,6 +139,8 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /{$}", page(s.protect(s.index)))
 	mux.Handle("POST /logout", cop.Handler(page(s.protect(s.logout))))
 	mux.Handle("GET /settings", page(s.protect(s.settingsGet)))
+	mux.Handle("POST /settings/rpc", cop.Handler(page(s.protect(s.rpcPost))))
+	mux.Handle("GET /node", page(s.protect(s.nodeGet)))
 	mux.Handle("POST /settings/password", cop.Handler(page(s.protect(s.passwordPost))))
 	mux.Handle("GET /api/status", page(s.protect(s.apiStatus)))
 	s.handler = s.logRequests(securityHeaders(mux))
@@ -205,8 +224,11 @@ func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
 
 // pageData는 화면 템플릿에 넘기는 값이다.
 type pageData struct {
-	LoggedIn bool
-	Error    string
+	LoggedIn  bool
+	Error     string
+	ErrorForm string // "rpc"이면 오류를 RPC 폼 위에, 아니면 비밀번호 폼 위에 보인다
+	RPC       *rpcForm
+	Node      *nodeStatus
 }
 
 func (s *server) render(w http.ResponseWriter, status int, name string, d pageData) {
@@ -313,7 +335,12 @@ func (s *server) parseForm(w http.ResponseWriter, r *http.Request, limit int64, 
 			tooLarge(w)
 			return false
 		}
-		s.render(w, http.StatusBadRequest, page, pageData{LoggedIn: loggedIn, Error: "요청 본문을 읽지 못했다. 폼을 다시 열어 보낸다."})
+		d := pageData{LoggedIn: loggedIn, Error: "요청 본문을 읽지 못했다. 폼을 다시 열어 보낸다."}
+		if page == "settings" {
+			s.renderSettings(w, r, http.StatusBadRequest, d)
+		} else {
+			s.render(w, http.StatusBadRequest, page, d)
+		}
 		return false
 	}
 	return true
@@ -461,16 +488,12 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-func (s *server) settingsGet(w http.ResponseWriter, r *http.Request) {
-	s.render(w, http.StatusOK, "settings", pageData{LoggedIn: true})
-}
-
 func (s *server) passwordPost(w http.ResponseWriter, r *http.Request) {
 	if !s.parseForm(w, r, defaultBodyLimit, "settings", true) {
 		return
 	}
 	bad := func(status int, msg string) {
-		s.render(w, status, "settings", pageData{LoggedIn: true, Error: msg})
+		s.renderSettings(w, r, status, pageData{LoggedIn: true, Error: msg})
 	}
 	cur := r.PostForm.Get("current_password")
 	pass := r.PostForm.Get("new_password")
@@ -532,6 +555,11 @@ func (s *server) passwordPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) apiStatus(w http.ResponseWriter, r *http.Request) {
+	node, err := s.nodeState(r.Context())
+	if err != nil {
+		s.serverError(w, "노드 상태를 기다리지 못했다", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"network":        s.opts.Network,
 		"app_version":    s.opts.AppVersion,
@@ -542,7 +570,7 @@ func (s *server) apiStatus(w http.ResponseWriter, r *http.Request) {
 			"sync_interval_sec":   s.opts.SyncIntervalSec,
 			"cookie_secure":       s.opts.CookieSecure,
 		},
-		"node": map[string]any{"configured": false},
+		"node": node.apiNode(),
 	})
 }
 
