@@ -305,6 +305,20 @@ func overlapPairs(runs []runFull) []string {
 	return out
 }
 
+// openRuns는 기준 뒤에 시작했거나 기준 때 돌고 있었고 지금 finished_at이 null인 실행이다.
+// 둘 이상이 한꺼번에 있으면 시작했지만 끝나지 않은 실행이 둘이므로 겹친다(시각 정밀도와 무관하다).
+func openRuns(runs []runFull, snap snapshot) []runFull {
+	return filterRuns(runs, func(r runFull) bool { return snap.endedAfter(r) && r.Finished == nil })
+}
+
+func describeOpen(open []runFull, at time.Time) string {
+	var parts []string
+	for _, r := range open {
+		parts = append(parts, fmt.Sprintf("실행 %d(계정 %d)", r.ID, r.AccountID))
+	}
+	return fmt.Sprintf("%s 폴링에서 끝나지 않은 실행이 %d개 동시에 있다(%s)", at.Format("15:04:05.000"), len(open), strings.Join(parts, ", "))
+}
+
 // runningShapeErr는 /api/sync/status의 running이 null 또는 객체 하나인지 본다.
 func runningShapeErr(raw json.RawMessage) error {
 	t := strings.TrimSpace(string(raw))
@@ -701,6 +715,7 @@ func at2303(e *Env) Result {
 	// 기다린다: 세 계정의 manual 실행이 모두 끝나고 상태가 비어 있을 때까지 0.2초마다 본다.
 	deadline := time.Now().Add(e.Cfg.Timeout)
 	shapeBad := map[string]bool{}
+	var concurrent []string // 같은 순간에 끝나지 않은 실행이 둘 이상이던 때(시각 정밀도와 무관한 겹침 판정)
 	last := "아직 확인하지 않음"
 	var all []runFull
 	for {
@@ -716,6 +731,9 @@ func at2303(e *Env) Result {
 				shapeBad[st.ShapeErr.Error()] = true
 			}
 			all = runs
+			if open := openRuns(runs, snap); len(open) >= 2 && len(concurrent) < 3 {
+				concurrent = append(concurrent, describeOpen(open, time.Now()))
+			}
 			done := st.idle()
 			var parts []string
 			for i, id := range ids64 {
@@ -741,6 +759,9 @@ func at2303(e *Env) Result {
 		time.Sleep(syncPollEvery)
 	}
 waited:
+	for _, msg := range concurrent {
+		bad = append(bad, msg)
+	}
 	for msg := range shapeBad {
 		bad = append(bad, "/api/sync/status: "+msg)
 	}

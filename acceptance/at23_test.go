@@ -369,3 +369,37 @@ func TestDecodeRunFull(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenRuns(t *testing.T) {
+	snap := makeSnapshot([]runFull{
+		mkRun(1, 1, "auto", tp(1), tp(2), nil, nil),
+		mkRun(2, 2, "auto", tp(2), nil, nil, nil), // 기준 때 돌고 있었다
+	})
+	// 기준 전에 끝난 실행은 세지 않는다. 도는 실행 하나는 통과.
+	one := []runFull{
+		mkRun(1, 1, "auto", tp(1), tp(2), nil, nil),
+		mkRun(2, 2, "auto", tp(2), tp(3), nil, nil),
+		mkRun(3, 3, "manual", tp(3), nil, nil, nil),
+	}
+	if got := openRuns(one, snap); len(got) != 1 || got[0].ID != 3 {
+		t.Errorf("하나: %v", got)
+	}
+	// 기준 때 돌던 실행과 새 실행이 함께 끝나지 않았다: 둘.
+	two := []runFull{
+		mkRun(2, 2, "auto", tp(2), nil, nil, nil),
+		mkRun(3, 3, "manual", tp(3), nil, nil, nil),
+	}
+	got := openRuns(two, snap)
+	if len(got) != 2 || !strings.Contains(describeOpen(got, tm(0)), "2개") {
+		t.Errorf("둘: %v", got)
+	}
+	// 기준 전에 시작했고 이미 끝난 실행이 목록에 있어도 세지 않는다.
+	if got := openRuns(one[:1], snap); len(got) != 0 {
+		t.Errorf("끝난 옛 실행: %v", got)
+	}
+	// 기준 전에 시작했고 기준 때도 끝나 있던 실행이 (있을 수 없지만) 다시 null이어도 새 실행이 아니면 세지 않는다.
+	old := []runFull{mkRun(1, 1, "auto", tp(1), nil, nil, nil), mkRun(3, 3, "manual", tp(3), nil, nil, nil)}
+	if got := openRuns(old, snap); len(got) != 1 {
+		t.Errorf("기준 전 실행: %v", got)
+	}
+}
