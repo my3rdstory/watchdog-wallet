@@ -292,7 +292,7 @@ func (s *server) registerAccount(w http.ResponseWriter, r *http.Request, rs stor
 		var ce *corerpc.Error
 		if errors.As(err, &ce) {
 			s.log.Warn("계정 등록의 RPC가 실패했다", "method", ce.Method, "kind", ce.Kind.String(), "code", ce.Code)
-			reject(http.StatusBadGateway, ce.Error())
+			reject(http.StatusBadGateway, rpcFailText(ce))
 			return
 		}
 		s.serverError(w, "계정 등록의 RPC가 실패했다", err)
@@ -602,4 +602,16 @@ func (s *server) apiAddresses(w http.ResponseWriter, r *http.Request) {
 		out = append(out, item{r.Index, r.Address, r.Used})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"branch": branch, "addresses": out})
+}
+
+// rpcFailText는 계정 등록의 RPC 실패를 #form-error에 쓸 문구로 만든다(규격 5.2절의 예외).
+// 사용자가 넣은 값으로 만든 인자를 받는 RPC라서 코어 문구는 싣지 않는다.
+func rpcFailText(ce *corerpc.Error) string {
+	switch ce.Kind {
+	case corerpc.KindRPC:
+		return fmt.Sprintf("%s: RPC 오류(코드 %d)", ce.Method, ce.Code)
+	case corerpc.KindStarting:
+		return fmt.Sprintf("%s: 노드가 시작 중(코드 %d)", ce.Method, ce.Code)
+	}
+	return ce.Error()
 }

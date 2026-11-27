@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/btcsuite/btcd/btcutil/base58"
 
 	"watchdog-wallet/internal/account"
+	"watchdog-wallet/internal/corerpc"
 	"watchdog-wallet/internal/secret"
 )
 
@@ -59,11 +61,12 @@ const (
 // acctCore는 계정 등록이 부르는 RPC를 흉내 내는 가짜 코어다.
 type acctCore struct {
 	*fakeCore
-	mu2     sync.Mutex
-	hasPriv bool
-	fail    string // 이 메서드는 RPC 오류를 돌려준다
-	short   bool   // deriveaddresses가 9개만 돌려준다
-	descs   []string
+	mu2      sync.Mutex
+	hasPriv  bool
+	fail     string // 이 메서드는 RPC 오류를 돌려준다
+	short    bool   // deriveaddresses가 9개만 돌려준다
+	failCode int    // fail일 때 돌려줄 코어 오류 코드(0이면 -5)
+	descs    []string
 }
 
 func newAcctCore(t *testing.T) *acctCore {
@@ -84,7 +87,7 @@ func (c *acctCore) serve2(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(buf.Bytes(), &q)
 	c.mu2.Lock()
-	hasPriv, fail, short := c.hasPriv, c.fail, c.short
+	hasPriv, fail, short, failCode := c.hasPriv, c.fail, c.short, c.failCode
 	var desc string
 	if len(q.Params) > 0 {
 		_ = json.Unmarshal(q.Params[0], &desc)
@@ -100,7 +103,12 @@ func (c *acctCore) serve2(w http.ResponseWriter, r *http.Request) {
 		c.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = fmt.Fprint(w, `{"result":null,"error":{"code":-5,"message":"fake core failure"},"id":1}`)
+		if failCode == 0 {
+			failCode = -5
+		}
+		// 실제 코어처럼 문구에 넘겨받은 descriptor(키)를 담는다.
+		msg, _ := json.Marshal("fake core failure: key '" + desc + "' is not valid")
+		_, _ = fmt.Fprintf(w, `{"result":null,"error":{"code":%d,"message":%s},"id":1}`, failCode, msg)
 	case q.Method == "getdescriptorinfo":
 		c.mu.Lock()
 		c.calls[q.Method]++
@@ -406,18 +414,50 @@ func TestAccountRPCFailures(t *testing.T) {
 		t.Fatal("폼이 비지 않았거나 저장됐다")
 	}
 
+	for _, c := range []struct {
+		method string
+		code   int
+		kind   corerpc.Kind
+		want   string
+	}{
+		{"deriveaddresses", 0, corerpc.KindRPC, "deriveaddresses: RPC 오류(코드 -5)"},
+		{"getdescriptorinfo", 0, corerpc.KindRPC, "getdescriptorinfo: RPC 오류(코드 -5)"},
+		{"getdescriptorinfo", -28, corerpc.KindStarting, "getdescriptorinfo: 노드가 시작 중(코드 -28)"},
+		{"deriveaddresses", -28, corerpc.KindStarting, "deriveaddresses: 노드가 시작 중(코드 -28)"},
+	} {
+		e.core.mu2.Lock()
+		e.core.hasPriv, e.core.fail, e.core.failCode = false, c.method, c.code
+		e.core.mu2.Unlock()
+		logStart := len(e.logs.String())
+		r, b = e.reg(acctForm(tpub))
+		e.core.mu2.Lock()
+		last := ""
+		if n := len(e.core.descs); n > 0 {
+			last = e.core.descs[n-1]
+		}
+		e.core.mu2.Unlock()
+		if !strings.HasPrefix(last, c.method+" ") || !strings.Contains(last, tpub) {
+			t.Fatalf("%s: 가짜 코어가 받은 마지막 입력에 키가 없다: %q", c.want, last)
+		}
+		wantStatus(t, c.want, r, 502)
+		wantErrDiv(t, c.want, b, c.want)
+		if strings.Contains(b, "fake core failure") || strings.Contains(b, "is not valid") || strings.Contains(b, tpub) || e.count(t) != 0 {
+			t.Fatalf("%s: 코어 문구나 키가 응답에 있거나 저장됐다", c.want)
+		}
+		code := -5
+		if c.code != 0 {
+			code = c.code
+		}
+		newLog := e.logs.String()[logStart:]
+		if !strings.Contains(newLog, "method="+c.method) || !strings.Contains(newLog, fmt.Sprintf("code=%d", code)) ||
+			!strings.Contains(newLog, "kind="+strconv.Quote(c.kind.String())) ||
+			strings.Contains(newLog, "fake core failure") || strings.Contains(newLog, "is not valid") || strings.Contains(newLog, tpub) {
+			t.Fatalf("%s: RPC 실패 로그: %q", c.want, newLog)
+		}
+	}
 	e.core.mu2.Lock()
-	e.core.hasPriv, e.core.fail = false, "deriveaddresses"
+	e.core.failCode = 0
 	e.core.mu2.Unlock()
-	r, b = e.reg(acctForm(tpub))
-	wantStatus(t, "RPC 오류", r, 502)
-	wantErrDiv(t, "RPC 오류", b, "deriveaddresses")
-	if !strings.Contains(b, "fake core failure") || e.count(t) != 0 {
-		t.Fatal("코어 문구나 저장")
-	}
-	if !strings.Contains(e.logs.String(), "deriveaddresses") || strings.Contains(e.logs.String(), tpub) {
-		t.Fatal("RPC 실패 로그")
-	}
 
 	e.core.mu2.Lock()
 	e.core.fail, e.core.short = "", true
