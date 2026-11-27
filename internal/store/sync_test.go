@@ -550,3 +550,271 @@ func TestClosedDBBeginErrors(t *testing.T) {
 		t.Error("FinishRunFailed")
 	}
 }
+
+func seedChain(t *testing.T, s *Store, id, run int64) {
+	t.Helper()
+	ctx := context.Background()
+	for _, b := range []BatchResult{
+		{AccountID: id, RunID: run,
+			Receives:   []ReceiveEvent{{"tx1", 0, 5000, "e-0", 0, 0, 5, "h5"}},
+			BlockTimes: map[string]int64{"h5": 50},
+			KeepEnd:    [2]int{9, 9}, WindowEnd: [2]int{999, 999},
+			SetCursor: true, CursorHeight: 9, CursorHash: "h9"},
+		{AccountID: id, RunID: run,
+			Receives:   []ReceiveEvent{{"tx2", 0, 3000, "i-1", 1, 1, 12, "h12"}, {"tx3", 0, 700, "e-2", 0, 2, 15, "h15"}},
+			Spends:     []SpendEvent{{"tx1", 0, "tx2", 0, 5000, "e-0", 12, "h12"}},
+			BlockTimes: map[string]int64{"h12": 120, "h15": 150},
+			KeepEnd:    [2]int{12, 11}, WindowEnd: [2]int{999, 999},
+			SetCursor: true, CursorHeight: 19, CursorHash: "h19"},
+	} {
+		if err := ApplyBatch(ctx, s.DB(), b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 멤풀 행
+	for _, q := range []string{
+		`INSERT INTO utxos(account_id,txid,vout,value_sats,address,branch,idx) VALUES(?, 'txm', 0, 9, 'e-3', 0, 3)`,
+		`INSERT INTO transactions(account_id,txid,received_sats,sent_sats,net_sats,fee_attempts,first_seen_at) VALUES(?, 'txm', 9, 0, 9, 0, 'x')`,
+	} {
+		if _, err := s.DB().Exec(q, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.DB().Exec(`UPDATE addresses SET used = 1 WHERE address = 'e-3'`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRollbackToHeight(t *testing.T) {
+	s, id, run := syncFixture(t)
+	ctx := context.Background()
+	seedChain(t, s, id, run)
+	if _, err := s.DB().Exec(`UPDATE sync_state SET first_synced_at='2020-01-01T00:00:00Z', pending_keep_0=40 WHERE account_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`UPDATE transactions SET fee_sats=11, fee_attempts=1 WHERE txid='tx1'`); err != nil {
+		t.Fatal(err)
+	}
+	as, err := ListAnchors(ctx, s.DB(), id)
+	if err != nil || len(as) != 2 || as[0] != (Anchor{19, "h19"}) || as[1] != (Anchor{9, "h9"}) {
+		t.Fatalf("anchors %v %v", as, err)
+	}
+	if err := Rollback(ctx, s.DB(), id, run, 9, "h9"); err != nil {
+		t.Fatal(err)
+	}
+	m := txMap(t, s, id)
+	if len(m) != 1 {
+		t.Fatalf("거래 %v", m)
+	}
+	if r := m["tx1"]; r.SentSats != 0 || r.ReceivedSats != 5000 || r.FeeSats == nil || *r.FeeSats != 11 {
+		t.Errorf("tx1 = %+v", r)
+	}
+	if n := count(t, s, `SELECT count(*) FROM utxos WHERE account_id=?`, id); n != 1 {
+		t.Errorf("utxos %d", n)
+	}
+	if n := count(t, s, `SELECT count(*) FROM spends WHERE account_id=?`, id); n != 0 {
+		t.Errorf("spends %d", n)
+	}
+	for a, want := range map[string]int{"e-0": 1, "e-2": 0, "e-3": 0, "i-1": 0} {
+		if n := count(t, s, `SELECT used FROM addresses WHERE account_id=? AND address=?`, id, a); n != want {
+			t.Errorf("%s used = %d", a, n)
+		}
+	}
+	if n := count(t, s, `SELECT count(*) FROM sync_anchors WHERE account_id=?`, id); n != 1 {
+		t.Errorf("anchors %d", n)
+	}
+	st, err := GetSyncState(ctx, s.DB(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.CursorHeight != 9 || *st.CursorHash != "h9" || st.KeepEnd != [2]int{12, 11} || st.FirstSyncedAt == nil {
+		t.Errorf("state %+v", st)
+	}
+	if n := count(t, s, `SELECT pending_keep_0 FROM sync_state WHERE account_id=?`, id); n != 40 {
+		t.Errorf("pending_keep_0 = %d", n)
+	}
+	runs, _ := ListRuns(ctx, s.DB(), &id, 1)
+	if runs[0].ReorgRollbackTo == nil || *runs[0].ReorgRollbackTo != 9 {
+		t.Errorf("run %+v", runs[0])
+	}
+}
+
+func TestRollbackAll(t *testing.T) {
+	s, id, run := syncFixture(t)
+	ctx := context.Background()
+	seedChain(t, s, id, run)
+	if _, err := s.DB().Exec(`UPDATE sync_state SET first_synced_at='2020-01-01T00:00:00Z' WHERE account_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rollback(ctx, s.DB(), id, run, -1, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, tb := range []string{"utxos", "spends", "transactions", "sync_anchors"} {
+		if n := count(t, s, `SELECT count(*) FROM `+tb+` WHERE account_id=?`, id); n != 0 {
+			t.Errorf("%s %d", tb, n)
+		}
+	}
+	st, _ := GetSyncState(ctx, s.DB(), id)
+	if st.CursorHeight != -1 || st.CursorHash != nil || st.FirstSyncedAt == nil || st.KeepEnd != [2]int{12, 11} {
+		t.Errorf("state %+v", st)
+	}
+	if n := count(t, s, `SELECT count(*) FROM addresses WHERE account_id=? AND used=1`, id); n != 0 {
+		t.Errorf("used %d", n)
+	}
+	if err := Rollback(ctx, s.DB(), id, run, 5, ""); err == nil {
+		t.Error("해시 없는 r >= 0을 받았다")
+	}
+}
+
+func TestRollbackBackfillState(t *testing.T) {
+	cases := []struct {
+		name             string
+		cur, target, r   int64
+		wantCur, wantTgt int64
+		wantCleared      bool
+		hashFor          string
+	}{
+		{"both above", 13, 19, 9, 9, 9, true, "h9"},
+		{"cursor below", 3, 19, 9, 3, 9, false, "h9"},
+		{"fresh backfill", -1, 19, 9, -1, 9, false, "h9"},
+		{"equal after min", 9, 19, 9, 9, 9, true, "h9"},
+		{"all gone", -1, 19, -1, 0, 0, true, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, id, run := syncFixture(t)
+			ctx := context.Background()
+			seedChain(t, s, id, run)
+			if err := ApplyBatch(ctx, s.DB(), BatchResult{AccountID: id, RunID: run, KeepEnd: [2]int{12, 11}, WindowEnd: [2]int{1500, 999},
+				Backfill: &Backfill{From: [2]*int{ip(1000), nil}, To: [2]*int{ip(1500), nil}, CursorHeight: c.cur, TargetHeight: c.target}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := Rollback(ctx, s.DB(), id, run, c.r, c.hashFor); err != nil {
+				t.Fatal(err)
+			}
+			st, _ := GetSyncState(ctx, s.DB(), id)
+			if c.wantCleared {
+				if st.Backfill != nil {
+					t.Fatalf("비워야 한다: %+v", st.Backfill)
+				}
+				if n := count(t, s, `SELECT count(*) FROM sync_state WHERE account_id=? AND bf_from_0 IS NULL AND bf_to_0 IS NULL AND bf_cursor_height IS NULL AND bf_target_height IS NULL`, id); n != 1 {
+					t.Fatal("bf_*가 남았다")
+				}
+				return
+			}
+			if st.Backfill == nil || st.Backfill.CursorHeight != c.wantCur || st.Backfill.TargetHeight != c.wantTgt ||
+				st.Backfill.From[0] == nil || *st.Backfill.From[0] != 1000 || st.WindowEnd[0] != 1500 {
+				t.Fatalf("backfill %+v", st.Backfill)
+			}
+		})
+	}
+}
+
+func TestRollbackErrorLeavesData(t *testing.T) {
+	s, id, run := syncFixture(t)
+	ctx := context.Background()
+	seedChain(t, s, id, run)
+	if err := Rollback(ctx, s.DB(), id, run+99, 9, "h9"); err == nil {
+		t.Fatal("없는 실행 행인데 성공했다")
+	}
+	if n := count(t, s, `SELECT count(*) FROM utxos WHERE account_id=?`, id); n != 4 {
+		t.Fatalf("트랜잭션이 되돌려지지 않았다: utxos %d", n)
+	}
+	if st, _ := GetSyncState(ctx, s.DB(), id); st.CursorHeight != 19 {
+		t.Fatalf("cursor %d", st.CursorHeight)
+	}
+}
+
+func TestRecollecting(t *testing.T) {
+	s, id, run := syncFixture(t)
+	ctx := context.Background()
+	check := func(what string, want bool) {
+		t.Helper()
+		got, err := Recollecting(ctx, s.DB(), id)
+		if err != nil || got != want {
+			t.Fatalf("%s: %v %v, 기대 %v", what, got, err, want)
+		}
+	}
+	check("실행만 있다", false)
+	if err := FinishRunOK(ctx, s.DB(), id, run, 5); err != nil {
+		t.Fatal(err)
+	}
+	check("첫 동기화 끝", false)
+	r2, err := CreateRun(ctx, s.DB(), id, "auto", 6, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Rollback(ctx, s.DB(), id, r2, -1, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("r=-1 직후", true)
+	if err := FinishRunFailed(ctx, s.DB(), id, r2, "error", -1, "x"); err != nil {
+		t.Fatal(err)
+	}
+	check("실패해도 이어 수집", true)
+	r3, err := CreateRun(ctx, s.DB(), id, "manual", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("다음 실행이 돌고 있다", true)
+	if err := FinishRunOK(ctx, s.DB(), id, r3, 20); err != nil {
+		t.Fatal(err)
+	}
+	check("ok로 끝", false)
+	// 되돌린 r이 -1이 아니면 해당 없다.
+	r4, _ := CreateRun(ctx, s.DB(), id, "auto", 21, false)
+	if _, err := s.DB().Exec(`UPDATE sync_runs SET reorg_rollback_to = 7 WHERE id = ?`, r4); err != nil {
+		t.Fatal(err)
+	}
+	check("r=7", false)
+	// first_synced_at이 NULL이면 «다시 수집 중»이 아니다.
+	if _, err := s.DB().Exec(`UPDATE sync_runs SET reorg_rollback_to = -1 WHERE id = ?`, r4); err != nil {
+		t.Fatal(err)
+	}
+	check("진행 중 -1", true)
+	if _, err := s.DB().Exec(`UPDATE sync_state SET first_synced_at = NULL WHERE account_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	check("first_synced_at 없음", false)
+}
+
+func TestRollbackKeepsLowestInRun(t *testing.T) {
+	s, id, run := syncFixture(t)
+	ctx := context.Background()
+	seedChain(t, s, id, run)
+	to := func() int64 {
+		t.Helper()
+		var v int64
+		if err := s.DB().QueryRow(`SELECT reorg_rollback_to FROM sync_runs WHERE id = ?`, run).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if err := Rollback(ctx, s.DB(), id, run, 10, "h9"); err != nil {
+		t.Fatal(err)
+	}
+	if to() != 10 {
+		t.Fatal(to())
+	}
+	if err := Rollback(ctx, s.DB(), id, run, 5, "h5"); err != nil {
+		t.Fatal(err)
+	}
+	if to() != 5 {
+		t.Fatal(to())
+	}
+	if err := Rollback(ctx, s.DB(), id, run, -1, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rollback(ctx, s.DB(), id, run, 7, "h7"); err != nil {
+		t.Fatal(err)
+	}
+	if to() != -1 {
+		t.Fatal("-1이 덮어써졌다", to())
+	}
+	if _, err := s.DB().Exec(`UPDATE sync_state SET first_synced_at='2020-01-01T00:00:00Z' WHERE account_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := Recollecting(ctx, s.DB(), id); err != nil || !ok {
+		t.Fatalf("Recollecting %v %v", ok, err)
+	}
+}

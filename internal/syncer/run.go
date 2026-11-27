@@ -12,18 +12,21 @@ import (
 )
 
 const (
-	minCoreVersion    = 290000
-	keepSpare         = 10
-	windowMargin      = 500
-	windowExtra       = 990
-	msgNoFilterIndex  = "동기화할 수 없다. bitcoin.conf에 blockfilterindex=1을 넣는다"
-	msgOldCore        = "코어 버전이 290000 미만이라 동기화할 수 없다. getdescriptoractivity가 없다"
-	scanBusyMarker    = "Scan already in progress"
-	rpcErrOutOfRange  = -8
-	rpcErrNotFound    = -5
-	msgReorgNoRewind  = "블록 해시가 체크포인트와 다르다(재조직). 되돌리기는 아직 없다"
-	msgBatchReorgNoRw = "묶음을 훑는 동안 블록이 바뀌었다(재조직). 되돌리기는 아직 없다"
+	minCoreVersion   = 290000
+	keepSpare        = 10
+	windowMargin     = 500
+	windowExtra      = 990
+	msgNoFilterIndex = "동기화할 수 없다. bitcoin.conf에 blockfilterindex=1을 넣는다"
+	msgOldCore       = "코어 버전이 290000 미만이라 동기화할 수 없다. getdescriptoractivity가 없다"
+	scanBusyMarker   = "Scan already in progress"
+	rpcErrOutOfRange = -8
+	rpcErrNotFound   = -5
+	maxReorgReturns  = 3
+	msgReorgLimit    = "재조직 확인으로 세 번 돌아가도 블록 해시가 맞지 않는다"
 )
+
+// errReorg는 묶음 처리 중 재조직을 알아챘다는 신호다. 그 묶음은 저장하지 않고 6.5.3절의 4로 돌아간다.
+var errReorg = errors.New("재조직 신호")
 
 // hooks는 일꾼이 진행 상황을 받는 곳이다.
 type hooks struct {
@@ -192,30 +195,56 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 		}
 	}
 
-	// 4. 재조직 확인
-	if r.cursor >= 0 {
+	// 4~8. 재조직 확인, 되짚기, 본 훑기, 다시 확인. 4로 돌아가는 횟수는 세 번까지다.
+	for returns := 0; ; returns++ {
+		if returns > maxReorgReturns {
+			return errors.New(msgReorgLimit)
+		}
+		// 4. 재조직 확인
+		if r.cursor >= 0 {
+			ok, err := r.checkpointMatches(ctx)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				if err := r.rollback(ctx); err != nil {
+					return err
+				}
+			}
+		}
+		// 5, 6, 7
+		if err := r.sweep(ctx); err != nil {
+			if errors.Is(err, errReorg) {
+				continue
+			}
+			return err
+		}
+		// 8. 체크포인트 다시 확인
+		if r.cursor < 0 {
+			return nil
+		}
 		ok, err := r.checkpointMatches(ctx)
 		if err != nil {
 			return err
 		}
-		if !ok {
-			return r.reorgErr(msgReorgNoRewind)
+		if ok {
+			return nil
 		}
 	}
+}
 
-	// 5. 남은 되짚기
+// sweep은 6.5.3절의 5(남은 되짚기), 6, 7(본 훑기)이다. 재조직을 알아채면 errReorg를 돌려준다.
+func (r *run) sweep(ctx context.Context) error {
 	if err := r.finishBackfill(ctx); err != nil {
 		return err
 	}
-
-	// 6, 7. 본 훑기
 	for {
-		tip, err := node.GetBlockCount(ctx)
+		tip, err := r.node.GetBlockCount(ctx)
 		if err != nil {
 			return err
 		}
 		if r.cursor >= tip {
-			break
+			return nil
 		}
 		r.tip = tip
 		r.progress()
@@ -230,17 +259,51 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 			}
 		}
 	}
+}
 
-	// 8. 체크포인트 다시 확인
-	if r.cursor >= 0 {
-		ok, err := r.checkpointMatches(ctx)
+// rollback은 맞는 기준점까지 되돌린다(규격 6.5.6절).
+func (r *run) rollback(ctx context.Context) error {
+	anchors, err := store.ListAnchors(ctx, r.o.DB, r.acct.ID)
+	if err != nil {
+		return err
+	}
+	to, hash := int64(-1), ""
+	for _, a := range anchors {
+		h, err := r.node.GetBlockHash(ctx, a.Height)
 		if err != nil {
+			var ce *corerpc.Error
+			if errors.As(err, &ce) && ce.Kind == corerpc.KindRPC && ce.Code == rpcErrOutOfRange {
+				continue
+			}
 			return err
 		}
-		if !ok {
-			return r.reorgErr(msgReorgNoRewind)
+		if h == a.Hash {
+			to, hash = a.Height, a.Hash
+			break
 		}
 	}
+	if err := store.Rollback(ctx, r.o.DB, r.acct.ID, r.runID, to, hash); err != nil {
+		return err
+	}
+	st, err := store.GetSyncState(ctx, r.o.DB, r.acct.ID)
+	if err != nil {
+		return err
+	}
+	lu, err := store.LastUsed(ctx, r.o.DB, r.acct.ID)
+	if err != nil {
+		return err
+	}
+	for b := 0; b < 2; b++ {
+		r.last[b] = -1
+		if lu[b] != nil {
+			r.last[b] = *lu[b]
+		}
+	}
+	r.cursor, r.hash, r.bf = st.CursorHeight, "", st.Backfill
+	if st.CursorHash != nil {
+		r.hash = *st.CursorHash
+	}
+	r.o.Log.Info("재조직으로 되돌렸다", "account", r.acct.ID, "run", r.runID, "rollback_to", to)
 	return nil
 }
 
@@ -250,21 +313,33 @@ func (r *run) progress() {
 	}
 }
 
-// reorgErr는 재조직을 알아챈 자리다. 22장에서는 실행을 error로 끝낸다. 23장이 되돌리기로 바꾼다.
-func (r *run) reorgErr(msg string) error {
-	return errors.New(msg)
-}
-
-// batchErr는 묶음 안의 RPC 오류 가운데 블록이 사라졌거나 활성 체인 밖이라는 오류를 재조직 경로로 보낸다
+// batchErr는 묶음 안의 RPC 오류 가운데 블록이 사라졌거나 활성 체인 밖이라는 오류를 재조직 신호로 바꾼다
 // (6.5.6절). 그 밖의 오류는 그대로 돌려준다.
 func (r *run) batchErr(err error) error {
 	var ce *corerpc.Error
 	if errors.As(err, &ce) && ce.Kind == corerpc.KindRPC {
-		switch {
-		case ce.Method == "getblockhash" && ce.Code == rpcErrOutOfRange,
-			ce.Method == "getblockheader" && (ce.Code == rpcErrNotFound || ce.Code == rpcErrOutOfRange),
-			ce.Method == "getdescriptoractivity" && ce.Code == rpcErrOutOfRange && strings.Contains(ce.Message, "not in main chain"):
-			return r.reorgErr(msgBatchReorgNoRw)
+		sig := false
+		logMsg := false
+		switch ce.Method {
+		case "getblockhash":
+			sig = ce.Code == rpcErrOutOfRange
+		case "getblockheader":
+			sig = ce.Code == rpcErrNotFound || strings.Contains(ce.Message, "not in main chain")
+			logMsg = true // 인자가 블록 해시 하나라 문구에 비밀값이 들어갈 수 없다
+		case "getdescriptoractivity":
+			// scanobjects를 해석하지 못할 때의 오류 문구에는 키 조각이 들어갈 수 있어 문구를 로그에 넣지 않는다(6.2.9절).
+			sig = (ce.Code == rpcErrNotFound && strings.Contains(ce.Message, "Block not found")) ||
+				(ce.Code == rpcErrOutOfRange && strings.Contains(ce.Message, "not in main chain"))
+		}
+		if sig {
+			if logMsg {
+				r.o.Log.Info("활성 체인 밖 블록이라 묶음을 버린다", "account", r.acct.ID, "run", r.runID,
+					"rpc_method", ce.Method, "rpc_code", ce.Code, "rpc_message", ce.Message)
+			} else {
+				r.o.Log.Info("활성 체인 밖 블록이라 묶음을 버린다", "account", r.acct.ID, "run", r.runID,
+					"rpc_method", ce.Method, "rpc_code", ce.Code)
+			}
+			return errReorg
 		}
 	}
 	return err
@@ -397,7 +472,9 @@ func (r *run) batch(ctx context.Context, backfill bool, start, end int64) error 
 				return r.batchErr(err)
 			}
 			if hd.Confirmations < 0 {
-				return r.reorgErr(msgBatchReorgNoRw)
+				r.o.Log.Info("활성 체인 밖 블록이라 묶음을 버린다", "account", r.acct.ID, "run", r.runID,
+					"rpc_method", "getblockheader", "confirmations", hd.Confirmations)
+				return errReorg
 			}
 			times[h] = hd.Time
 		}
@@ -412,7 +489,8 @@ func (r *run) batch(ctx context.Context, backfill bool, start, end int64) error 
 		return r.batchErr(err)
 	}
 	if hAfter != hBefore {
-		return r.reorgErr(msgBatchReorgNoRw)
+		r.o.Log.Info("묶음을 훑는 동안 블록이 바뀌어 묶음을 버린다", "account", r.acct.ID, "run", r.runID)
+		return errReorg
 	}
 
 	// 이벤트 변환과 사용 번호

@@ -617,6 +617,24 @@ func LastRunResult(ctx context.Context, db *sql.DB, accountID int64) (*string, e
 	return &res.String, nil
 }
 
+// Recollecting은 재조직으로 r = -1이 돼 높이 0부터 다시 수집하는 중인지 돌려준다(규격 6.5.6절).
+// first_synced_at이 있고, reorg_rollback_to = -1인 가장 최근 실행이 있고,
+// 그 실행의 id 이상인 실행 가운데 result = 'ok'인 것이 없으면 true다.
+func Recollecting(ctx context.Context, db *sql.DB, accountID int64) (bool, error) {
+	var yes bool
+	err := db.QueryRowContext(ctx, `
+SELECT EXISTS (SELECT 1 FROM sync_state WHERE account_id = ? AND first_synced_at IS NOT NULL)
+  AND (SELECT m.id FROM (SELECT MAX(id) AS id FROM sync_runs WHERE account_id = ? AND reorg_rollback_to = -1) m) IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM sync_runs
+      WHERE account_id = ? AND result = 'ok'
+        AND id >= (SELECT MAX(id) FROM sync_runs WHERE account_id = ? AND reorg_rollback_to = -1))`,
+		accountID, accountID, accountID, accountID).Scan(&yes)
+	if err != nil {
+		return false, fmt.Errorf("다시 수집 여부를 읽지 못했다: %w", err)
+	}
+	return yes, nil
+}
+
 // UTXO는 UTXO 목록의 한 행이다.
 type UTXO struct {
 	TxID               string
@@ -769,4 +787,128 @@ func ListUTXOsAtCursor(ctx context.Context, db *sql.DB, accountID int64) (int64,
 // ListTransactionsAtCursor는 ListTransactions의 행과 같은 시점의 cursor_height를 함께 돌려준다.
 func ListTransactionsAtCursor(ctx context.Context, db *sql.DB, accountID int64) (int64, []TxRow, error) {
 	return readAtCursor(ctx, db, accountID, listTransactions)
+}
+
+// Anchor는 sync_anchors 한 행이다.
+type Anchor struct {
+	Height int64
+	Hash   string
+}
+
+// ListAnchors는 계정의 기준점을 높이가 높은 것부터 돌려준다(규격 6.5.6절).
+func ListAnchors(ctx context.Context, db *sql.DB, accountID int64) ([]Anchor, error) {
+	rows, err := db.QueryContext(ctx, `SELECT height, block_hash FROM sync_anchors WHERE account_id = ? ORDER BY height DESC`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("기준점을 읽지 못했다: %w", err)
+	}
+	defer rows.Close()
+	out := []Anchor{}
+	for rows.Next() {
+		var a Anchor
+		if err := rows.Scan(&a.Height, &a.Hash); err != nil {
+			return nil, fmt.Errorf("기준점을 읽지 못했다: %w", err)
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("기준점을 읽지 못했다: %w", err)
+	}
+	return out, nil
+}
+
+// Rollback은 재조직으로 높이 r까지 되돌린다(규격 6.5.6절). 한 트랜잭션이다.
+// r이 -1이면 그 계정의 출력, 지출, 거래, 기준점을 모두 지우고 hash는 쓰지 않는다.
+// keep_end, window_end, pending_keep, first_synced_at은 건드리지 않는다.
+func Rollback(ctx context.Context, db *sql.DB, accountID, runID, r int64, hash string) error {
+	wrap := func(err error) error { return fmt.Errorf("되돌리지 못했다: %w", err) }
+	if r < -1 || (r >= 0 && hash == "") {
+		return wrap(errors.New("되돌릴 높이나 해시가 올바르지 않다"))
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return wrap(err)
+	}
+	defer tx.Rollback()
+
+	// 지우기 전에 다시 계산할 거래 ID를 모은다.
+	cond := `account_id = ? AND (block_height > ? OR block_height IS NULL)`
+	var txids []string
+	seen := map[string]bool{}
+	for _, q := range []string{
+		`SELECT txid FROM utxos WHERE ` + cond,
+		`SELECT spend_txid FROM spends WHERE ` + cond,
+		`SELECT txid FROM transactions WHERE ` + cond,
+	} {
+		rows, err := tx.QueryContext(ctx, q, accountID, r)
+		if err != nil {
+			return wrap(err)
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return wrap(err)
+			}
+			if !seen[id] {
+				seen[id] = true
+				txids = append(txids, id)
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return wrap(err)
+		}
+	}
+
+	for _, tb := range []string{"utxos", "spends"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+tb+` WHERE `+cond, accountID, r); err != nil {
+			return wrap(err)
+		}
+	}
+	if r < 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM transactions WHERE account_id = ?`, accountID); err != nil {
+			return wrap(err)
+		}
+	} else if _, err := tx.ExecContext(ctx, `DELETE FROM transactions WHERE `+cond, accountID, r); err != nil {
+		return wrap(err)
+	}
+	for _, id := range txids {
+		if err := RecomputeTx(ctx, tx, accountID, id, nil); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE addresses SET used = CASE WHEN EXISTS
+  (SELECT 1 FROM utxos u WHERE u.account_id = addresses.account_id AND u.address = addresses.address) THEN 1 ELSE 0 END
+WHERE account_id = ?`, accountID); err != nil {
+		return wrap(err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sync_anchors WHERE account_id = ? AND height > ?`, accountID, r); err != nil {
+		return wrap(err)
+	}
+
+	var h any
+	if r >= 0 {
+		h = hash
+	}
+	now := nowUTC()
+	if err := execOne(ctx, tx, `UPDATE sync_state SET cursor_height = ?, cursor_hash = ?,
+  bf_target_height = CASE WHEN bf_target_height IS NULL THEN NULL ELSE min(bf_target_height, ?) END,
+  bf_cursor_height = CASE WHEN bf_cursor_height IS NULL THEN NULL ELSE min(bf_cursor_height, ?) END,
+  updated_at = ? WHERE account_id = ?`, r, h, r, r, now, accountID); err != nil {
+		return wrap(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sync_state SET bf_from_0 = NULL, bf_to_0 = NULL, bf_from_1 = NULL,
+  bf_to_1 = NULL, bf_cursor_height = NULL, bf_target_height = NULL
+WHERE account_id = ? AND bf_target_height IS NOT NULL AND COALESCE(bf_cursor_height, -1) >= bf_target_height`, accountID); err != nil {
+		return wrap(err)
+	}
+	if err := execOne(ctx, tx, `UPDATE sync_runs SET reorg_rollback_to = CASE WHEN reorg_rollback_to IS NULL THEN ? ELSE MIN(reorg_rollback_to, ?) END
+  WHERE id = ? AND account_id = ?`, r, r, runID, accountID); err != nil {
+		return wrap(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return wrap(err)
+	}
+	return nil
 }

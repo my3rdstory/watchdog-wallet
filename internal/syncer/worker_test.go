@@ -250,3 +250,111 @@ func TestSnapshotConsistent(t *testing.T) {
 		t.Fatalf("%+v %v", st, states)
 	}
 }
+
+func TestQueueManualNotOverwrittenByAuto(t *testing.T) {
+	w := New(Options{})
+	if r := w.Request(1, "manual"); r != Queued {
+		t.Fatal(r)
+	}
+	if r := w.Request(1, "auto"); r != Already {
+		t.Fatal(r)
+	}
+	if r := w.Request(2, "startup"); r != Queued {
+		t.Fatal(r)
+	}
+	if r := w.Request(2, "manual"); r != Already {
+		t.Fatal(r)
+	}
+	if r := w.Request(2, "auto"); r != Already {
+		t.Fatal(r)
+	}
+	want := []QueueItem{{1, "manual"}, {2, "manual"}}
+	if got := w.Status().Queue; !reflect.DeepEqual(got, want) {
+		t.Fatalf("queue %+v", got)
+	}
+}
+
+func TestAutoTicker(t *testing.T) {
+	f := newFake(3)
+	e := newEnv(t, f, 10)
+	id2 := e.addAccount(t, "tpub-2")
+	id3 := e.addAccount(t, "tpub-3")
+	if err := store.MarkDeleting(context.Background(), e.st.DB(), id2); err != nil {
+		t.Fatal(err)
+	}
+	e.o.SyncInterval = 40 * time.Millisecond
+	w := New(e.o)
+	if !w.Status().NextAuto.IsZero() {
+		t.Fatal("시작 전인데 nextAuto가 있다")
+	}
+	before := time.Now()
+	w.Start(context.Background())
+	nx := w.Status().NextAuto
+	if nx.Before(before.Add(40*time.Millisecond)) || nx.After(time.Now().Add(40*time.Millisecond)) {
+		t.Fatalf("nextAuto %v", nx)
+	}
+	waitFor(t, "틱 뒤 nextAuto 전진", func() bool { return w.Status().NextAuto.After(nx) })
+	waitFor(t, "두 계정 auto 실행", func() bool {
+		m := runTriggers(t, e)
+		return len(m[e.id]) >= 2 && len(m[id3]) >= 2
+	})
+	w.Stop()
+	m := runTriggers(t, e)
+	if len(m[id2]) != 0 {
+		t.Fatalf("지우는 중 계정이 요청됐다: %v", m[id2])
+	}
+	for _, id := range []int64{e.id, id3} {
+		for _, tr := range m[id] {
+			if tr != "auto" {
+				t.Fatalf("trigger %v", m[id])
+			}
+		}
+	}
+	// 첫 실행의 순서는 ID 순서다.
+	runs, _ := store.ListRuns(context.Background(), e.st.DB(), nil, 0)
+	if first := runs[len(runs)-1]; first.AccountID != e.id {
+		t.Fatalf("첫 실행 계정 %d", first.AccountID)
+	}
+	// Stop 뒤에는 더 요청하지 않는다.
+	n := len(runs)
+	time.Sleep(150 * time.Millisecond)
+	runs, _ = store.ListRuns(context.Background(), e.st.DB(), nil, 0)
+	if len(runs) != n {
+		t.Fatalf("Stop 뒤에 실행이 늘었다 %d -> %d", n, len(runs))
+	}
+}
+
+func TestAutoOffWhenIntervalZero(t *testing.T) {
+	e := newEnv(t, newFake(3), 10)
+	w := New(e.o)
+	w.Start(context.Background())
+	if !w.Status().NextAuto.IsZero() {
+		t.Fatal("간격 0인데 nextAuto가 있다")
+	}
+	w.Stop()
+}
+
+func TestManualDoesNotMoveNextAuto(t *testing.T) {
+	e := newEnv(t, newFake(3), 10)
+	e.o.SyncInterval = time.Hour
+	w := New(e.o)
+	w.Start(context.Background())
+	defer w.Stop()
+	nx := w.Status().NextAuto
+	if nx.IsZero() {
+		t.Fatal("nextAuto가 없다")
+	}
+	if r := w.Request(e.id, "manual"); r != Queued {
+		t.Fatal(r)
+	}
+	waitFor(t, "manual 실행 끝", func() bool {
+		s := w.Status()
+		return s.Running == nil && len(s.Queue) == 0 && len(runTriggers(t, e)[e.id]) == 1
+	})
+	if got := w.Status().NextAuto; !got.Equal(nx) {
+		t.Fatalf("nextAuto가 바뀌었다 %v -> %v", nx, got)
+	}
+	if tr := runTriggers(t, e)[e.id]; !reflect.DeepEqual(tr, []string{"manual"}) {
+		t.Fatalf("trigger %v", tr)
+	}
+}

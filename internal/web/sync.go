@@ -111,10 +111,11 @@ type syncRunRow struct {
 }
 
 type syncView struct {
-	Notice  string
-	Running string // 계정 이름, 없으면 "없음"
-	Queue   []syncQueueRow
-	Runs    []syncRunRow
+	Notice   string
+	Running  string // 계정 이름, 없으면 "없음"
+	NextAuto string // 다음 자동 동기화 시각(UTC), 시작 전이면 빈 문자열
+	Queue    []syncQueueRow
+	Runs     []syncRunRow
 }
 
 func (s *server) syncGet(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +141,9 @@ func (s *server) syncGet(w http.ResponseWriter, r *http.Request) {
 		if l, ok := labels[st.Running.AccountID]; ok {
 			v.Running = l
 		}
+	}
+	if !st.NextAuto.IsZero() {
+		v.NextAuto = st.NextAuto.UTC().Format(time.RFC3339)
 	}
 	for _, it := range st.Queue {
 		if l, ok := labels[it.AccountID]; ok {
@@ -318,10 +322,15 @@ func (s *server) apiSyncStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		accts = append(accts, o)
 	}
+	var nextAuto *string
+	if !st.NextAuto.IsZero() {
+		v := st.NextAuto.UTC().Format(time.RFC3339)
+		nextAuto = &v
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"running":           running,
 		"queue":             queue,
-		"next_auto_sync_at": nil, // 23장에서 채운다
+		"next_auto_sync_at": nextAuto,
 		"accounts":          accts,
 	})
 }

@@ -35,35 +35,40 @@ type Running struct {
 type Status struct {
 	Running *Running
 	Queue   []QueueItem
+	// NextAuto는 다음 자동 실행 시각이다. 자동 주기가 아직 시작 전이면 zero다.
+	NextAuto time.Time
 }
 
 // Worker는 동기화 일꾼이다. 고루틴 하나가 대기 줄에서 하나씩 꺼내 돌린다.
 type Worker struct {
 	o Options
 
-	mu      sync.Mutex
-	queue   []QueueItem
-	again   map[int64]string // 끝난 뒤 한 번 더
-	blocked map[int64]bool   // 지우는 중이라 요청을 받지 않는 계정(6.5.7절)
-	running *Running
-	changed chan struct{} // 상태가 바뀔 때마다 닫고 새로 만든다
-	started bool
-	cancel  context.CancelFunc
+	mu       sync.Mutex
+	queue    []QueueItem
+	again    map[int64]string // 끝난 뒤 한 번 더
+	blocked  map[int64]bool   // 지우는 중이라 요청을 받지 않는 계정(6.5.7절)
+	running  *Running
+	nextAuto time.Time     // 다음 자동 실행 시각. 시작 전이면 zero
+	changed  chan struct{} // 상태가 바뀔 때마다 닫고 새로 만든다
+	started  bool
+	cancel   context.CancelFunc
 
-	wake chan struct{}
-	done chan struct{}
+	wake     chan struct{}
+	done     chan struct{}
+	tickDone chan struct{}
 }
 
 // New는 일꾼을 만든다. Start를 불러야 돈다.
 func New(o Options) *Worker {
 	o.normalize()
 	return &Worker{
-		o:       o,
-		again:   map[int64]string{},
-		blocked: map[int64]bool{},
-		changed: make(chan struct{}),
-		wake:    make(chan struct{}, 1),
-		done:    make(chan struct{}),
+		o:        o,
+		again:    map[int64]string{},
+		blocked:  map[int64]bool{},
+		changed:  make(chan struct{}),
+		wake:     make(chan struct{}, 1),
+		done:     make(chan struct{}),
+		tickDone: make(chan struct{}),
 	}
 }
 
@@ -159,7 +164,7 @@ func (w *Worker) WaitNotRunning(ctx context.Context, accountID int64, timeout ti
 func (w *Worker) Status() Status {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	st := Status{Queue: append([]QueueItem{}, w.queue...)}
+	st := Status{Queue: append([]QueueItem{}, w.queue...), NextAuto: w.nextAuto}
 	if w.running != nil {
 		r := *w.running
 		st.Running = &r
@@ -188,7 +193,7 @@ func (w *Worker) State(accountID int64) string {
 // 그 밖의 계정은 잠금을 푼 뒤 마지막 실행 결과로 idle, error, cancelled를 정한다.
 func (w *Worker) Snapshot(ids []int64) (Status, map[int64]string) {
 	w.mu.Lock()
-	st := Status{Queue: append([]QueueItem{}, w.queue...)}
+	st := Status{Queue: append([]QueueItem{}, w.queue...), NextAuto: w.nextAuto}
 	if w.running != nil {
 		r := *w.running
 		st.Running = &r
@@ -235,8 +240,47 @@ func (w *Worker) Start(ctx context.Context) {
 	}
 	w.started = true
 	ctx, w.cancel = context.WithCancel(ctx)
+	interval := w.o.SyncInterval
+	var tk *time.Ticker
+	if interval > 0 {
+		now := time.Now()
+		w.nextAuto = now.Add(interval)
+		tk = time.NewTicker(interval)
+	}
 	w.mu.Unlock()
 	go w.loop(ctx)
+	if interval > 0 {
+		go w.autoLoop(ctx, interval, tk)
+	} else {
+		close(w.tickDone)
+	}
+}
+
+// autoLoop는 자동 주기다(규격 6.5.7절). 틱마다 지우는 중이 아닌 모든 계정을 ID 순서로 auto 요청한다.
+// Request만 부르고 동기화는 일꾼 고루틴이 돌린다. 수동 요청은 Ticker에 손대지 않는다.
+func (w *Worker) autoLoop(ctx context.Context, interval time.Duration, tk *time.Ticker) {
+	defer close(w.tickDone)
+	defer tk.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tk.C:
+			w.mu.Lock()
+			w.nextAuto = time.Now().Add(interval) // 틱이 밀려도 지난 시각을 내보내지 않는다
+			w.mu.Unlock()
+			list, err := store.ListAccounts(ctx, w.o.DB) // deleting=0만, id 오름차순
+			if err != nil {
+				if ctx.Err() == nil {
+					w.o.Log.Error("자동 동기화: 계정 목록을 읽지 못했다", "error", err)
+				}
+				continue
+			}
+			for _, a := range list {
+				w.Request(a.ID, "auto") // 지우는 중이면 Rejected
+			}
+		}
+	}
 }
 
 // Stop은 ctx를 취소하고 고루틴이 끝날 때까지 기다린다.
@@ -249,6 +293,7 @@ func (w *Worker) Stop() {
 	}
 	cancel()
 	<-w.done
+	<-w.tickDone
 }
 
 func (w *Worker) next() (QueueItem, bool) {

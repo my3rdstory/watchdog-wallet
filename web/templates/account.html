@@ -13,6 +13,7 @@
 </tbody>
 </table>
 <h2>잔액</h2>
+{{if .Recollecting}}<p>다시 수집 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
 {{if not .FirstSynced}}<p>첫 동기화 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
 <table>
 <tbody>

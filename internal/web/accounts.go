@@ -49,29 +49,30 @@ type addrRow struct {
 
 // accountView는 계정 요약 화면의 값이다.
 type accountView struct {
-	ID          int64
-	Label       string
-	ScriptName  string
-	Xpub        string
-	Fingerprint string
-	Path        string
-	DescExt     string
-	DescInt     string
-	Confirmed   string
-	Unconfirmed string
-	Total       string
-	FirstSynced bool
-	Checkpoint  string
-	CheckHash   string
-	KeepEnd0    int
-	KeepEnd1    int
-	WindowEnd0  int
-	WindowEnd1  int
-	LastSynced  string
-	LastError   string
-	State       string
-	External    []addrRow
-	Internal    []addrRow
+	ID           int64
+	Label        string
+	ScriptName   string
+	Xpub         string
+	Fingerprint  string
+	Path         string
+	DescExt      string
+	DescInt      string
+	Confirmed    string
+	Unconfirmed  string
+	Total        string
+	FirstSynced  bool
+	Recollecting bool // 재조직으로 높이 0부터 다시 수집하는 중(6.5.6절)
+	Checkpoint   string
+	CheckHash    string
+	KeepEnd0     int
+	KeepEnd1     int
+	WindowEnd0   int
+	WindowEnd1   int
+	LastSynced   string
+	LastError    string
+	State        string
+	External     []addrRow
+	Internal     []addrRow
 }
 
 func scriptName(t string) string {
@@ -363,6 +364,13 @@ func (s *server) viewAccount(ctx context.Context, a store.Account) (*accountView
 		Total:       formatBTC(a.Balance.TotalSats) + " / " + formatSats(a.Balance.TotalSats),
 		FirstSynced: a.FirstSyncedAt != nil, Checkpoint: "없음", State: s.sync.State(a.ID),
 		KeepEnd0: a.KeepEnd0, KeepEnd1: a.KeepEnd1, WindowEnd0: a.WindowEnd0, WindowEnd1: a.WindowEnd1,
+	}
+	if a.FirstSyncedAt != nil {
+		rc, err := store.Recollecting(ctx, s.opts.DB, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		v.Recollecting = rc
 	}
 	if a.CursorHeight >= 0 {
 		v.Checkpoint = strconv.FormatInt(a.CursorHeight, 10)

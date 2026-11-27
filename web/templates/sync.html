@@ -4,6 +4,7 @@
 {{if .Notice}}<p role="status" id="sync-notice">{{.Notice}}</p>{{end}}
 <h2>진행 중</h2>
 <p id="sync-running">{{.Running}}</p>
+{{if .NextAuto}}<p id="sync-next-auto">다음 자동 동기화: {{.NextAuto}}</p>{{end}}
 <h2>대기 줄</h2>
 {{if .Queue}}
 <ul id="sync-queue">

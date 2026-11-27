@@ -42,6 +42,7 @@ type Options struct {
 	BatchPause    time.Duration // WATCHDOG_SCAN_BATCH_PAUSE_MS
 	Node          NodeFactory
 	ScanBusyRetry time.Duration // 기본 30초
+	SyncInterval  time.Duration // WATCHDOG_SYNC_INTERVAL. 0이면 자동 주기를 돌리지 않는다
 }
 
 func (o *Options) normalize() {

@@ -305,3 +305,45 @@ func TestSyncRejectedWhileDeleting(t *testing.T) {
 	e.s.sync.Remove(id)
 	wantStatus(t, "막힌 계정", e.postPath("/accounts/"+strconv.FormatInt(id, 10)+"/sync"), 404)
 }
+
+func TestSyncStatusNextAutoAndRecollecting(t *testing.T) {
+	e := newAcctEnv(t, true)
+	id := syncAcct(t, e, 0)
+	ids := strconv.FormatInt(id, 10)
+	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest", SyncInterval: time.Hour,
+		Node: func(ctx context.Context) (syncer.Node, error) { return nil, syncer.ErrNoRPC }})
+	e.s.sync = w
+	st := e.apiJSON(t, "/api/sync/status", 200)
+	if v, ok := st["next_auto_sync_at"]; !ok || v != nil {
+		t.Fatalf("시작 전 %v", st)
+	}
+	w.Start(context.Background())
+	t.Cleanup(w.Stop)
+	st = e.apiJSON(t, "/api/sync/status", 200)
+	s, ok := st["next_auto_sync_at"].(string)
+	if !ok {
+		t.Fatalf("next_auto_sync_at %v", st["next_auto_sync_at"])
+	}
+	at, err := time.Parse(time.RFC3339, s)
+	if err != nil || !strings.HasSuffix(s, "Z") || at.Before(time.Now().Add(59*time.Minute)) {
+		t.Fatalf("시각 %q %v", s, err)
+	}
+	if _, body := e.get("/sync"); !strings.Contains(body, "다음 자동 동기화: "+s) {
+		t.Fatalf("/sync 화면 %s", body)
+	}
+
+	// 다시 수집 중
+	db := e.s.opts.DB
+	if _, err := db.Exec(`UPDATE sync_state SET first_synced_at='2020-01-01T00:00:00Z' WHERE account_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := e.get("/accounts/" + ids); strings.Contains(body, "다시 수집 중") || strings.Contains(body, "첫 동기화 중") {
+		t.Fatalf("평소 화면 %s", body)
+	}
+	if _, err := db.Exec(`INSERT INTO sync_runs(account_id, trigger, started_at, start_height, reorg_rollback_to) VALUES(?, 'auto', '2020-01-02T00:00:00Z', 0, -1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := e.get("/accounts/" + ids); !strings.Contains(body, "다시 수집 중") || strings.Contains(body, "첫 동기화 중") {
+		t.Fatalf("다시 수집 화면 %s", body)
+	}
+}

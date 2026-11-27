@@ -219,33 +219,6 @@ func TestSecondRunStartsAfterCursor(t *testing.T) {
 	}
 }
 
-func TestCheckpointMismatch(t *testing.T) {
-	f := newFake(9)
-	e := newEnv(t, f, 100)
-	mustOK(t, e.run(t))
-	f.hashes[9] = "other"
-	mustErr(t, e, e.run(t), "재조직")
-
-	// 활성 체인이 체크포인트보다 짧아진 경우
-	f2 := newFake(9)
-	e2 := newEnv(t, f2, 100)
-	mustOK(t, e2.run(t))
-	f2.hashes = f2.hashes[:5]
-	mustErr(t, e2, e2.run(t), "재조직")
-}
-
-func TestBatchHashChanged(t *testing.T) {
-	f := newFake(9)
-	f.flipAfter = true
-	e := newEnv(t, f, 100)
-	r := e.run(t)
-	mustErr(t, e, r, "재조직")
-	st, _ := store.GetSyncState(context.Background(), e.st.DB(), e.id)
-	if st.CursorHeight != -1 || *r.EndHeight != -1 {
-		t.Fatalf("묶음을 버리지 못했다 %d", st.CursorHeight)
-	}
-}
-
 func TestUnknownAddressEvent(t *testing.T) {
 	f := newFake(5)
 	h := int64(2)
@@ -363,7 +336,34 @@ func TestBatchBlockGoneIsReorg(t *testing.T) {
 			f.recv(2, 0, 0, "tx", 0, 1)
 			set(f)
 			e := newEnv(t, f, 100)
-			mustErr(t, e, e.run(t), "재조직")
+			r := e.run(t)
+			mustErr(t, e, r, msgReorgLimit)
+			if n := e.n(t, `SELECT count(*) FROM utxos`); n != 0 {
+				t.Fatal("버린 묶음이 저장됐다")
+			}
 		})
+	}
+}
+
+// 묶음을 다 돈 뒤 getblockcount를 다시 조회해 늘었으면 이어 훑는다(6.5.3절 7단계).
+func TestTipGrowsDuringRun(t *testing.T) {
+	f := newFake(9)
+	e := newEnv(t, f, 5)
+	f.onCount = func(f *fakeNode, n int) {
+		if n == 2 {
+			f.extend(4)
+			f.recv(12, 0, 0, "tx-a", 0, 5)
+		}
+	}
+	r := e.run(t)
+	mustOK(t, r)
+	if *r.EndHeight != 13 || r.ReorgRollbackTo != nil {
+		t.Fatalf("end %d", *r.EndHeight)
+	}
+	if want := []store.Pass{{Kind: "scan", FromHeight: 0, ToHeight: 13}}; !reflect.DeepEqual(r.Passes, want) {
+		t.Fatalf("passes %+v", r.Passes)
+	}
+	if n := e.n(t, `SELECT count(*) FROM utxos`); n != 1 {
+		t.Fatalf("utxos %d", n)
 	}
 }

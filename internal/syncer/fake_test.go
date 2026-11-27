@@ -36,6 +36,32 @@ type fakeNode struct {
 	entered                                     chan struct{} // getblockchaininfo에 들어올 때마다 하나 보낸다(받는 쪽이 있을 때)
 	failHash                                    map[int64]error
 	failHeader, failActivity, failHashAfterScan error
+
+	// 훅은 f.mu를 잡은 채 부른다. 체인을 바꾸는 시험이 쓴다.
+	onScan     func(f *fakeNode)
+	onHeader   func(f *fakeNode)
+	onActivity func(f *fakeNode) error
+	onCount    func(f *fakeNode, n int)
+	blockCalls int
+	gen        int
+}
+
+// reorgFrom은 높이 from부터 다른 블록으로 바꾸고 새 끝 높이를 newTip으로 한다. 그 높이 이상의 이벤트는 지운다.
+func (f *fakeNode) reorgFrom(from, newTip int) {
+	f.gen++
+	prefix := "alt"
+	if f.gen > 1 {
+		prefix = fmt.Sprintf("alt%d", f.gen)
+	}
+	f.hashes = f.hashes[:from]
+	for len(f.hashes) <= newTip {
+		f.hashes = append(f.hashes, fmt.Sprintf("%s-%d", prefix, len(f.hashes)))
+	}
+	for h := range f.events {
+		if h >= int64(from) {
+			delete(f.events, h)
+		}
+	}
 }
 
 func newFake(tip int) *fakeNode {
@@ -120,6 +146,10 @@ func (f *fakeNode) GetIndexInfo(ctx context.Context) (*corerpc.IndexInfo, error)
 func (f *fakeNode) GetBlockCount(ctx context.Context) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.blockCalls++
+	if f.onCount != nil {
+		f.onCount(f, f.blockCalls)
+	}
 	return f.tip(), nil
 }
 
@@ -144,6 +174,9 @@ func (f *fakeNode) GetBlockHash(ctx context.Context, h int64) (string, error) {
 func (f *fakeNode) GetBlockHeader(ctx context.Context, hash string) (*corerpc.BlockHeader, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onHeader != nil {
+		f.onHeader(f)
+	}
 	if f.failHeader != nil {
 		return nil, f.failHeader
 	}
@@ -174,6 +207,9 @@ func (f *fakeNode) ScanBlocksStart(ctx context.Context, objs []corerpc.ScanObjec
 	defer f.mu.Unlock()
 	f.scans = append(f.scans, scanReq{append([]corerpc.ScanObject(nil), objs...), start, end})
 	f.scanned = true
+	if f.onScan != nil {
+		f.onScan(f)
+	}
 	if len(f.scanErrs) > 0 {
 		e := f.scanErrs[0]
 		f.scanErrs = f.scanErrs[1:]
@@ -197,6 +233,11 @@ func (f *fakeNode) GetDescriptorActivity(ctx context.Context, hashes []string, o
 	f.count("getdescriptoractivity")
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onActivity != nil {
+		if err := f.onActivity(f); err != nil {
+			return nil, err
+		}
+	}
 	if f.failActivity != nil {
 		return nil, f.failActivity
 	}

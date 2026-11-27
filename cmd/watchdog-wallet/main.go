@@ -133,12 +133,13 @@ func serve(stderr io.Writer) int {
 	defer closeStore() // 잠금(lock.Close)보다 먼저 실행된다
 
 	worker := syncer.New(syncer.Options{
-		DB:          st.DB(),
-		Log:         log,
-		Chain:       cfg.NetworkInfo.CoreChain,
-		BatchBlocks: cfg.ScanBatchBlocks,
-		BatchPause:  time.Duration(cfg.ScanBatchPauseMs) * time.Millisecond,
-		Node:        appweb.SyncNodeFactory(st.DB(), box),
+		DB:           st.DB(),
+		Log:          log,
+		Chain:        cfg.NetworkInfo.CoreChain,
+		BatchBlocks:  cfg.ScanBatchBlocks,
+		BatchPause:   time.Duration(cfg.ScanBatchPauseMs) * time.Millisecond,
+		Node:         appweb.SyncNodeFactory(st.DB(), box),
+		SyncInterval: cfg.SyncInterval,
 	})
 	worker.Start(ctx)
 	var stopWorker sync.Once
