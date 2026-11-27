@@ -25,7 +25,7 @@
 <h2>동기화 상태</h2>
 <table>
 <tbody>
-<tr><th scope="row">상태</th><td>{{.State}}</td></tr>
+<tr><th scope="row">상태</th><td>{{.StateText}}</td></tr>
 <tr><th scope="row">첫 동기화</th><td>{{if .FirstSynced}}마쳤다{{else}}첫 동기화 전{{end}}</td></tr>
 <tr><th scope="row">체크포인트 높이</th><td>{{.Checkpoint}}</td></tr>
 {{if .CheckHash}}<tr><th scope="row">체크포인트 해시</th><td><code>{{.CheckHash}}</code></td></tr>{{end}}

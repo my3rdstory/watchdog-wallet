@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"testing"
 	"time"
 )
@@ -884,5 +885,52 @@ func TestInterruptOpenRuns(t *testing.T) {
 	// interrupted 행은 계정 상태에 오류로 번지지 않는다
 	if res, err := LastRunResult(ctx, s.DB(), a); err != nil || res == nil || *res != "interrupted" {
 		t.Fatalf("마지막 결과 %v %v", res, err)
+	}
+}
+
+// 규격 4.1절: 시각은 초 단위 UTC이고, 예외 넷(started_at, finished_at, first_synced_at, last_synced_at)만 나노초 고정 폭이다.
+func TestFinishRunTimeFormats(t *testing.T) {
+	secRE := regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$`)
+	nanoRE := regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{9}Z$`)
+	for _, how := range []string{"ok", "error", "cancelled"} {
+		t.Run(how, func(t *testing.T) {
+			s, id, run := syncFixture(t)
+			ctx := context.Background()
+			db := s.DB()
+			var err error
+			switch how {
+			case "ok":
+				err = FinishRunOK(ctx, db, id, run, 3)
+			case "error":
+				err = FinishRunFailed(ctx, db, id, run, "error", 3, "boom")
+			default:
+				err = FinishRunFailed(ctx, db, id, run, "cancelled", 3, "")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var started, fin string
+			var first, last, upd sql.NullString
+			if err := db.QueryRow(`SELECT started_at, finished_at FROM sync_runs WHERE id=?`, run).Scan(&started, &fin); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.QueryRow(`SELECT first_synced_at, last_synced_at, updated_at FROM sync_state WHERE account_id=?`, id).
+				Scan(&first, &last, &upd); err != nil {
+				t.Fatal(err)
+			}
+			if !secRE.MatchString(upd.String) {
+				t.Errorf("sync_state.updated_at = %q, 초 단위가 아니다", upd.String)
+			}
+			if !nanoRE.MatchString(started) || !nanoRE.MatchString(fin) {
+				t.Errorf("sync_runs started_at/finished_at = %q %q", started, fin)
+			}
+			if how == "ok" {
+				if !nanoRE.MatchString(first.String) || !nanoRE.MatchString(last.String) {
+					t.Errorf("first/last_synced_at = %q %q", first.String, last.String)
+				}
+			} else if first.Valid || last.Valid {
+				t.Errorf("실패 마침인데 first/last_synced_at이 찼다 %v %v", first, last)
+			}
+		})
 	}
 }

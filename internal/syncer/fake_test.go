@@ -43,6 +43,8 @@ type fakeNode struct {
 	onHeader   func(f *fakeNode)
 	onActivity func(f *fakeNode) error
 	onCount    func(f *fakeNode, n int)
+	// beforeHash는 getblockhash가 값을 정하기 전에 f.mu를 잡은 채 부른다. 호출 순서상의 때에 체인을 바꾸는 시험이 쓴다.
+	beforeHash func(f *fakeNode, h int64)
 	blockCalls int
 	aborts     int
 	scanHook   func(ctx context.Context)
@@ -64,6 +66,36 @@ func (f *fakeNode) reorgFrom(from, newTip int) {
 	for h := range f.events {
 		if h >= int64(from) {
 			delete(f.events, h)
+		}
+	}
+}
+
+// beforeHashCall은 높이 h를 묻는 getblockhash의 nth번째 호출(이 함수를 부른 뒤부터 센다) 값을 정하기 전에 fn을 한 번 부른다.
+func (f *fakeNode) beforeHashCall(h int64, nth int, fn func(f *fakeNode)) {
+	n := 0
+	f.beforeHash = func(f *fakeNode, got int64) {
+		if got != h {
+			return
+		}
+		n++
+		if n == nth {
+			fn(f)
+		}
+	}
+}
+
+// afterHashCall은 높이 h를 묻는 getblockhash의 nth번째 호출이 끝난 다음의 getblockhash(높이 무관) 값을 정하기 전에 fn을 한 번 부른다.
+func (f *fakeNode) afterHashCall(h int64, nth int, fn func(f *fakeNode)) {
+	n, armed := 0, false
+	f.beforeHash = func(f *fakeNode, got int64) {
+		if armed {
+			armed = false
+			fn(f)
+			return
+		}
+		if got == h {
+			n++
+			armed = n == nth
 		}
 	}
 }
@@ -162,6 +194,9 @@ func (f *fakeNode) GetBlockHash(ctx context.Context, h int64) (string, error) {
 	defer f.mu.Unlock()
 	f.counts["getblockhash"]++
 	f.order = append(f.order, fmt.Sprintf("hash:%d", h))
+	if f.beforeHash != nil {
+		f.beforeHash(f, h)
+	}
 	if err := f.failHash[h]; err != nil {
 		return "", err
 	}

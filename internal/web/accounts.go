@@ -71,6 +71,7 @@ type accountView struct {
 	LastSynced   string
 	LastError    string
 	State        string
+	StateText    string // 화면 글자(5.4절). State는 API와 같은 영어 값
 	External     []addrRow
 	Internal     []addrRow
 }
@@ -355,6 +356,26 @@ func findDup(ctx context.Context, s *server, xpub, scriptType string) (name stri
 	return
 }
 
+// stateText는 5.4절 «동기화 상태의 글자»다. 모르는 값은 그대로 돌려준다.
+func stateText(state string, recollecting bool) string {
+	switch state {
+	case "queued":
+		return "대기 중"
+	case "running":
+		if recollecting {
+			return "다시 수집 중"
+		}
+		return "동기화 중"
+	case "idle":
+		return "쉬는 중"
+	case "error":
+		return "오류"
+	case "cancelled":
+		return "취소됨"
+	}
+	return state
+}
+
 func (s *server) viewAccount(ctx context.Context, a store.Account) (*accountView, error) {
 	v := &accountView{
 		ID: a.ID, Label: a.Label, ScriptName: scriptName(a.ScriptType), Xpub: a.Xpub,
@@ -372,6 +393,7 @@ func (s *server) viewAccount(ctx context.Context, a store.Account) (*accountView
 		}
 		v.Recollecting = rc
 	}
+	v.StateText = stateText(v.State, v.Recollecting)
 	if a.CursorHeight >= 0 {
 		v.Checkpoint = strconv.FormatInt(a.CursorHeight, 10)
 	}

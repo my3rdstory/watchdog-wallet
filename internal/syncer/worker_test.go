@@ -286,6 +286,9 @@ func TestQueueManualNotOverwrittenByAuto(t *testing.T) {
 
 func TestAutoTicker(t *testing.T) {
 	f := newFake(3)
+	// 첫 실행(ID가 가장 작은 계정)을 getblockchaininfo에서 막아 둔다. Stop의 ctx 취소로 풀린다.
+	f.gate = make(chan struct{})
+	f.entered = make(chan struct{}, 8)
 	e := newEnv(t, f, 10)
 	id2 := e.addAccount(t, "tpub-2")
 	id3 := e.addAccount(t, "tpub-3")
@@ -303,34 +306,47 @@ func TestAutoTicker(t *testing.T) {
 	if nx.Before(before.Add(40*time.Millisecond)) || nx.After(time.Now().Add(40*time.Millisecond)) {
 		t.Fatalf("nextAuto %v", nx)
 	}
-	waitFor(t, "틱 뒤 nextAuto 전진", func() bool { return w.Status().NextAuto.After(nx) })
-	waitFor(t, "두 계정 auto 실행", func() bool {
-		m := runTriggers(t, e)
-		return len(m[e.id]) >= 2 && len(m[id3]) >= 2
-	})
-	w.Stop()
-	m := runTriggers(t, e)
-	if len(m[id2]) != 0 {
-		t.Fatalf("지우는 중 계정이 요청됐다: %v", m[id2])
-	}
-	for _, id := range []int64{e.id, id3} {
-		for _, tr := range m[id] {
-			if tr != "auto" {
-				t.Fatalf("trigger %v", m[id])
-			}
+	// 첫 틱이 e.id와 id3을 요청한다. 틱 뒤 e.id는 막힌 채 돌고, id3은 줄에 선다.
+	waitFor(t, "첫 실행이 getblockchaininfo에서 막힘", func() bool { return len(f.entered) > 0 })
+	want := []QueueItem{{AccountID: id3, Trigger: "auto"}}
+	waitFor(t, "id3 auto 대기", func() bool { return len(w.Status().Queue) > 0 })
+	check := func(when string) Status {
+		t.Helper()
+		st := w.Status()
+		if st.Running == nil || st.Running.AccountID != e.id || st.Running.Trigger != "auto" {
+			t.Fatalf("%s: 돌고 있는 실행 %+v", when, st.Running)
 		}
+		if !reflect.DeepEqual(st.Queue, want) {
+			t.Fatalf("%s: 대기 줄 %+v, 기대 %+v (지우는 중 계정 %d는 없어야 한다)", when, st.Queue, want, id2)
+		}
+		return st
 	}
-	// 첫 실행의 순서는 ID 순서다.
-	runs, _ := store.ListRuns(context.Background(), e.st.DB(), nil, 0)
-	if first := runs[len(runs)-1]; first.AccountID != e.id {
-		t.Fatalf("첫 실행 계정 %d", first.AccountID)
+	check("첫 틱 뒤")
+	// 더 틱이 와도 줄은 그대로다: id3은 이미 줄에 있고(already), e.id는 «끝난 뒤 한 번 더»로 남는다.
+	waitFor(t, "틱 뒤 nextAuto 전진", func() bool { return w.Status().NextAuto.After(nx) })
+	nx2 := w.Status().NextAuto
+	waitFor(t, "틱 한 번 더", func() bool { return w.Status().NextAuto.After(nx2) })
+	// autoLoop는 한 고루틴에서 «nextAuto 갱신, ListAccounts, Request들» 순서로 돌고 다음 틱은 그 뒤에야 받는다.
+	// 그래서 틱 n+1이 nextAuto를 바꿨다면 틱 n의 Request는 모두 끝났다. 위 대기는 틱 2가 시작됐다는 뜻이라
+	// 틱 2의 요청이 끝났다는 보장은 없다. 한 번 더 기다려 틱 3이 시작되면 틱 2의 요청이 끝난 것이 보장된다.
+	nx3 := w.Status().NextAuto
+	waitFor(t, "틱 또 한 번 더", func() bool { return w.Status().NextAuto.After(nx3) })
+	check("여러 틱 뒤")
+	// 실행 행은 지금 e.id 하나뿐이고 trigger는 auto다. 첫 실행은 ID 순서상 e.id다.
+	m := runTriggers(t, e)
+	if len(m) != 1 || !reflect.DeepEqual(m[e.id], []string{"auto"}) {
+		t.Fatalf("실행 행 %v", m)
 	}
-	// Stop 뒤에는 더 요청하지 않는다.
-	n := len(runs)
+
+	w.Stop()
+	st := w.Status()
 	time.Sleep(150 * time.Millisecond)
-	runs, _ = store.ListRuns(context.Background(), e.st.DB(), nil, 0)
-	if len(runs) != n {
-		t.Fatalf("Stop 뒤에 실행이 늘었다 %d -> %d", n, len(runs))
+	st2 := w.Status()
+	if !st2.NextAuto.Equal(st.NextAuto) {
+		t.Fatalf("Stop 뒤에 nextAuto가 움직였다 %v -> %v", st.NextAuto, st2.NextAuto)
+	}
+	if !reflect.DeepEqual(st2.Queue, st.Queue) {
+		t.Fatalf("Stop 뒤에 대기 줄이 바뀌었다 %+v -> %+v", st.Queue, st2.Queue)
 	}
 }
 

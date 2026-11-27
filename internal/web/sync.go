@@ -20,6 +20,9 @@ const (
 	recentRunsShown   = 20               // 5.4절
 	msgNoticeQueued   = "대기 줄에 세웠다"
 	msgNoticeAlready  = "이미 대기 중이거나 동기화 중이다"
+	// storedTimeLayout은 저장된 시작, 끝 시각과 같은 소수 9자리 고정 폭 UTC 배치다
+	// (store의 nowNano와 같은 값).
+	storedTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 )
 
 // SyncNodeFactory는 저장한 RPC 설정으로 동기화가 쓸 노드 클라이언트를 만든다.
@@ -126,6 +129,7 @@ type syncRunRow struct {
 	Result      string
 	StartHeight int64
 	EndHeight   string
+	Rollback    string // 되돌린 높이(5.4절): null은 빈 칸, -1은 «처음부터»
 	Error       string
 }
 
@@ -163,6 +167,17 @@ func progressText(r *syncer.Running) string {
 	return "본 훑기 " + cur + " / " + strconv.FormatInt(r.TargetHeight, 10) + " (" + pct + "%)"
 }
 
+// rollbackText는 sync_runs.reorg_rollback_to를 «되돌린 높이» 칸의 글자로 바꾼다.
+func rollbackText(r *int64) string {
+	switch {
+	case r == nil:
+		return ""
+	case *r == -1:
+		return "처음부터"
+	}
+	return strconv.FormatInt(*r, 10)
+}
+
 // buildSyncView는 /sync와 /fragments/sync가 함께 쓰는 값이다. 일꾼의 상태는 한 번 찍은 사본으로 쓴다.
 func (s *server) buildSyncView(ctx context.Context) (*syncView, error) {
 	list, err := store.ListAccounts(ctx, s.opts.DB)
@@ -186,7 +201,8 @@ func (s *server) buildSyncView(ctx context.Context) (*syncView, error) {
 		}
 	}
 	if !st.NextAuto.IsZero() {
-		v.NextAuto = st.NextAuto.UTC().Format(time.RFC3339)
+		// API는 RFC3339로 소수부를 버리므로 같은 시각이 되게 초 단위로 자른다.
+		v.NextAuto = st.NextAuto.UTC().Truncate(time.Second).Format(storedTimeLayout)
 	}
 	for _, it := range st.Queue {
 		if l, ok := labels[it.AccountID]; ok {
@@ -212,6 +228,7 @@ func (s *server) buildSyncView(ctx context.Context) (*syncView, error) {
 		if ru.EndHeight != nil {
 			row.EndHeight = strconv.FormatInt(*ru.EndHeight, 10)
 		}
+		row.Rollback = rollbackText(ru.ReorgRollbackTo)
 		if ru.Error != nil {
 			row.Error = *ru.Error
 		}

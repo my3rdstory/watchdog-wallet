@@ -490,7 +490,7 @@ func FinishRunOK(ctx context.Context, db *sql.DB, accountID, runID, endHeight in
 		return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
 	}
 	if err := execOne(ctx, tx, `UPDATE sync_state SET last_synced_at = ?, first_synced_at = COALESCE(first_synced_at, ?),
-  last_error = NULL, updated_at = ? WHERE account_id = ?`, now, now, now, accountID); err != nil {
+  last_error = NULL, updated_at = ? WHERE account_id = ?`, now, now, nowUTC(), accountID); err != nil {
 		return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
 	}
 	return tx.Commit()
@@ -520,7 +520,7 @@ func FinishRunFailed(ctx context.Context, db *sql.DB, accountID, runID int64, re
 	}
 	if result == "error" {
 		if err := execOne(ctx, tx, `UPDATE sync_state SET last_error = ?, updated_at = ? WHERE account_id = ?`,
-			errText, now, accountID); err != nil {
+			errText, nowUTC(), accountID); err != nil { // updated_at은 4.1절 예외가 아니라 초 단위
 			return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
 		}
 	}

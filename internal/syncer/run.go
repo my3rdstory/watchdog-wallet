@@ -242,13 +242,20 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 		if r.cursor < 0 {
 			return nil
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		ok, err := r.checkpointMatches(ctx)
 		if err != nil {
 			return err
 		}
-		if ok {
-			return nil
+		if !ok {
+			continue // 4로 돌아간다. 이 횟수도 maxReorgReturns에 센다(6.5.3절 8)
 		}
+		// 9, 10단계(멤풀 반영 25장, 수수료 채우기 28장)는 여기에 넣는다. 그때는 그 뒤에
+		// checkpointMatches를 다시 불러 11단계 마감 확인을 따로 하고, 다르면 continue 한다.
+		// 지금은 8과 실행 행 적기 사이에 RPC가 없어 위의 8단계 확인이 마감 확인(6.5.3절 11)을 겸한다.
+		return nil
 	}
 }
 
@@ -687,6 +694,21 @@ func (r *run) batch(ctx context.Context, backfill bool, start, end int64) error 
 	br.KeepEnd, br.WindowEnd, br.Backfill, br.Passes = newKeep, newWindow, newBF, newPasses
 	if !backfill {
 		br.SetCursor, br.CursorHeight, br.CursorHash = true, end, hBefore
+	}
+	// 6.5.4절 5단계: 저장 직전에 본 체크포인트(이 묶음을 저장하기 전의 r.cursor, r.hash)가 아직 활성 체인에 있는지 본다.
+	// h_before를 받고 끝 블록 비교를 마친 뒤에 온다. 되짚기 묶음도 bf 커서가 아니라 본 체크포인트를 본다.
+	if r.cursor >= 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ok, err := r.checkpointMatches(ctx)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			r.o.Log.Info("체크포인트 블록이 바뀌어 묶음을 버린다", "account", r.acct.ID, "run", r.runID)
+			return errReorg
+		}
 	}
 	if err := ctx.Err(); err != nil { // 저장하지 않은 묶음은 버린다
 		return err

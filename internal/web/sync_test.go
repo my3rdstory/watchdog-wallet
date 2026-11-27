@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -327,8 +328,17 @@ func TestSyncStatusNextAutoAndRecollecting(t *testing.T) {
 	if err != nil || !strings.HasSuffix(s, "Z") || at.Before(time.Now().Add(59*time.Minute)) {
 		t.Fatalf("시각 %q %v", s, err)
 	}
-	if _, body := e.get("/sync"); !strings.Contains(body, "다음 자동 동기화: "+s) {
+	_, body := e.get("/sync")
+	m := regexp.MustCompile(`다음 자동 동기화: (\S+?)<`).FindStringSubmatch(body)
+	if m == nil {
 		t.Fatalf("/sync 화면 %s", body)
+	}
+	if !regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{9}Z$`).MatchString(m[1]) {
+		t.Fatalf("화면 표기 %q", m[1])
+	}
+	shown, err := time.Parse(time.RFC3339Nano, m[1])
+	if err != nil || !shown.Equal(at) {
+		t.Fatalf("화면 시각 %q, API %q (%v)", m[1], s, err)
 	}
 
 	// 다시 수집 중
@@ -718,5 +728,40 @@ func TestFragmentMatchesAPIRunning(t *testing.T) {
 	}
 	if got := fragRunning(t, e); got != want {
 		t.Fatalf("조각 %q, 기대 %q", got, want)
+	}
+}
+
+func TestStateText(t *testing.T) {
+	cases := []struct {
+		state string
+		recol bool
+		want  string
+	}{
+		{"queued", false, "대기 중"}, {"running", false, "동기화 중"}, {"running", true, "다시 수집 중"},
+		{"idle", false, "쉬는 중"}, {"idle", true, "쉬는 중"}, {"error", false, "오류"},
+		{"cancelled", false, "취소됨"}, {"weird", false, "weird"},
+	}
+	for _, c := range cases {
+		if got := stateText(c.state, c.recol); got != c.want {
+			t.Errorf("stateText(%q,%v) = %q, want %q", c.state, c.recol, got, c.want)
+		}
+	}
+}
+
+func TestRollbackColumn(t *testing.T) {
+	n, h := int64(-1), int64(120)
+	if rollbackText(nil) != "" || rollbackText(&n) != "처음부터" || rollbackText(&h) != "120" {
+		t.Fatalf("rollbackText: %q %q %q", rollbackText(nil), rollbackText(&n), rollbackText(&h))
+	}
+	body := renderFragment(t, newAcctEnv(t, true), &syncView{Every: "10s", Runs: []syncRunRow{
+		{Label: "a", Rollback: ""}, {Label: "b", Rollback: "처음부터"}, {Label: "c", Rollback: "120"},
+	}})
+	if !strings.Contains(body, "<th>끝 높이</th><th>되돌린 높이</th><th>오류</th>") {
+		t.Errorf("머리 순서가 다르다: %s", body)
+	}
+	for _, w := range []string{"<td></td><td></td><td></td></tr>", "<td>처음부터</td><td></td></tr>", "<td>120</td><td></td></tr>"} {
+		if !strings.Contains(body, w) {
+			t.Errorf("%q 없음: %s", w, body)
+		}
 	}
 }
