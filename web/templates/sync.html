@@ -1,0 +1,27 @@
+{{define "content"}}
+<h1>동기화</h1>
+{{with .Sync}}
+{{if .Notice}}<p role="status" id="sync-notice">{{.Notice}}</p>{{end}}
+<h2>진행 중</h2>
+<p id="sync-running">{{.Running}}</p>
+<h2>대기 줄</h2>
+{{if .Queue}}
+<ul id="sync-queue">
+{{range .Queue}}<li>{{.Label}} <small>{{.Trigger}}</small></li>
+{{end}}</ul>
+{{else}}
+<p>비어 있다.</p>
+{{end}}
+<h2>최근 실행</h2>
+{{if .Runs}}
+<table>
+<thead><tr><th>계정</th><th>trigger</th><th>시작</th><th>끝</th><th>결과</th><th>시작 높이</th><th>끝 높이</th><th>오류</th></tr></thead>
+<tbody>
+{{range .Runs}}<tr><td>{{.Label}}</td><td>{{.Trigger}}</td><td>{{.StartedAt}}</td><td>{{.FinishedAt}}</td><td>{{.Result}}</td><td>{{.StartHeight}}</td><td>{{.EndHeight}}</td><td>{{.Error}}</td></tr>
+{{end}}</tbody>
+</table>
+{{else}}
+<p>실행 기록이 없다.</p>
+{{end}}
+{{end}}
+{{end}}

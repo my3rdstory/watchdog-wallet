@@ -181,5 +181,11 @@ func (s *server) rpcPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.invalidateNode()
+	// 6.3.2절 5단계: 계정이 있으면 모두 대기 줄에 세운다.
+	if n, err := s.requestAll(r.Context(), "manual"); err != nil {
+		s.log.Error("RPC 설정을 저장한 뒤 동기화를 요청하지 못했다", "error", err)
+	} else if n > 0 {
+		s.log.Info("RPC 설정을 저장해 동기화를 요청했다", "accounts", n)
+	}
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }

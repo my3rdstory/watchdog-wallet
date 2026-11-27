@@ -2,6 +2,7 @@
 <h1>대시보드</h1>
 {{if .Stale}}<p>노드에 연결하지 못해 최신이 아닐 수 있다.</p>{{end}}
 <p><a href="/accounts/new">계정 등록</a></p>
+<form method="post" action="/sync/all"><button type="submit">전체 동기화</button></form>
 {{if .Accounts}}
 <ul>
 {{range .Accounts}}<li data-account-id="{{.ID}}" data-total-sats="{{.TotalSats}}" data-confirmed-sats="{{.ConfirmedSats}}"><a href="/accounts/{{.ID}}">{{.Label}}</a> <small>{{.ScriptName}}</small></li>

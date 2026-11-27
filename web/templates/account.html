@@ -13,6 +13,7 @@
 </tbody>
 </table>
 <h2>잔액</h2>
+{{if not .FirstSynced}}<p>첫 동기화 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
 <table>
 <tbody>
 <tr><th scope="row">확정</th><td>{{.Confirmed}}</td></tr>
@@ -23,6 +24,7 @@
 <h2>동기화 상태</h2>
 <table>
 <tbody>
+<tr><th scope="row">상태</th><td>{{.State}}</td></tr>
 <tr><th scope="row">첫 동기화</th><td>{{if .FirstSynced}}마쳤다{{else}}첫 동기화 전{{end}}</td></tr>
 <tr><th scope="row">체크포인트 높이</th><td>{{.Checkpoint}}</td></tr>
 {{if .CheckHash}}<tr><th scope="row">체크포인트 해시</th><td><code>{{.CheckHash}}</code></td></tr>{{end}}
@@ -32,6 +34,7 @@
 {{if .LastError}}<tr><th scope="row">마지막 오류</th><td>{{.LastError}}</td></tr>{{end}}
 </tbody>
 </table>
+<form method="post" action="/accounts/{{.ID}}/sync"><button type="submit">동기화</button></form>
 <h2>입금 주소</h2>
 <table>
 <thead><tr><th>번호</th><th>주소</th><th>사용</th></tr></thead>

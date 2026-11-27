@@ -23,6 +23,7 @@ const (
 	msgLabelBad    = "이름은 앞뒤 공백을 뺀 1자에서 60자로 넣는다. 제어 문자는 쓰지 않는다."
 	msgScriptBad   = "주소 종류는 네이티브 세그윗, 네스티드 세그윗, 레거시 가운데 하나를 고른다."
 	msgDeriveCount = "deriveaddresses: 잘못된 응답"
+	msgDeleteBusy  = "동기화를 멈추지 못했다. 잠시 뒤 다시 지운다"
 )
 
 // accountForm은 등록 화면에 다시 채우는 값이다. xpub, 지문, 경로는 담지 않는다(5.2절).
@@ -68,6 +69,7 @@ type accountView struct {
 	WindowEnd1  int
 	LastSynced  string
 	LastError   string
+	State       string
 	External    []addrRow
 	Internal    []addrRow
 }
@@ -342,7 +344,8 @@ func (s *server) registerAccount(w http.ResponseWriter, r *http.Request, rs stor
 		s.serverError(w, "계정을 저장하지 못했다", err)
 		return
 	}
-	// 6.4.2절 10단계(대기 줄)는 22장에서 만든다.
+	// 6.4.2절 10단계: 다른 계정의 동기화를 기다리지 않는다.
+	s.sync.Request(id, "register")
 	http.Redirect(w, r, "/accounts/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
@@ -358,7 +361,7 @@ func (s *server) viewAccount(ctx context.Context, a store.Account) (*accountView
 		Confirmed:   formatBTC(a.Balance.ConfirmedSats) + " / " + formatSats(a.Balance.ConfirmedSats),
 		Unconfirmed: formatBTC(a.Balance.UnconfirmedSats) + " / " + formatSats(a.Balance.UnconfirmedSats),
 		Total:       formatBTC(a.Balance.TotalSats) + " / " + formatSats(a.Balance.TotalSats),
-		FirstSynced: a.FirstSyncedAt != nil, Checkpoint: "없음",
+		FirstSynced: a.FirstSyncedAt != nil, Checkpoint: "없음", State: s.sync.State(a.ID),
 		KeepEnd0: a.KeepEnd0, KeepEnd1: a.KeepEnd1, WindowEnd0: a.WindowEnd0, WindowEnd1: a.WindowEnd1,
 	}
 	if a.CursorHeight >= 0 {
@@ -437,8 +440,23 @@ func (s *server) accountDelete(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "계정을 지우는 중으로 표시하지 못했다", err)
 		return
 	}
-	// 6.4.7절 1단계의 대기 줄 정리와 2단계의 취소는 22장과 24장에서 만든다.
+	// 6.4.7절 1단계의 대기 줄 정리. 2단계는 22장에서는 취소하지 않고 끝날 때까지 기다린다(24장에서 취소로 바꾼다).
+	s.sync.Remove(id)
+	if !s.sync.WaitNotRunning(ctx, id, s.deleteWait) {
+		s.sync.Unblock(id)
+		if uerr := store.UnmarkDeleting(context.WithoutCancel(ctx), s.opts.DB, id); uerr != nil {
+			s.log.Error("지우는 중 표시를 되돌리지 못했다", "account", id, "error", uerr)
+		}
+		if ctx.Err() != nil {
+			s.log.Debug("계정 삭제: 요청이 끝났다")
+			return
+		}
+		s.log.Error("동기화를 멈추지 못했다", "account", id)
+		http.Error(w, msgDeleteBusy, http.StatusInternalServerError)
+		return
+	}
 	if err := store.DeleteAccount(ctx, s.opts.DB, id); err != nil {
+		s.sync.Unblock(id)
 		if uerr := store.UnmarkDeleting(context.WithoutCancel(ctx), s.opts.DB, id); uerr != nil {
 			s.log.Error("지우는 중 표시를 되돌리지 못했다", "account", id, "error", uerr)
 		}
@@ -469,21 +487,21 @@ type apiAccount struct {
 		Total       int64 `json:"total_sats"`
 	} `json:"balance"`
 	Sync struct {
-		State            string         `json:"state"`
-		FirstSyncDone    bool           `json:"first_sync_done"`
-		CheckpointHeight *int64         `json:"checkpoint_height"`
-		CheckpointHash   *string        `json:"checkpoint_hash"`
-		KeepEnd          apiPair[int]   `json:"keep_end"`
-		WindowEnd        apiPair[int]   `json:"window_end"`
-		LastUsed         *apiPair[*int] `json:"last_used"`
-		LastSyncedAt     *string        `json:"last_synced_at"`
-		LastError        *string        `json:"last_error"`
+		State            string        `json:"state"`
+		FirstSyncDone    bool          `json:"first_sync_done"`
+		CheckpointHeight *int64        `json:"checkpoint_height"`
+		CheckpointHash   *string       `json:"checkpoint_hash"`
+		KeepEnd          apiPair[int]  `json:"keep_end"`
+		WindowEnd        apiPair[int]  `json:"window_end"`
+		LastUsed         apiPair[*int] `json:"last_used"`
+		LastSyncedAt     *string       `json:"last_synced_at"`
+		LastError        *string       `json:"last_error"`
 	} `json:"sync"`
 	CanSend   bool   `json:"can_send"`
 	CreatedAt string `json:"created_at"`
 }
 
-func toAPIAccount(a store.Account) apiAccount {
+func toAPIAccount(a store.Account, state string) apiAccount {
 	o := apiAccount{
 		ID: a.ID, Label: a.Label, ScriptType: a.ScriptType, Xpub: a.Xpub,
 		MasterFingerprint: a.MasterFingerprint, AccountPath: a.AccountPath,
@@ -492,7 +510,7 @@ func toAPIAccount(a store.Account) apiAccount {
 	}
 	o.Balance.Confirmed, o.Balance.Unconfirmed, o.Balance.Total =
 		a.Balance.ConfirmedSats, a.Balance.UnconfirmedSats, a.Balance.TotalSats
-	o.Sync.State = "idle" // 대기 줄은 22장에서 만든다
+	o.Sync.State = state
 	o.Sync.FirstSyncDone = a.FirstSyncedAt != nil
 	if a.CursorHeight >= 0 {
 		h := a.CursorHeight
@@ -501,9 +519,7 @@ func toAPIAccount(a store.Account) apiAccount {
 	o.Sync.CheckpointHash = a.CursorHash
 	o.Sync.KeepEnd = apiPair[int]{a.KeepEnd0, a.KeepEnd1}
 	o.Sync.WindowEnd = apiPair[int]{a.WindowEnd0, a.WindowEnd1}
-	if a.LastUsed0 != nil || a.LastUsed1 != nil {
-		o.Sync.LastUsed = &apiPair[*int]{a.LastUsed0, a.LastUsed1}
-	}
+	o.Sync.LastUsed = apiPair[*int]{a.LastUsed0, a.LastUsed1}
 	o.Sync.LastSyncedAt, o.Sync.LastError = a.LastSyncedAt, a.LastError
 	return o
 }
@@ -518,9 +534,14 @@ func (s *server) apiAccounts(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "계정 목록을 읽지 못했다", err)
 		return
 	}
+	ids := make([]int64, 0, len(list))
+	for _, a := range list {
+		ids = append(ids, a.ID)
+	}
+	_, states := s.sync.Snapshot(ids)
 	out := make([]apiAccount, 0, len(list))
 	for _, a := range list {
-		out = append(out, toAPIAccount(a))
+		out = append(out, toAPIAccount(a, states[a.ID]))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"accounts": out})
 }
@@ -535,7 +556,7 @@ func (s *server) apiAccountGet(w http.ResponseWriter, r *http.Request) {
 		apiNotFound(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, toAPIAccount(a))
+	writeJSON(w, http.StatusOK, toAPIAccount(a, s.sync.State(a.ID)))
 }
 
 func (s *server) apiAddresses(w http.ResponseWriter, r *http.Request) {

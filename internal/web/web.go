@@ -22,6 +22,7 @@ import (
 	"watchdog-wallet/internal/config"
 	"watchdog-wallet/internal/secret"
 	"watchdog-wallet/internal/store"
+	"watchdog-wallet/internal/syncer"
 	appweb "watchdog-wallet/web"
 )
 
@@ -38,6 +39,7 @@ type Options struct {
 	AppVersion       string
 	Log              *slog.Logger
 	Secrets          *secret.Box
+	Sync             *syncer.Worker // nil이면 시작하지 않은 일꾼을 스스로 만든다(테스트용)
 }
 
 const (
@@ -69,11 +71,13 @@ type server struct {
 	cookie   string
 	handler  http.Handler
 
-	chain     string           // 이 네트워크의 코어 chain 값(3.5절)
-	rpcPort   int              // 코어 RPC 기본 포트(3.5절)
-	now       func() time.Time // 테스트에서 바꾼다
-	rpcCheck  time.Duration    // POST /settings/rpc의 확인 호출 상한. 서버 WriteTimeout(60초)보다 짧아야 한다
-	nodeCache nodeCache
+	chain      string           // 이 네트워크의 코어 chain 값(3.5절)
+	rpcPort    int              // 코어 RPC 기본 포트(3.5절)
+	now        func() time.Time // 테스트에서 바꾼다
+	rpcCheck   time.Duration    // POST /settings/rpc의 확인 호출 상한. 서버 WriteTimeout(60초)보다 짧아야 한다
+	nodeCache  nodeCache
+	sync       *syncer.Worker
+	deleteWait time.Duration // 6.4.7절 2단계의 기다리는 시간. 테스트에서 바꾼다
 }
 
 func newServer(o Options) (*server, error) {
@@ -106,7 +110,14 @@ func newServer(o Options) (*server, error) {
 		schema:   schema,
 		cookie:   auth.CookieName(o.Network),
 	}
-	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account"} {
+	s.deleteWait = defaultDeleteWait
+	s.sync = o.Sync
+	if s.sync == nil {
+		s.sync = syncer.New(syncer.Options{DB: o.DB, Log: o.Log, Chain: ni.CoreChain,
+			BatchBlocks: o.ScanBatchBlocks, BatchPause: time.Duration(o.ScanBatchPauseMs) * time.Millisecond,
+			Node: SyncNodeFactory(o.DB, o.Secrets)})
+	}
+	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync"} {
 		t, err := template.ParseFS(appweb.FS, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -148,6 +159,13 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("POST /accounts", cop.Handler(page(s.protect(s.accountPost))))
 	mux.Handle("GET /accounts/{id}", page(s.protect(s.accountGet)))
 	mux.Handle("POST /accounts/{id}/delete", cop.Handler(page(s.protect(s.accountDelete))))
+	mux.Handle("POST /accounts/{id}/sync", cop.Handler(page(s.protect(s.accountSyncPost))))
+	mux.Handle("POST /sync/all", cop.Handler(page(s.protect(s.syncAllPost))))
+	mux.Handle("GET /sync", page(s.protect(s.syncGet)))
+	mux.Handle("GET /api/accounts/{id}/utxos", page(s.protect(s.apiUTXOs)))
+	mux.Handle("GET /api/accounts/{id}/transactions", page(s.protect(s.apiTransactions)))
+	mux.Handle("GET /api/sync/status", page(s.protect(s.apiSyncStatus)))
+	mux.Handle("GET /api/sync/runs", page(s.protect(s.apiSyncRuns)))
 	mux.Handle("GET /api/accounts", page(s.protect(s.apiAccounts)))
 	mux.Handle("GET /api/accounts/{id}", page(s.protect(s.apiAccountGet)))
 	mux.Handle("GET /api/accounts/{id}/addresses", page(s.protect(s.apiAddresses)))
@@ -244,6 +262,7 @@ type pageData struct {
 	NoRPC    bool // RPC 설정이 없다
 	Acct     *accountView
 	Stale    bool // 노드에 연결하지 못했다(6.3.4절)
+	Sync     *syncView
 }
 
 func (s *server) render(w http.ResponseWriter, status int, name string, d pageData) {

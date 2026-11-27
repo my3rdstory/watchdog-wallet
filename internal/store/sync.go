@@ -1,0 +1,772 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// nowNano는 소수 초를 담은 고정 폭 UTC RFC 3339 시각이다.
+func nowNano() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z07:00") }
+
+// execOne은 UPDATE가 정확히 한 행을 바꿨는지 확인한다.
+func execOne(ctx context.Context, tx *sql.Tx, q string, args ...any) error {
+	res, err := tx.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("바뀐 행이 %d개다(1개여야 한다)", n)
+	}
+	return nil
+}
+
+// AnchorKeep은 계정마다 남기는 기준점 수다(규격 6.5.4절).
+const AnchorKeep = 200
+
+// Backfill은 진행 중인 되짚기 상태다(규격 6.5.5절).
+type Backfill struct {
+	From, To     [2]*int // 갈래마다 되짚기 번호 범위, 해당 없으면 nil
+	CursorHeight int64
+	TargetHeight int64
+}
+
+// SyncState는 sync_state 한 행이다.
+type SyncState struct {
+	AccountID     int64
+	CursorHeight  int64
+	CursorHash    *string
+	KeepEnd       [2]int
+	WindowEnd     [2]int
+	Backfill      *Backfill
+	FirstSyncedAt *string
+	LastError     *string
+}
+
+// GetSyncState는 계정의 동기화 상태를 읽는다. 행이 없으면 ErrNotFound.
+func GetSyncState(ctx context.Context, db *sql.DB, accountID int64) (SyncState, error) {
+	s := SyncState{AccountID: accountID}
+	var from, to [2]sql.NullInt64
+	var bfc, bft sql.NullInt64
+	var hash, first, lastErr sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT cursor_height, cursor_hash, keep_end_0, keep_end_1,
+  window_end_0, window_end_1, bf_from_0, bf_to_0, bf_from_1, bf_to_1, bf_cursor_height, bf_target_height,
+  first_synced_at, last_error FROM sync_state WHERE account_id = ?`, accountID).Scan(
+		&s.CursorHeight, &hash, &s.KeepEnd[0], &s.KeepEnd[1], &s.WindowEnd[0], &s.WindowEnd[1],
+		&from[0], &to[0], &from[1], &to[1], &bfc, &bft, &first, &lastErr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SyncState{}, ErrNotFound
+	}
+	if err != nil {
+		return SyncState{}, fmt.Errorf("동기화 상태를 읽지 못했다: %w", err)
+	}
+	if hash.Valid {
+		s.CursorHash = &hash.String
+	}
+	if first.Valid {
+		s.FirstSyncedAt = &first.String
+	}
+	if lastErr.Valid {
+		s.LastError = &lastErr.String
+	}
+	if from[0].Valid || to[0].Valid || from[1].Valid || to[1].Valid || bfc.Valid || bft.Valid {
+		bf := &Backfill{CursorHeight: bfc.Int64, TargetHeight: bft.Int64}
+		for b := 0; b < 2; b++ {
+			if from[b].Valid && to[b].Valid {
+				f, t := int(from[b].Int64), int(to[b].Int64)
+				bf.From[b], bf.To[b] = &f, &t
+			}
+		}
+		s.Backfill = bf
+	}
+	return s, nil
+}
+
+// LastUsed는 갈래마다 마지막 사용 번호를 돌려준다(규격 6.5.2절). 없으면 nil.
+func LastUsed(ctx context.Context, db *sql.DB, accountID int64) ([2]*int, error) {
+	var out [2]*int
+	queries := []string{
+		`SELECT branch, MAX(idx) FROM utxos WHERE account_id = ? GROUP BY branch`,
+		`SELECT a.branch, MAX(a.idx) FROM spends s JOIN addresses a
+  ON a.account_id = s.account_id AND a.address = s.address
+  WHERE s.account_id = ? GROUP BY a.branch`,
+	}
+	for _, q := range queries {
+		rows, err := db.QueryContext(ctx, q, accountID)
+		if err != nil {
+			return out, fmt.Errorf("마지막 사용 번호를 읽지 못했다: %w", err)
+		}
+		for rows.Next() {
+			var b, i int
+			if err := rows.Scan(&b, &i); err != nil {
+				rows.Close()
+				return out, fmt.Errorf("마지막 사용 번호를 읽지 못했다: %w", err)
+			}
+			if b < 0 || b > 1 {
+				continue
+			}
+			if out[b] == nil || *out[b] < i {
+				v := i
+				out[b] = &v
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return out, fmt.Errorf("마지막 사용 번호를 읽지 못했다: %w", err)
+		}
+	}
+	return out, nil
+}
+
+// ReceiveEvent는 계정 주소로 들어온 출력 하나다.
+type ReceiveEvent struct {
+	TxID        string
+	Vout        int
+	ValueSats   int64
+	Address     string
+	Branch      int
+	Index       int
+	BlockHeight int64
+	BlockHash   string
+}
+
+// SpendEvent는 계정 출력을 쓴 기록 하나다.
+type SpendEvent struct {
+	PrevTxID    string
+	PrevVout    int
+	SpendTxID   string
+	SpendVin    int
+	ValueSats   int64
+	Address     string
+	BlockHeight int64
+	BlockHash   string
+}
+
+// NewAddress는 주소 표에 더할 행이다.
+type NewAddress struct {
+	Branch  int
+	Index   int
+	Address string
+}
+
+// Pass는 실행 기록 passes의 항목이다(규격 6.5.9절).
+type Pass struct {
+	Kind       string // "scan" 또는 "backfill"
+	External   *[2]int
+	Internal   *[2]int
+	FromHeight int64
+	ToHeight   int64
+}
+
+type passScanJSON struct {
+	Kind       string `json:"kind"`
+	FromHeight int64  `json:"from_height"`
+	ToHeight   int64  `json:"to_height"`
+}
+
+type passBackfillJSON struct {
+	Kind       string  `json:"kind"`
+	External   *[2]int `json:"external"`
+	Internal   *[2]int `json:"internal"`
+	FromHeight int64   `json:"from_height"`
+	ToHeight   int64   `json:"to_height"`
+}
+
+// MarshalJSON은 scan에는 external, internal 키를 쓰지 않는다.
+func (p Pass) MarshalJSON() ([]byte, error) {
+	if p.Kind == "backfill" {
+		return json.Marshal(passBackfillJSON{p.Kind, p.External, p.Internal, p.FromHeight, p.ToHeight})
+	}
+	return json.Marshal(passScanJSON{p.Kind, p.FromHeight, p.ToHeight})
+}
+
+// UnmarshalJSON은 MarshalJSON의 꼴을 읽는다.
+func (p *Pass) UnmarshalJSON(data []byte) error {
+	var v passBackfillJSON
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*p = Pass{Kind: v.Kind, External: v.External, Internal: v.Internal, FromHeight: v.FromHeight, ToHeight: v.ToHeight}
+	return nil
+}
+
+func sameRange(a, b *[2]int) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+// AppendPass는 6.5.9절 규칙으로 p를 더한다. 이어지는 항목이면 마지막 항목의 to_height를 늘린다.
+func AppendPass(passes []Pass, p Pass) []Pass {
+	if n := len(passes); n > 0 {
+		last := passes[n-1]
+		if last.Kind == p.Kind && p.FromHeight == last.ToHeight+1 &&
+			(p.Kind != "backfill" || (sameRange(last.External, p.External) && sameRange(last.Internal, p.Internal))) {
+			out := append([]Pass(nil), passes...)
+			out[n-1].ToHeight = p.ToHeight
+			return out
+		}
+	}
+	out := make([]Pass, len(passes), len(passes)+1)
+	copy(out, passes)
+	return append(out, p)
+}
+
+// BatchResult는 묶음 하나의 결과다(규격 6.5.4절 6단계).
+type BatchResult struct {
+	AccountID, RunID int64
+	Receives         []ReceiveEvent
+	Spends           []SpendEvent
+	BlockTimes       map[string]int64
+	NewAddresses     []NewAddress
+	KeepEnd          [2]int
+	WindowEnd        [2]int
+	SetCursor        bool
+	CursorHeight     int64
+	CursorHash       string
+	Backfill         *Backfill
+	Passes           []Pass
+}
+
+func nullInt(p *int) any {
+	if p == nil {
+		return nil
+	}
+	return int64(*p)
+}
+
+// ApplyBatch는 묶음 결과를 한 트랜잭션으로 저장한다.
+func ApplyBatch(ctx context.Context, db *sql.DB, b BatchResult) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("묶음을 저장하지 못했다: %w", err)
+	}
+	defer tx.Rollback()
+	if err := applyBatchTx(ctx, tx, b); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("묶음을 저장하지 못했다: %w", err)
+	}
+	return nil
+}
+
+func applyBatchTx(ctx context.Context, tx *sql.Tx, b BatchResult) error {
+	now := nowUTC()
+	wrap := func(err error) error { return fmt.Errorf("묶음을 저장하지 못했다: %w", err) }
+
+	for _, a := range b.NewAddresses {
+		res, err := tx.ExecContext(ctx, `INSERT INTO addresses(account_id, branch, idx, address, used, created_at)
+VALUES(?, ?, ?, ?, 0, ?) ON CONFLICT(account_id, branch, idx) DO NOTHING`, b.AccountID, a.Branch, a.Index, a.Address, now)
+		if err != nil {
+			return wrap(err)
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return wrap(err)
+		} else if n == 0 {
+			var have string
+			if err := tx.QueryRowContext(ctx, `SELECT address FROM addresses WHERE account_id = ? AND branch = ? AND idx = ?`,
+				b.AccountID, a.Branch, a.Index).Scan(&have); err != nil {
+				return wrap(err)
+			}
+			if have != a.Address {
+				return wrap(fmt.Errorf("주소 표의 %d/%d번 주소가 넘어온 값과 다르다", a.Branch, a.Index))
+			}
+		}
+	}
+
+	var order []string
+	seen := map[string]bool{}
+	add := func(txid string) {
+		if !seen[txid] {
+			seen[txid] = true
+			order = append(order, txid)
+		}
+	}
+
+	for _, r := range b.Receives {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO utxos(account_id, txid, vout, value_sats, address, branch, idx, block_height, block_hash)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(account_id, txid, vout) DO UPDATE SET block_height = excluded.block_height, block_hash = excluded.block_hash`,
+			b.AccountID, r.TxID, r.Vout, r.ValueSats, r.Address, r.Branch, r.Index, r.BlockHeight, r.BlockHash); err != nil {
+			return wrap(err)
+		}
+		add(r.TxID)
+	}
+
+	for _, s := range b.Spends {
+		var old string
+		err := tx.QueryRowContext(ctx, `SELECT spend_txid FROM spends WHERE account_id = ? AND prev_txid = ? AND prev_vout = ?`,
+			b.AccountID, s.PrevTxID, s.PrevVout).Scan(&old)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return wrap(err)
+		}
+		if err == nil && old != s.SpendTxID {
+			add(old)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO spends(account_id, prev_txid, prev_vout, spend_txid, spend_vin, value_sats, address, block_height, block_hash)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(account_id, prev_txid, prev_vout) DO UPDATE SET spend_txid = excluded.spend_txid,
+  spend_vin = excluded.spend_vin, block_height = excluded.block_height, block_hash = excluded.block_hash`,
+			b.AccountID, s.PrevTxID, s.PrevVout, s.SpendTxID, s.SpendVin, s.ValueSats, s.Address, s.BlockHeight, s.BlockHash); err != nil {
+			return wrap(err)
+		}
+		add(s.SpendTxID)
+	}
+
+	for _, txid := range order {
+		if err := RecomputeTx(ctx, tx, b.AccountID, txid, b.BlockTimes); err != nil {
+			return err
+		}
+	}
+
+	for _, r := range b.Receives {
+		if _, err := tx.ExecContext(ctx, `UPDATE addresses SET used = 1 WHERE account_id = ? AND address = ?`,
+			b.AccountID, r.Address); err != nil {
+			return wrap(err)
+		}
+	}
+
+	if err := execOne(ctx, tx, `UPDATE sync_state SET
+  keep_end_0 = max(keep_end_0, ?), keep_end_1 = max(keep_end_1, ?),
+  window_end_0 = max(window_end_0, ?), window_end_1 = max(window_end_1, ?),
+  updated_at = ? WHERE account_id = ?`,
+		b.KeepEnd[0], b.KeepEnd[1], b.WindowEnd[0], b.WindowEnd[1], now, b.AccountID); err != nil {
+		return wrap(err)
+	}
+	if b.SetCursor {
+		if err := execOne(ctx, tx, `UPDATE sync_state SET cursor_height = ?, cursor_hash = ? WHERE account_id = ?`,
+			b.CursorHeight, b.CursorHash, b.AccountID); err != nil {
+			return wrap(err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sync_anchors(account_id, height, block_hash) VALUES(?, ?, ?)
+ON CONFLICT(account_id, height) DO UPDATE SET block_hash = excluded.block_hash`,
+			b.AccountID, b.CursorHeight, b.CursorHash); err != nil {
+			return wrap(err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sync_anchors WHERE account_id = ? AND height NOT IN
+  (SELECT height FROM sync_anchors WHERE account_id = ? ORDER BY height DESC LIMIT ?)`,
+			b.AccountID, b.AccountID, AnchorKeep); err != nil {
+			return wrap(err)
+		}
+	}
+	if bf := b.Backfill; bf != nil {
+		if err := execOne(ctx, tx, `UPDATE sync_state SET bf_from_0 = ?, bf_to_0 = ?, bf_from_1 = ?, bf_to_1 = ?,
+  bf_cursor_height = ?, bf_target_height = ? WHERE account_id = ?`,
+			nullInt(bf.From[0]), nullInt(bf.To[0]), nullInt(bf.From[1]), nullInt(bf.To[1]),
+			bf.CursorHeight, bf.TargetHeight, b.AccountID); err != nil {
+			return wrap(err)
+		}
+	} else if err := execOne(ctx, tx, `UPDATE sync_state SET bf_from_0 = NULL, bf_to_0 = NULL, bf_from_1 = NULL,
+  bf_to_1 = NULL, bf_cursor_height = NULL, bf_target_height = NULL WHERE account_id = ?`, b.AccountID); err != nil {
+		return wrap(err)
+	}
+
+	if b.Passes != nil {
+		pj, err := json.Marshal(b.Passes)
+		if err != nil {
+			return wrap(err)
+		}
+		if err := execOne(ctx, tx, `UPDATE sync_runs SET passes = ? WHERE id = ? AND account_id = ?`,
+			string(pj), b.RunID, b.AccountID); err != nil {
+			return wrap(err)
+		}
+	}
+	return nil
+}
+
+// RecomputeTx는 거래 ID 하나의 transactions 행을 utxos와 spends에서 다시 계산한다(규격 4.3절).
+// fee_sats, fee_attempts, first_seen_at은 건드리지 않는다.
+func RecomputeTx(ctx context.Context, tx *sql.Tx, accountID int64, txid string, blockTimes map[string]int64) error {
+	wrap := func(err error) error { return fmt.Errorf("거래를 다시 계산하지 못했다: %w", err) }
+	var recv, recvN, sent, sentN int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(value_sats), 0), COUNT(*) FROM utxos WHERE account_id = ? AND txid = ?`,
+		accountID, txid).Scan(&recv, &recvN); err != nil {
+		return wrap(err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(value_sats), 0), COUNT(*) FROM spends WHERE account_id = ? AND spend_txid = ?`,
+		accountID, txid).Scan(&sent, &sentN); err != nil {
+		return wrap(err)
+	}
+	if recvN == 0 && sentN == 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM transactions WHERE account_id = ? AND txid = ?`, accountID, txid); err != nil {
+			return wrap(err)
+		}
+		return nil
+	}
+
+	var height sql.NullInt64
+	var hash sql.NullString
+	for _, q := range []string{
+		`SELECT block_height, block_hash FROM utxos WHERE account_id = ? AND txid = ? AND block_height IS NOT NULL LIMIT 1`,
+		`SELECT block_height, block_hash FROM spends WHERE account_id = ? AND spend_txid = ? AND block_height IS NOT NULL LIMIT 1`,
+	} {
+		err := tx.QueryRowContext(ctx, q, accountID, txid).Scan(&height, &hash)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return wrap(err)
+		}
+		height, hash = sql.NullInt64{}, sql.NullString{}
+	}
+
+	var oldHash sql.NullString
+	var oldTime sql.NullInt64
+	exists := true
+	err := tx.QueryRowContext(ctx, `SELECT block_hash, block_time FROM transactions WHERE account_id = ? AND txid = ?`,
+		accountID, txid).Scan(&oldHash, &oldTime)
+	if errors.Is(err, sql.ErrNoRows) {
+		exists = false
+	} else if err != nil {
+		return wrap(err)
+	}
+
+	var btime any
+	if hash.Valid {
+		if t, ok := blockTimes[hash.String]; ok {
+			btime = t
+		} else if exists && oldHash.Valid && oldHash.String == hash.String && oldTime.Valid {
+			btime = oldTime.Int64
+		}
+	}
+	var h, hh any
+	if height.Valid {
+		h = height.Int64
+	}
+	if hash.Valid {
+		hh = hash.String
+	}
+
+	if exists {
+		_, err = tx.ExecContext(ctx, `UPDATE transactions SET block_height = ?, block_hash = ?, block_time = ?,
+  received_sats = ?, sent_sats = ?, net_sats = ? WHERE account_id = ? AND txid = ?`,
+			h, hh, btime, recv, sent, recv-sent, accountID, txid)
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO transactions(account_id, txid, block_height, block_hash, block_time,
+  received_sats, sent_sats, net_sats, fee_sats, fee_attempts, first_seen_at)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)`,
+			accountID, txid, h, hh, btime, recv, sent, recv-sent, nowUTC())
+	}
+	if err != nil {
+		return wrap(err)
+	}
+	return nil
+}
+
+// CreateRun은 실행 행을 만들고 ID를 돌려준다.
+func CreateRun(ctx context.Context, db *sql.DB, accountID int64, trigger string, startHeight int64, resumed bool) (int64, error) {
+	r := 0
+	if resumed {
+		r = 1
+	}
+	res, err := db.ExecContext(ctx, `INSERT INTO sync_runs(account_id, trigger, started_at, start_height, resumed, passes)
+VALUES(?, ?, ?, ?, ?, '[]')`, accountID, trigger, nowNano(), startHeight, r)
+	if err != nil {
+		return 0, fmt.Errorf("실행 기록을 만들지 못했다: %w", err)
+	}
+	return res.LastInsertId()
+}
+
+// FinishRunOK는 실행을 성공으로 마친다.
+func FinishRunOK(ctx context.Context, db *sql.DB, accountID, runID, endHeight int64) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
+	}
+	defer tx.Rollback()
+	now := nowNano()
+	if err := execOne(ctx, tx, `UPDATE sync_runs SET finished_at = ?, result = 'ok', end_height = ? WHERE id = ? AND account_id = ?`,
+		now, endHeight, runID, accountID); err != nil {
+		return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
+	}
+	if err := execOne(ctx, tx, `UPDATE sync_state SET last_synced_at = ?, first_synced_at = COALESCE(first_synced_at, ?),
+  last_error = NULL, updated_at = ? WHERE account_id = ?`, now, now, now, accountID); err != nil {
+		return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
+	}
+	return tx.Commit()
+}
+
+// FinishRunFailed는 실행을 'error' 또는 'cancelled'로 마친다.
+func FinishRunFailed(ctx context.Context, db *sql.DB, accountID, runID int64, result string, endHeight int64, errText string) error {
+	if result != "error" && result != "cancelled" {
+		return fmt.Errorf("실행 결과가 올바르지 않다: %s", result)
+	}
+	if result == "error" && errText == "" {
+		return errors.New("실행 오류 문구가 비어 있다")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
+	}
+	defer tx.Rollback()
+	now := nowNano()
+	var e any
+	if errText != "" {
+		e = errText
+	}
+	if err := execOne(ctx, tx, `UPDATE sync_runs SET finished_at = ?, result = ?, end_height = ?, error = ? WHERE id = ? AND account_id = ?`,
+		now, result, endHeight, e, runID, accountID); err != nil {
+		return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
+	}
+	if result == "error" {
+		if err := execOne(ctx, tx, `UPDATE sync_state SET last_error = ?, updated_at = ? WHERE account_id = ?`,
+			errText, now, accountID); err != nil {
+			return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// Run은 sync_runs 한 행이다.
+type Run struct {
+	ID, AccountID   int64
+	Trigger         string
+	StartedAt       string
+	FinishedAt      *string
+	Result          *string
+	StartHeight     int64
+	EndHeight       *int64
+	Resumed         bool
+	ReorgRollbackTo *int64
+	Passes          []Pass
+	Error           *string
+}
+
+// ListRuns는 실행 기록을 새것부터 돌려준다. accountID가 nil이면 모든 계정.
+func ListRuns(ctx context.Context, db *sql.DB, accountID *int64, limit int) ([]Run, error) {
+	q := `SELECT r.id, r.account_id, r.trigger, r.started_at, r.finished_at, r.result, r.start_height,
+  r.end_height, r.resumed, r.reorg_rollback_to, r.passes, r.error
+FROM sync_runs r JOIN accounts a ON a.id = r.account_id WHERE a.deleting = 0`
+	var args []any
+	if accountID != nil {
+		q += ` AND r.account_id = ?`
+		args = append(args, *accountID)
+	}
+	q += ` ORDER BY r.id DESC`
+	if limit > 0 {
+		q += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	rows, err := db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("실행 기록을 읽지 못했다: %w", err)
+	}
+	defer rows.Close()
+	out := []Run{}
+	for rows.Next() {
+		var r Run
+		var fin, res, errT sql.NullString
+		var end, rb sql.NullInt64
+		var resumed int
+		var passes string
+		if err := rows.Scan(&r.ID, &r.AccountID, &r.Trigger, &r.StartedAt, &fin, &res, &r.StartHeight,
+			&end, &resumed, &rb, &passes, &errT); err != nil {
+			return nil, fmt.Errorf("실행 기록을 읽지 못했다: %w", err)
+		}
+		if fin.Valid {
+			r.FinishedAt = &fin.String
+		}
+		if res.Valid {
+			r.Result = &res.String
+		}
+		if end.Valid {
+			r.EndHeight = &end.Int64
+		}
+		if rb.Valid {
+			r.ReorgRollbackTo = &rb.Int64
+		}
+		if errT.Valid {
+			r.Error = &errT.String
+		}
+		r.Resumed = resumed != 0
+		r.Passes = []Pass{}
+		if err := json.Unmarshal([]byte(passes), &r.Passes); err != nil {
+			return nil, fmt.Errorf("실행 기록의 passes를 읽지 못했다: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("실행 기록을 읽지 못했다: %w", err)
+	}
+	return out, nil
+}
+
+// LastRunResult는 계정의 가장 최근 실행의 result를 돌려준다. 끝나지 않았거나 실행이 없으면 nil.
+func LastRunResult(ctx context.Context, db *sql.DB, accountID int64) (*string, error) {
+	var res sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT result FROM sync_runs WHERE account_id = ? ORDER BY id DESC LIMIT 1`, accountID).Scan(&res)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("실행 기록을 읽지 못했다: %w", err)
+	}
+	if !res.Valid {
+		return nil, nil
+	}
+	return &res.String, nil
+}
+
+// UTXO는 UTXO 목록의 한 행이다.
+type UTXO struct {
+	TxID               string
+	Vout               int
+	ValueSats          int64
+	Address            string
+	Branch, Index      int
+	BlockHeight        *int64
+	SpentByMempoolTxID *string
+}
+
+// ListUTXOs는 아직 쓰지 않은 출력과 멤풀이 쓰는 중인 출력을 돌려준다(규격 5.4절 순서).
+func ListUTXOs(ctx context.Context, db *sql.DB, accountID int64) ([]UTXO, error) {
+	return listUTXOs(ctx, db, accountID)
+}
+
+// queryer는 *sql.DB와 *sql.Tx가 함께 만족한다.
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func listUTXOs(ctx context.Context, db queryer, accountID int64) ([]UTXO, error) {
+	rows, err := db.QueryContext(ctx, `SELECT u.txid, u.vout, u.value_sats, u.address, u.branch, u.idx, u.block_height, s.spend_txid
+FROM utxos u LEFT JOIN spends s ON s.account_id = u.account_id AND s.prev_txid = u.txid AND s.prev_vout = u.vout
+WHERE u.account_id = ? AND (s.prev_txid IS NULL OR s.block_height IS NULL)
+ORDER BY (u.block_height IS NOT NULL), u.block_height DESC, u.txid, u.vout`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("UTXO를 읽지 못했다: %w", err)
+	}
+	defer rows.Close()
+	out := []UTXO{}
+	for rows.Next() {
+		var u UTXO
+		var h sql.NullInt64
+		var sp sql.NullString
+		if err := rows.Scan(&u.TxID, &u.Vout, &u.ValueSats, &u.Address, &u.Branch, &u.Index, &h, &sp); err != nil {
+			return nil, fmt.Errorf("UTXO를 읽지 못했다: %w", err)
+		}
+		if h.Valid {
+			u.BlockHeight = &h.Int64
+		}
+		if sp.Valid {
+			u.SpentByMempoolTxID = &sp.String
+		}
+		out = append(out, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("UTXO를 읽지 못했다: %w", err)
+	}
+	return out, nil
+}
+
+// TxRow는 거래 목록의 한 행이다.
+type TxRow struct {
+	TxID                            string
+	BlockHeight                     *int64
+	BlockHash                       *string
+	BlockTime                       *int64
+	ReceivedSats, SentSats, NetSats int64
+	FeeSats                         *int64
+}
+
+// Category는 sent==0이면 "incoming", 아니면 "outgoing"이다.
+func (t TxRow) Category() string {
+	if t.SentSats == 0 {
+		return "incoming"
+	}
+	return "outgoing"
+}
+
+// InternalMove는 출금이고 수수료를 알며 net이 -fee인 거래다.
+func (t TxRow) InternalMove() bool {
+	return t.Category() == "outgoing" && t.FeeSats != nil && t.NetSats == -*t.FeeSats
+}
+
+// FeePaidBySender는 sent==0인 거래다.
+func (t TxRow) FeePaidBySender() bool { return t.SentSats == 0 }
+
+// ListTransactions는 거래 묶음을 5.4절 순서로 돌려준다.
+func ListTransactions(ctx context.Context, db *sql.DB, accountID int64) ([]TxRow, error) {
+	return listTransactions(ctx, db, accountID)
+}
+
+func listTransactions(ctx context.Context, db queryer, accountID int64) ([]TxRow, error) {
+	rows, err := db.QueryContext(ctx, `SELECT txid, block_height, block_hash, block_time, received_sats, sent_sats, net_sats, fee_sats
+FROM transactions WHERE account_id = ?
+ORDER BY (block_height IS NOT NULL), block_height DESC, txid`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("거래를 읽지 못했다: %w", err)
+	}
+	defer rows.Close()
+	out := []TxRow{}
+	for rows.Next() {
+		var t TxRow
+		var h, bt, fee sql.NullInt64
+		var bh sql.NullString
+		if err := rows.Scan(&t.TxID, &h, &bh, &bt, &t.ReceivedSats, &t.SentSats, &t.NetSats, &fee); err != nil {
+			return nil, fmt.Errorf("거래를 읽지 못했다: %w", err)
+		}
+		if h.Valid {
+			t.BlockHeight = &h.Int64
+		}
+		if bh.Valid {
+			t.BlockHash = &bh.String
+		}
+		if bt.Valid {
+			t.BlockTime = &bt.Int64
+		}
+		if fee.Valid {
+			t.FeeSats = &fee.Int64
+		}
+		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("거래를 읽지 못했다: %w", err)
+	}
+	return out, nil
+}
+
+// readAtCursor는 읽기 트랜잭션 하나에서 계정의 cursor_height와 행을 함께 읽는다.
+// 계정이 없으면 ErrNotFound다.
+func readAtCursor[T any](ctx context.Context, db *sql.DB, accountID int64,
+	list func(context.Context, queryer, int64) ([]T, error)) (int64, []T, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, nil, fmt.Errorf("읽기를 시작하지 못했다: %w", err)
+	}
+	defer tx.Rollback()
+	var cursor int64
+	err = tx.QueryRowContext(ctx, `SELECT s.cursor_height FROM sync_state s JOIN accounts a ON a.id = s.account_id
+WHERE s.account_id = ? AND a.deleting = 0`, accountID).Scan(&cursor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil, ErrNotFound
+	}
+	if err != nil {
+		return 0, nil, fmt.Errorf("체크포인트를 읽지 못했다: %w", err)
+	}
+	rows, err := list(ctx, tx, accountID)
+	if err != nil {
+		return 0, nil, err
+	}
+	return cursor, rows, nil
+}
+
+// ListUTXOsAtCursor는 ListUTXOs의 행과 같은 시점의 cursor_height를 함께 돌려준다.
+func ListUTXOsAtCursor(ctx context.Context, db *sql.DB, accountID int64) (int64, []UTXO, error) {
+	return readAtCursor(ctx, db, accountID, listUTXOs)
+}
+
+// ListTransactionsAtCursor는 ListTransactions의 행과 같은 시점의 cursor_height를 함께 돌려준다.
+func ListTransactionsAtCursor(ctx context.Context, db *sql.DB, accountID int64) (int64, []TxRow, error) {
+	return readAtCursor(ctx, db, accountID, listTransactions)
+}

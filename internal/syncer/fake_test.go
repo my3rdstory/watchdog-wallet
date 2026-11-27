@@ -1,0 +1,285 @@
+package syncer
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"watchdog-wallet/internal/corerpc"
+	"watchdog-wallet/internal/store"
+)
+
+type scanReq struct {
+	objs       []corerpc.ScanObject
+	start, end int64
+}
+
+// fakeNode는 메모리 체인이다. 주소는 "addr-<갈래>-<번호>", descriptor는 "desc-<갈래>"다.
+type fakeNode struct {
+	mu      sync.Mutex
+	chain   string
+	version int64
+	index   bool
+	hashes  []string
+	events  map[int64][]corerpc.ActivityEvent
+	scans   []scanReq
+	counts  map[string]int
+
+	notCompleted                                bool
+	scanErrs                                    []error // 앞에서부터 하나씩 scanblocks가 돌려준다
+	flipAfter                                   bool    // scanblocks 뒤의 getblockhash는 다른 해시를 돌려준다
+	scanned                                     bool
+	gate                                        chan struct{} // getblockchaininfo가 기다린다
+	entered                                     chan struct{} // getblockchaininfo에 들어올 때마다 하나 보낸다(받는 쪽이 있을 때)
+	failHash                                    map[int64]error
+	failHeader, failActivity, failHashAfterScan error
+}
+
+func newFake(tip int) *fakeNode {
+	f := &fakeNode{chain: "regtest", version: 290000, index: true,
+		events: map[int64][]corerpc.ActivityEvent{}, counts: map[string]int{}}
+	f.extend(tip + 1)
+	return f
+}
+
+func (f *fakeNode) extend(n int) {
+	for i := 0; i < n; i++ {
+		f.hashes = append(f.hashes, fmt.Sprintf("hash-%d", len(f.hashes)))
+	}
+}
+
+func (f *fakeNode) tip() int64 { return int64(len(f.hashes) - 1) }
+
+func (f *fakeNode) count(m string) {
+	f.mu.Lock()
+	f.counts[m]++
+	f.mu.Unlock()
+}
+
+func addr(b, i int) string { return fmt.Sprintf("addr-%d-%d", b, i) }
+
+func (f *fakeNode) recv(h int64, b, i int, txid string, vout int, sats int64) {
+	f.events[h] = append(f.events[h], corerpc.ActivityEvent{Type: "receive", AmountSats: sats,
+		BlockHash: f.hashes[h], Height: &h, Address: addr(b, i), TxID: txid, Vout: vout})
+}
+
+func (f *fakeNode) spend(h int64, b, i int, prev string, pvout int, spendTx string, sats int64) {
+	f.events[h] = append(f.events[h], corerpc.ActivityEvent{Type: "spend", AmountSats: sats,
+		BlockHash: f.hashes[h], Height: &h, Address: addr(b, i), PrevTxID: prev, PrevVout: pvout, SpendTxID: spendTx})
+}
+
+func parseAddr(a string) (b, i int, ok bool) {
+	if n, err := fmt.Sscanf(a, "addr-%d-%d", &b, &i); err != nil || n != 2 {
+		return 0, 0, false
+	}
+	return b, i, true
+}
+
+func matches(objs []corerpc.ScanObject, ev corerpc.ActivityEvent) bool {
+	b, i, ok := parseAddr(ev.Address)
+	if !ok {
+		return true // 모르는 주소는 늘 걸린다(표에 없는 주소 시험)
+	}
+	for _, o := range objs {
+		if o.Desc == fmt.Sprintf("desc-%d", b) && i >= o.Range[0] && i <= o.Range[1] {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeNode) GetBlockchainInfo(ctx context.Context) (*corerpc.BlockchainInfo, error) {
+	f.count("getblockchaininfo")
+	if f.entered != nil {
+		select {
+		case f.entered <- struct{}{}:
+		default:
+		}
+	}
+	if f.gate != nil {
+		select {
+		case <-f.gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return &corerpc.BlockchainInfo{Chain: f.chain}, nil
+}
+
+func (f *fakeNode) GetNetworkInfo(ctx context.Context) (*corerpc.NetworkInfo, error) {
+	return &corerpc.NetworkInfo{Version: f.version}, nil
+}
+
+func (f *fakeNode) GetIndexInfo(ctx context.Context) (*corerpc.IndexInfo, error) {
+	return &corerpc.IndexInfo{Present: f.index, Synced: true}, nil
+}
+
+func (f *fakeNode) GetBlockCount(ctx context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tip(), nil
+}
+
+func (f *fakeNode) GetBlockHash(ctx context.Context, h int64) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.failHash[h]; err != nil {
+		return "", err
+	}
+	if f.scanned && f.failHashAfterScan != nil {
+		return "", f.failHashAfterScan
+	}
+	if h < 0 || h > f.tip() {
+		return "", &corerpc.Error{Method: "getblockhash", Kind: corerpc.KindRPC, Code: -8, Message: "Block height out of range"}
+	}
+	if f.flipAfter && f.scanned {
+		return "changed-" + f.hashes[h], nil
+	}
+	return f.hashes[h], nil
+}
+
+func (f *fakeNode) GetBlockHeader(ctx context.Context, hash string) (*corerpc.BlockHeader, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failHeader != nil {
+		return nil, f.failHeader
+	}
+	for h, x := range f.hashes {
+		if x == hash {
+			return &corerpc.BlockHeader{Hash: hash, Height: int64(h), Time: 1000 + int64(h), Confirmations: f.tip() - int64(h) + 1}, nil
+		}
+	}
+	return &corerpc.BlockHeader{Hash: hash, Confirmations: -1, Time: 1}, nil
+}
+
+func (f *fakeNode) DeriveAddresses(ctx context.Context, desc string, start, end int) ([]string, error) {
+	f.count("deriveaddresses")
+	var b int
+	if n, err := fmt.Sscanf(desc, "desc-%d", &b); err != nil || n != 1 {
+		return nil, &corerpc.Error{Method: "deriveaddresses", Kind: corerpc.KindRPC, Code: -5, Message: "Invalid descriptor"}
+	}
+	out := make([]string, 0, end-start+1)
+	for i := start; i <= end; i++ {
+		out = append(out, addr(b, i))
+	}
+	return out, nil
+}
+
+func (f *fakeNode) ScanBlocksStart(ctx context.Context, objs []corerpc.ScanObject, start, end int64) (*corerpc.ScanBlocksResult, error) {
+	f.count("scanblocks")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.scans = append(f.scans, scanReq{append([]corerpc.ScanObject(nil), objs...), start, end})
+	f.scanned = true
+	if len(f.scanErrs) > 0 {
+		e := f.scanErrs[0]
+		f.scanErrs = f.scanErrs[1:]
+		if e != nil {
+			return nil, e
+		}
+	}
+	res := &corerpc.ScanBlocksResult{FromHeight: start, ToHeight: end, Completed: !f.notCompleted, RelevantBlocks: []string{}}
+	for h := start; h <= end && h <= f.tip(); h++ {
+		for _, ev := range f.events[h] {
+			if matches(objs, ev) {
+				res.RelevantBlocks = append(res.RelevantBlocks, f.hashes[h])
+				break
+			}
+		}
+	}
+	return res, nil
+}
+
+func (f *fakeNode) GetDescriptorActivity(ctx context.Context, hashes []string, objs []corerpc.ScanObject, mempool bool) ([]corerpc.ActivityEvent, error) {
+	f.count("getdescriptoractivity")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failActivity != nil {
+		return nil, f.failActivity
+	}
+	var out []corerpc.ActivityEvent
+	for _, hs := range hashes {
+		for h, x := range f.hashes {
+			if x != hs {
+				continue
+			}
+			for _, ev := range f.events[int64(h)] {
+				if matches(objs, ev) {
+					out = append(out, ev)
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+type env struct {
+	st   *store.Store
+	id   int64
+	node *fakeNode
+	o    Options
+}
+
+func newEnv(t *testing.T, node *fakeNode, batch int) *env {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "w.db"), "regtest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e := &env{st: st, node: node}
+	e.id = e.addAccount(t, "tpub-1")
+	e.o = Options{DB: st.DB(), Chain: "regtest", BatchBlocks: batch, ScanBusyRetry: time.Millisecond,
+		Node: func(ctx context.Context) (Node, error) { return node, nil }}
+	e.o.normalize()
+	return e
+}
+
+func (e *env) addAccount(t *testing.T, xpub string) int64 {
+	t.Helper()
+	var ext, in []string
+	for i := 0; i < store.FirstAddressCount; i++ {
+		ext, in = append(ext, addr(0, i)), append(in, addr(1, i))
+	}
+	id, err := store.InsertAccount(context.Background(), e.st.DB(), store.NewAccount{Network: "regtest", Label: "t",
+		ScriptType: "native_segwit", Xpub: xpub, MasterFingerprint: "d34db33f", AccountPath: "84h/1h/0h",
+		DescExternal: "desc-0", DescInternal: "desc-1"}, ext, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (e *env) run(t *testing.T) store.Run {
+	t.Helper()
+	return e.runCtx(t, context.Background(), e.id)
+}
+
+func (e *env) runCtx(t *testing.T, ctx context.Context, id int64) store.Run {
+	t.Helper()
+	e.o.runAccount(ctx, id, "manual", hooks{})
+	runs, err := store.ListRuns(context.Background(), e.st.DB(), &id, 1)
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("실행 기록이 없다: %v", err)
+	}
+	return runs[0]
+}
+
+func (e *env) n(t *testing.T, q string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := e.st.DB().QueryRow(q, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func strs(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
+}

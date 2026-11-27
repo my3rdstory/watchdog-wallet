@@ -486,7 +486,7 @@ func TestAccountPagesAndAPI(t *testing.T) {
 	if n := strings.Count(page, "data-address="); n != 20 {
 		t.Errorf("주소 행 %d", n)
 	}
-	if strings.Contains(page, "/send") || strings.Contains(page, "/sync") {
+	if strings.Contains(page, "/send") || strings.Contains(page, "/sync/cancel") {
 		t.Error("뒤 장의 단추가 있다")
 	}
 
@@ -497,9 +497,12 @@ func TestAccountPagesAndAPI(t *testing.T) {
 		}
 	}
 	sy := a["sync"].(map[string]any)
-	if sy["state"] != "idle" || sy["first_sync_done"] != false || sy["checkpoint_height"] != nil || sy["checkpoint_hash"] != nil ||
-		sy["last_used"] != nil || sy["last_synced_at"] != nil || sy["last_error"] != nil || a["can_send"] != true {
+	if sy["state"] != "queued" || sy["first_sync_done"] != false || sy["checkpoint_height"] != nil || sy["checkpoint_hash"] != nil ||
+		sy["last_synced_at"] != nil || sy["last_error"] != nil || a["can_send"] != true {
 		t.Fatalf("sync %v", sy)
+	}
+	if lu := sy["last_used"].(map[string]any); lu["external"] != nil || lu["internal"] != nil {
+		t.Fatalf("last_used %v", lu)
 	}
 	if ke := sy["keep_end"].(map[string]any); ke["external"] != float64(9) || ke["internal"] != float64(9) {
 		t.Fatalf("keep_end %v", ke)
@@ -518,7 +521,7 @@ func TestAccountPagesAndAPI(t *testing.T) {
 	}
 
 	// last_used: 한쪽만 있으면 다른 쪽은 null
-	if _, err := e.s.opts.DB.Exec(`UPDATE addresses SET used = 1 WHERE account_id = ? AND branch = 1 AND idx = 3`, id); err != nil {
+	if _, err := e.s.opts.DB.Exec(`INSERT INTO utxos(account_id, txid, vout, value_sats, address, branch, idx, block_height) VALUES(?, 'tx', 0, 1, 'x', 1, 3, 5)`, id); err != nil {
 		t.Fatal(err)
 	}
 	lu := e.apiJSON(t, "/api/accounts/"+id, 200)["sync"].(map[string]any)["last_used"].(map[string]any)

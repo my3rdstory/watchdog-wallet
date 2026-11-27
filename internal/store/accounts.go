@@ -135,8 +135,12 @@ const accountSelect = `SELECT a.id, a.label, a.network, a.script_type, a.xpub, a
   a.desc_external, a.desc_internal, a.created_at, a.updated_at,
   s.cursor_height, s.cursor_hash, s.keep_end_0, s.keep_end_1, s.window_end_0, s.window_end_1,
   s.first_synced_at, s.last_synced_at, s.last_error,
-  (SELECT max(idx) FROM addresses WHERE account_id = a.id AND branch = 0 AND used = 1),
-  (SELECT max(idx) FROM addresses WHERE account_id = a.id AND branch = 1 AND used = 1)
+  (SELECT max(i) FROM (SELECT u.idx AS i FROM utxos u WHERE u.account_id = a.id AND u.branch = 0
+    UNION ALL SELECT ad.idx FROM spends sp JOIN addresses ad ON ad.account_id = sp.account_id AND ad.address = sp.address
+    WHERE sp.account_id = a.id AND ad.branch = 0)),
+  (SELECT max(i) FROM (SELECT u.idx AS i FROM utxos u WHERE u.account_id = a.id AND u.branch = 1
+    UNION ALL SELECT ad.idx FROM spends sp JOIN addresses ad ON ad.account_id = sp.account_id AND ad.address = sp.address
+    WHERE sp.account_id = a.id AND ad.branch = 1))
 FROM accounts a JOIN sync_state s ON s.account_id = a.id`
 
 type rowScanner interface{ Scan(dest ...any) error }

@@ -19,6 +19,7 @@ import (
 	"watchdog-wallet/internal/config"
 	"watchdog-wallet/internal/secret"
 	"watchdog-wallet/internal/store"
+	"watchdog-wallet/internal/syncer"
 	appweb "watchdog-wallet/internal/web"
 )
 
@@ -131,6 +132,19 @@ func serve(stderr io.Writer) int {
 	}
 	defer closeStore() // 잠금(lock.Close)보다 먼저 실행된다
 
+	worker := syncer.New(syncer.Options{
+		DB:          st.DB(),
+		Log:         log,
+		Chain:       cfg.NetworkInfo.CoreChain,
+		BatchBlocks: cfg.ScanBatchBlocks,
+		BatchPause:  time.Duration(cfg.ScanBatchPauseMs) * time.Millisecond,
+		Node:        appweb.SyncNodeFactory(st.DB(), box),
+	})
+	worker.Start(ctx)
+	var stopWorker sync.Once
+	stopSync := func() { stopWorker.Do(worker.Stop) }
+	defer stopSync() // DB를 닫기(closeStore) 전에 실행된다
+
 	handler, err := appweb.New(appweb.Options{
 		Network:          cfg.Network,
 		CookieSecure:     cfg.CookieSecure,
@@ -143,6 +157,7 @@ func serve(stderr io.Writer) int {
 		AppVersion:       version,
 		Log:              log,
 		Secrets:          box,
+		Sync:             worker,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -194,6 +209,7 @@ func serve(stderr io.Writer) int {
 				log.Error("서버를 닫지 못했다", "error", err)
 			}
 		}
+		stopSync()
 		closeStore()
 		log.Info("종료한다", "remaining", time.Until(deadline).Round(time.Millisecond).String())
 	}
