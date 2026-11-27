@@ -135,8 +135,12 @@ type Env struct {
 
 	// Scenario는 AT-17-03이 만든 7.4절 시나리오 결과다. 뒤 장의 테스트가 쓴다.
 	Scenario *Scenario
+
+	// AppPassword는 지금 앱 비밀번호다(7.1.4절). 처음에는 -password이고,
+	// AT-19-08이 비밀번호 바꾸기에 성공하면 acceptance-pass-0002로 바뀐다.
+	AppPassword string
 }
 
 func NewEnv(cfg Config) *Env {
-	return &Env{Cfg: cfg, HTTP: NewHTTPClient(cfg.URL), CLI: NewCLI(cfg.CLI)}
+	return &Env{Cfg: cfg, HTTP: NewHTTPClient(cfg.URL), CLI: NewCLI(cfg.CLI), AppPassword: cfg.Password}
 }
