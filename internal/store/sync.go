@@ -264,24 +264,8 @@ func applyBatchTx(ctx context.Context, tx *sql.Tx, b BatchResult) error {
 	now := nowUTC()
 	wrap := func(err error) error { return fmt.Errorf("묶음을 저장하지 못했다: %w", err) }
 
-	for _, a := range b.NewAddresses {
-		res, err := tx.ExecContext(ctx, `INSERT INTO addresses(account_id, branch, idx, address, used, created_at)
-VALUES(?, ?, ?, ?, 0, ?) ON CONFLICT(account_id, branch, idx) DO NOTHING`, b.AccountID, a.Branch, a.Index, a.Address, now)
-		if err != nil {
-			return wrap(err)
-		}
-		if n, err := res.RowsAffected(); err != nil {
-			return wrap(err)
-		} else if n == 0 {
-			var have string
-			if err := tx.QueryRowContext(ctx, `SELECT address FROM addresses WHERE account_id = ? AND branch = ? AND idx = ?`,
-				b.AccountID, a.Branch, a.Index).Scan(&have); err != nil {
-				return wrap(err)
-			}
-			if have != a.Address {
-				return wrap(fmt.Errorf("주소 표의 %d/%d번 주소가 넘어온 값과 다르다", a.Branch, a.Index))
-			}
-		}
+	if err := insertNewAddresses(ctx, tx, b.AccountID, b.NewAddresses, now); err != nil {
+		return err
 	}
 
 	var order []string
@@ -384,6 +368,143 @@ ON CONFLICT(account_id, height) DO UPDATE SET block_hash = excluded.block_hash`,
 	return nil
 }
 
+// insertNewAddresses는 주소 표에 행을 더한다. 이미 있으면 주소가 같은지 확인한다.
+func insertNewAddresses(ctx context.Context, tx *sql.Tx, accountID int64, addrs []NewAddress, now string) error {
+	wrap := func(err error) error { return fmt.Errorf("묶음을 저장하지 못했다: %w", err) }
+	for _, a := range addrs {
+		res, err := tx.ExecContext(ctx, `INSERT INTO addresses(account_id, branch, idx, address, used, created_at)
+VALUES(?, ?, ?, ?, 0, ?) ON CONFLICT(account_id, branch, idx) DO NOTHING`, accountID, a.Branch, a.Index, a.Address, now)
+		if err != nil {
+			return wrap(err)
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return wrap(err)
+		} else if n == 0 {
+			var have string
+			if err := tx.QueryRowContext(ctx, `SELECT address FROM addresses WHERE account_id = ? AND branch = ? AND idx = ?`,
+				accountID, a.Branch, a.Index).Scan(&have); err != nil {
+				return wrap(err)
+			}
+			if have != a.Address {
+				return wrap(fmt.Errorf("주소 표의 %d/%d번 주소가 넘어온 값과 다르다", a.Branch, a.Index))
+			}
+		}
+	}
+	return nil
+}
+
+// MempoolResult는 멤풀 반영 한 번의 결과다(규격 6.5.11절).
+// 이벤트의 BlockHeight와 BlockHash는 무시한다. 멤풀 행은 둘 다 NULL로 들어간다.
+type MempoolResult struct {
+	AccountID, RunID int64
+	Receives         []ReceiveEvent
+	Spends           []SpendEvent
+	NewAddresses     []NewAddress
+	KeepEnd          [2]int
+	WindowEnd        [2]int
+	Backfill         *Backfill // nil이면 bf_*를 건드리지 않는다
+}
+
+// ApplyMempool은 그 계정의 미확인(block_height IS NULL) 행을 지우고 받은 멤풀 이벤트로 다시 채운다.
+// 한 트랜잭션이다. 확정 행과 같은 열쇠의 이벤트는 넣지 않는다. 체크포인트, 기준점, passes는 건드리지 않는다.
+func ApplyMempool(ctx context.Context, db *sql.DB, m MempoolResult) error {
+	wrap := func(err error) error { return fmt.Errorf("멤풀을 저장하지 못했다: %w", err) }
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return wrap(err)
+	}
+	defer tx.Rollback()
+
+	// 지우기 전에 다시 계산할 거래 ID를 모은다. transactions의 미확인 행은 지우지 않고
+	// 다시 계산에 맡긴다(행이 남으면 fee_sats, fee_attempts, first_seen_at을 이어받고, 없으면 지워진다).
+	var order []string
+	seen := map[string]bool{}
+	add := func(txid string) {
+		if !seen[txid] {
+			seen[txid] = true
+			order = append(order, txid)
+		}
+	}
+	for _, q := range []string{
+		`SELECT txid FROM utxos WHERE account_id = ? AND block_height IS NULL`,
+		`SELECT spend_txid FROM spends WHERE account_id = ? AND block_height IS NULL`,
+		`SELECT txid FROM transactions WHERE account_id = ? AND block_height IS NULL`,
+	} {
+		rows, err := tx.QueryContext(ctx, q, m.AccountID)
+		if err != nil {
+			return wrap(err)
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return wrap(err)
+			}
+			add(id)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return wrap(err)
+		}
+	}
+	for _, tb := range []string{"utxos", "spends"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+tb+` WHERE account_id = ? AND block_height IS NULL`, m.AccountID); err != nil {
+			return wrap(err)
+		}
+	}
+
+	now := nowUTC()
+	if err := insertNewAddresses(ctx, tx, m.AccountID, m.NewAddresses, now); err != nil {
+		return err
+	}
+	for _, r := range m.Receives {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO utxos(account_id, txid, vout, value_sats, address, branch, idx, block_height, block_hash)
+VALUES(?, ?, ?, ?, ?, ?, ?, NULL, NULL) ON CONFLICT(account_id, txid, vout) DO NOTHING`,
+			m.AccountID, r.TxID, r.Vout, r.ValueSats, r.Address, r.Branch, r.Index); err != nil {
+			return wrap(err)
+		}
+		add(r.TxID)
+	}
+	for _, s := range m.Spends {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO spends(account_id, prev_txid, prev_vout, spend_txid, spend_vin, value_sats, address, block_height, block_hash)
+VALUES(?, ?, ?, ?, ?, ?, ?, NULL, NULL) ON CONFLICT(account_id, prev_txid, prev_vout) DO NOTHING`,
+			m.AccountID, s.PrevTxID, s.PrevVout, s.SpendTxID, s.SpendVin, s.ValueSats, s.Address); err != nil {
+			return wrap(err)
+		}
+		add(s.SpendTxID)
+	}
+	for _, txid := range order {
+		if err := RecomputeTx(ctx, tx, m.AccountID, txid, nil); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE addresses SET used = CASE WHEN EXISTS
+  (SELECT 1 FROM utxos u WHERE u.account_id = addresses.account_id AND u.address = addresses.address) THEN 1 ELSE 0 END
+WHERE account_id = ?`, m.AccountID); err != nil {
+		return wrap(err)
+	}
+	if err := execOne(ctx, tx, `UPDATE sync_state SET
+  keep_end_0 = max(keep_end_0, ?), keep_end_1 = max(keep_end_1, ?),
+  window_end_0 = max(window_end_0, ?), window_end_1 = max(window_end_1, ?),
+  updated_at = ? WHERE account_id = ?`,
+		m.KeepEnd[0], m.KeepEnd[1], m.WindowEnd[0], m.WindowEnd[1], now, m.AccountID); err != nil {
+		return wrap(err)
+	}
+	if bf := m.Backfill; bf != nil {
+		if err := execOne(ctx, tx, `UPDATE sync_state SET bf_from_0 = ?, bf_to_0 = ?, bf_from_1 = ?, bf_to_1 = ?,
+  bf_cursor_height = ?, bf_target_height = ? WHERE account_id = ?`,
+			nullInt(bf.From[0]), nullInt(bf.To[0]), nullInt(bf.From[1]), nullInt(bf.To[1]),
+			bf.CursorHeight, bf.TargetHeight, m.AccountID); err != nil {
+			return wrap(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return wrap(err)
+	}
+	return nil
+}
+
 // RecomputeTx는 거래 ID 하나의 transactions 행을 utxos와 spends에서 다시 계산한다(규격 4.3절).
 // fee_sats, fee_attempts, first_seen_at은 건드리지 않는다.
 func RecomputeTx(ctx context.Context, tx *sql.Tx, accountID int64, txid string, blockTimes map[string]int64) error {
@@ -478,15 +599,20 @@ VALUES(?, ?, ?, ?, ?, '[]')`, accountID, trigger, nowNano(), startHeight, r)
 }
 
 // FinishRunOK는 실행을 성공으로 마친다.
-func FinishRunOK(ctx context.Context, db *sql.DB, accountID, runID, endHeight int64) error {
+// errText가 비어 있지 않으면 실행 행의 error 칸에 적는다(규격 6.5.11절). 결과는 그래도 ok이고 last_error는 비운다.
+func FinishRunOK(ctx context.Context, db *sql.DB, accountID, runID, endHeight int64, errText string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
 	}
 	defer tx.Rollback()
 	now := nowNano()
-	if err := execOne(ctx, tx, `UPDATE sync_runs SET finished_at = ?, result = 'ok', end_height = ? WHERE id = ? AND account_id = ?`,
-		now, endHeight, runID, accountID); err != nil {
+	var e any
+	if errText != "" {
+		e = errText
+	}
+	if err := execOne(ctx, tx, `UPDATE sync_runs SET finished_at = ?, result = 'ok', end_height = ?, error = ? WHERE id = ? AND account_id = ?`,
+		now, endHeight, e, runID, accountID); err != nil {
 		return fmt.Errorf("실행 기록을 마치지 못했다: %w", err)
 	}
 	if err := execOne(ctx, tx, `UPDATE sync_state SET last_synced_at = ?, first_synced_at = COALESCE(first_synced_at, ?),

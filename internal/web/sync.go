@@ -158,13 +158,20 @@ func progressText(r *syncer.Running) string {
 			strconv.FormatInt(p.Backfill.TargetHeight, 10) + " (" + pct + "%)"
 	}
 	if !r.HasTarget {
+		if p.Phase == syncer.PhaseMempool {
+			return "멤풀 반영 중"
+		}
 		return "본 훑기 준비 중"
 	}
 	cur := "없음" // 체크포인트가 아직 없다(계정 화면과 같은 말)
 	if r.HasCursor && r.CursorHeight >= 0 {
 		cur = strconv.FormatInt(r.CursorHeight, 10)
 	}
-	return "본 훑기 " + cur + " / " + strconv.FormatInt(r.TargetHeight, 10) + " (" + pct + "%)"
+	name := "본 훑기 "
+	if p.Phase == syncer.PhaseMempool {
+		name = "멤풀 반영 "
+	}
+	return name + cur + " / " + strconv.FormatInt(r.TargetHeight, 10) + " (" + pct + "%)"
 }
 
 // rollbackText는 sync_runs.reorg_rollback_to를 «되돌린 높이» 칸의 글자로 바꾼다.

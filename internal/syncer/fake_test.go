@@ -12,6 +12,12 @@ import (
 	"watchdog-wallet/internal/store"
 )
 
+// mempoolReq는 includeMempool=true로 온 getdescriptoractivity 호출이다.
+type mempoolReq struct {
+	hashes []string
+	objs   []corerpc.ScanObject
+}
+
 type scanReq struct {
 	objs       []corerpc.ScanObject
 	start, end int64
@@ -37,6 +43,15 @@ type fakeNode struct {
 	entered                                     chan struct{} // getblockchaininfo에 들어올 때마다 하나 보낸다(받는 쪽이 있을 때)
 	failHash                                    map[int64]error
 	failHeader, failActivity, failHashAfterScan error
+
+	// 멤풀 이벤트(Height가 nil). includeMempool=true이고 hashes가 비면 이것만 돌려준다.
+	mempool     []corerpc.ActivityEvent
+	mreqs       []mempoolReq
+	mempoolErrs []error // 앞에서부터 하나씩 멤풀 호출이 돌려준다. nil 항목은 성공
+	// onMempool은 멤풀 호출마다 f.mu를 잡은 채 부른다. 실행 ctx를 함께 받는다.
+	onMempool func(f *fakeNode, ctx context.Context)
+	// mempoolIgnoresCtx이면 취소된 뒤에도 멤풀 호출이 성공으로 돌아온다(취소 확인을 실행 쪽이 하는지 가려내는 시험).
+	mempoolIgnoresCtx bool
 
 	// 훅은 f.mu를 잡은 채 부른다. 체인을 바꾸는 시험이 쓴다.
 	onScan     func(f *fakeNode)
@@ -131,6 +146,25 @@ func (f *fakeNode) recv(h int64, b, i int, txid string, vout int, sats int64) {
 func (f *fakeNode) spend(h int64, b, i int, prev string, pvout int, spendTx string, sats int64) {
 	f.events[h] = append(f.events[h], corerpc.ActivityEvent{Type: "spend", AmountSats: sats,
 		BlockHash: f.hashes[h], Height: &h, Address: addr(b, i), PrevTxID: prev, PrevVout: pvout, SpendTxID: spendTx})
+}
+
+func (f *fakeNode) mrecv(b, i int, txid string, vout int, sats int64) {
+	f.mempool = append(f.mempool, corerpc.ActivityEvent{Type: "receive", AmountSats: sats,
+		Address: addr(b, i), TxID: txid, Vout: vout})
+}
+
+func (f *fakeNode) mspend(b, i int, prev string, pvout int, spendTx string, sats int64) {
+	f.mempool = append(f.mempool, corerpc.ActivityEvent{Type: "spend", AmountSats: sats,
+		Address: addr(b, i), PrevTxID: prev, PrevVout: pvout, SpendTxID: spendTx})
+}
+
+// confirmMempool은 멤풀 이벤트를 모두 높이 h의 확정 이벤트로 옮긴다. 높이 h의 블록은 이미 있어야 한다.
+func (f *fakeNode) confirmMempool(h int64) {
+	for _, ev := range f.mempool {
+		ev.BlockHash, ev.Height = f.hashes[h], &h
+		f.events[h] = append(f.events[h], ev)
+	}
+	f.mempool = nil
 }
 
 func parseAddr(a string) (b, i int, ok bool) {
@@ -293,6 +327,32 @@ func (f *fakeNode) GetDescriptorActivity(ctx context.Context, hashes []string, o
 	f.count("getdescriptoractivity")
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if mempool {
+		f.order = append(f.order, "mempool")
+		f.mreqs = append(f.mreqs, mempoolReq{append([]string{}, hashes...), append([]corerpc.ScanObject(nil), objs...)})
+		if f.onMempool != nil {
+			f.onMempool(f, ctx)
+		}
+		if err := ctx.Err(); err != nil && !f.mempoolIgnoresCtx {
+			return nil, err
+		}
+		if len(f.mempoolErrs) > 0 {
+			e := f.mempoolErrs[0]
+			f.mempoolErrs = f.mempoolErrs[1:]
+			if e != nil {
+				return nil, e
+			}
+		}
+		var out []corerpc.ActivityEvent
+		if len(hashes) == 0 {
+			for _, ev := range f.mempool {
+				if matches(objs, ev) {
+					out = append(out, ev)
+				}
+			}
+		}
+		return out, nil
+	}
 	if f.onActivity != nil {
 		if err := f.onActivity(f); err != nil {
 			return nil, err

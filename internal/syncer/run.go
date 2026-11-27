@@ -25,6 +25,9 @@ const (
 	maxReorgReturns  = 3
 	msgReorgLimit    = "재조직 확인으로 세 번 돌아가도 블록 해시가 맞지 않는다"
 	abortTimeout     = 5 * time.Second // scanblocks "abort" 한 번의 시간 제한
+	maxTipReturns    = 3               // 멤풀 반영 중 새 블록이 보여 6으로 돌아가는 횟수(6.5.11절). maxReorgReturns와 따로 센다
+	// msgMempoolFailed는 getdescriptoractivity 멤풀 호출이 실패했을 때 실행 행 error 칸에 적는 글이다(6.5.11절).
+	msgMempoolFailed = "멤풀을 반영하지 못했다"
 )
 
 // errReorg는 묶음 처리 중 재조직을 알아챘다는 신호다. 그 묶음은 저장하지 않고 6.5.3절의 4로 돌아간다.
@@ -37,6 +40,8 @@ type hooks struct {
 	height func(cursor, target int64)
 	// backfill은 되짚기 진행을 알린다. active가 거짓이면 되짚기 중이 아니다(phase는 scan).
 	backfill func(active bool, cursor, target int64)
+	// mempool은 지금 단계가 멤풀 반영(6.5.3절 9)인지 알린다. 되짚기 중이면 되짚기가 앞선다.
+	mempool func(active bool)
 }
 
 // run은 한 번의 실행이 들고 있는 메모리 상태다.
@@ -58,6 +63,9 @@ type run struct {
 	idx    map[string][2]int
 	tip    int64
 	n      int // 처리한 묶음 수
+
+	tipReturns    int  // 멤풀 반영 중 6으로 돌아간 횟수
+	mempoolFailed bool // 가장 최근 9단계가 멤풀 호출 실패로 건너뛰었다
 }
 
 // describeErr는 오류를 errText로 바꾼다. 주소, 거래 ID, 금액은 넣지 않는다.
@@ -117,7 +125,11 @@ func (o *Options) runAccount(ctx context.Context, accountID int64, trigger strin
 	fin := context.WithoutCancel(ctx)
 	if err == nil {
 		cur := r.cursor
-		if ferr := store.FinishRunOK(fin, o.DB, accountID, runID, cur); ferr != nil {
+		errText := ""
+		if r.mempoolFailed {
+			errText = msgMempoolFailed
+		}
+		if ferr := store.FinishRunOK(fin, o.DB, accountID, runID, cur, errText); ferr != nil {
 			o.Log.Error("실행 기록을 마치지 못했다", "account", accountID, "run", runID)
 			return
 		}
@@ -211,16 +223,19 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 		}
 	}
 
-	// 4~8. 재조직 확인, 되짚기, 본 훑기, 다시 확인. 4로 돌아가는 횟수는 세 번까지다.
-	for returns := 0; ; returns++ {
-		if returns > maxReorgReturns {
+	// 4~11. 재조직 확인, 되짚기, 본 훑기, 다시 확인, 멤풀 반영, 마감 확인.
+	// 4로 돌아가는 횟수(reorgReturns)는 세 번까지다. 멤풀 반영 중 6으로 돌아가는 횟수(r.tipReturns)는 따로 센다.
+	reorgReturns := 0
+	step4 := true
+	for {
+		if reorgReturns > maxReorgReturns {
 			return errors.New(msgReorgLimit)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// 4. 재조직 확인
-		if r.cursor >= 0 {
+		// 4. 재조직 확인. 멤풀 반영에서 6으로 돌아올 때는 하지 않는다.
+		if step4 && r.cursor >= 0 {
 			ok, err := r.checkpointMatches(ctx)
 			if err != nil {
 				return err
@@ -231,9 +246,11 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 				}
 			}
 		}
+		step4 = true
 		// 5, 6, 7
 		if err := r.sweep(ctx); err != nil {
 			if errors.Is(err, errReorg) {
+				reorgReturns++
 				continue
 			}
 			return err
@@ -250,13 +267,198 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 			return err
 		}
 		if !ok {
+			reorgReturns++
 			continue // 4로 돌아간다. 이 횟수도 maxReorgReturns에 센다(6.5.3절 8)
 		}
-		// 9, 10단계(멤풀 반영 25장, 수수료 채우기 28장)는 여기에 넣는다. 그때는 그 뒤에
-		// checkpointMatches를 다시 불러 11단계 마감 확인을 따로 하고, 다르면 continue 한다.
-		// 지금은 8과 실행 행 적기 사이에 RPC가 없어 위의 8단계 확인이 마감 확인(6.5.3절 11)을 겸한다.
+		// 9. 멤풀 반영
+		state, err := r.applyMempool(ctx)
+		if err != nil {
+			return err
+		}
+		switch state {
+		case mpSweep:
+			step4 = false // 6으로 돌아간다. 4의 확인은 다시 하지 않는다
+			continue
+		case mpReorg:
+			reorgReturns++
+			continue
+		}
+		// 10. 수수료 채우기는 책 28장에서 여기에 넣는다.
+		// 11. 마감 확인: 9, 10단계 뒤 실행 행을 적기 바로 전에 한 번 더 본다. 다르면 아무것도 적지 않고 4로 돌아간다.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ok, err = r.checkpointMatches(ctx)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			r.mempoolActive(false)
+			reorgReturns++
+			continue
+		}
 		return nil
 	}
+}
+
+// 9단계의 결과다.
+const (
+	mpDone  = iota // 반영했거나(또는 호출 실패로 건너뛰었다) 10단계로 간다
+	mpSweep        // 새 블록이 보여 6으로 돌아간다
+	mpReorg        // 되짚기 중 재조직을 알아챘다. 4로 돌아간다
+)
+
+func (r *run) mempoolActive(active bool) {
+	if r.hk.mempool != nil {
+		r.hk.mempool(active)
+	}
+}
+
+// applyMempool은 6.5.3절의 9단계(규격 6.5.11절)다.
+func (r *run) applyMempool(ctx context.Context) (int, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return mpDone, err
+		}
+		began := time.Now()
+		if r.tip < r.cursor {
+			r.tip = r.cursor
+		}
+		r.progress()
+		r.mempoolActive(true)
+
+		all, err := r.node.GetDescriptorActivity(ctx, []string{}, r.scanObjects(false), true)
+		if err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return mpDone, cerr
+			}
+			// 멤풀 행은 그대로 두고 건너뛴다. 코어 오류 문구는 로그에 남기지 않는다(6.2.9절).
+			method, code := errCode(err)
+			r.o.Log.Warn("멤풀을 반영하지 못했다", "account", r.acct.ID, "run", r.runID,
+				"rpc_method", method, "rpc_code", code, "error_kind", errKind(err))
+			r.mempoolFailed = true
+			return mpDone, nil
+		}
+		if err := ctx.Err(); err != nil { // RPC를 부르기 전에 취소를 확인한다(6.5.8절)
+			return mpDone, err
+		}
+		tip, err := r.node.GetBlockCount(ctx)
+		if err != nil {
+			return mpDone, err
+		}
+		if tip > r.cursor && r.tipReturns < maxTipReturns {
+			r.tipReturns++
+			r.mempoolActive(false)
+			return mpSweep, nil
+		}
+
+		// 멤풀 이벤트만 쓴다. 블록 해시가 있는 이벤트는 버린다.
+		m := store.MempoolResult{AccountID: r.acct.ID, RunID: r.runID}
+		newLast := r.last
+		events := 0
+		for _, ev := range all {
+			if ev.Height != nil {
+				continue
+			}
+			pos, ok := r.idx[ev.Address]
+			if !ok {
+				return mpDone, errors.New("주소 표에 없는 주소의 이벤트가 왔다")
+			}
+			events++
+			if pos[1] > newLast[pos[0]] {
+				newLast[pos[0]] = pos[1]
+			}
+			switch ev.Type {
+			case "receive":
+				m.Receives = append(m.Receives, store.ReceiveEvent{TxID: ev.TxID, Vout: ev.Vout, ValueSats: ev.AmountSats,
+					Address: ev.Address, Branch: pos[0], Index: pos[1]})
+			case "spend":
+				m.Spends = append(m.Spends, store.SpendEvent{PrevTxID: ev.PrevTxID, PrevVout: ev.PrevVout,
+					SpendTxID: ev.SpendTxID, SpendVin: ev.SpendVin, ValueSats: ev.AmountSats, Address: ev.Address})
+			}
+		}
+		if err := ctx.Err(); err != nil { // deriveaddresses를 부르기 전
+			return mpDone, err
+		}
+		newKeep, newAddrs, err := r.growKeep(ctx, newLast)
+		if err != nil {
+			return mpDone, err
+		}
+		newWindow, newBF, err := r.growWindow(ctx, newKeep, r.cursor)
+		if err != nil {
+			return mpDone, err
+		}
+		m.NewAddresses, m.KeepEnd, m.WindowEnd, m.Backfill = newAddrs, newKeep, newWindow, newBF
+
+		if err := ctx.Err(); err != nil { // 저장하지 않은 결과는 버린다
+			return mpDone, err
+		}
+		if err := store.ApplyMempool(ctx, r.o.DB, m); err != nil {
+			return mpDone, err
+		}
+		r.keep, r.window, r.last = newKeep, newWindow, newLast
+		if newBF != nil {
+			r.bf = newBF
+		}
+		r.mempoolFailed = false
+		r.o.Log.Info("멤풀을 반영했다", "account", r.acct.ID, "run", r.runID, "events", events,
+			"elapsed_ms", time.Since(began).Milliseconds())
+
+		if r.bf == nil {
+			return mpDone, nil
+		}
+		// 탐색 창이 넓어졌다. 되짚기를 마친 뒤 멤풀을 처음부터 다시 반영한다.
+		r.mempoolActive(false)
+		if err := r.finishBackfill(ctx); err != nil {
+			if errors.Is(err, errReorg) {
+				return mpReorg, nil
+			}
+			return mpDone, err
+		}
+	}
+}
+
+// growKeep은 사용 번호로 새 keep_end를 계산하고 늘어난 번호의 주소를 주소 표에 채워 돌려준다(6.5.2절).
+func (r *run) growKeep(ctx context.Context, newLast [2]int) ([2]int, []store.NewAddress, error) {
+	newKeep := r.keep
+	var added []store.NewAddress
+	for b := 0; b < 2; b++ {
+		if newLast[b] >= 0 {
+			newKeep[b] = max(r.keep[b], newLast[b]+keepSpare)
+		}
+		if newKeep[b] > r.keep[b] {
+			if err := r.ensureDerived(ctx, b, newKeep[b]); err != nil {
+				return newKeep, nil, err
+			}
+			for i := r.keep[b] + 1; i <= newKeep[b]; i++ {
+				added = append(added, store.NewAddress{Branch: b, Index: i, Address: r.addrs[b][i]})
+			}
+		}
+	}
+	return newKeep, added, nil
+}
+
+// growWindow는 keep_end가 window_end - 500을 넘은 갈래의 탐색 창을 넓히고 되짚기 상태를 돌려준다(6.5.5절).
+// 넓힐 것이 없으면 되짚기 상태는 nil이다. 되짚기의 목표 높이는 target이다.
+func (r *run) growWindow(ctx context.Context, newKeep [2]int, target int64) ([2]int, *store.Backfill, error) {
+	newWindow := r.window
+	wide := &store.Backfill{CursorHeight: -1, TargetHeight: target}
+	widened := false
+	for b := 0; b < 2; b++ {
+		if newKeep[b] > newWindow[b]-windowMargin {
+			from, to := newWindow[b]+1, newKeep[b]+windowExtra
+			wide.From[b], wide.To[b] = &from, &to
+			newWindow[b] = to
+			widened = true
+			if err := r.ensureDerived(ctx, b, to); err != nil {
+				return newWindow, nil, err
+			}
+		}
+	}
+	if !widened {
+		return newWindow, nil, nil
+	}
+	return newWindow, wide, nil
 }
 
 // sweep은 6.5.3절의 5(남은 되짚기), 6, 7(본 훑기)이다. 재조직을 알아채면 errReorg를 돌려준다.
@@ -393,6 +595,9 @@ func (r *run) ensureDerived(ctx context.Context, b, upto int) error {
 	have := len(r.addrs[b])
 	if upto < have {
 		return nil
+	}
+	if err := ctx.Err(); err != nil { // RPC를 부르기 전에 취소를 확인한다(6.5.8절)
+		return err
 	}
 	list, err := r.node.DeriveAddresses(ctx, r.desc[b], have, upto)
 	if err != nil {
@@ -635,20 +840,11 @@ func (r *run) batch(ctx context.Context, backfill bool, start, end int64) error 
 		}
 	}
 
-	newKeep := r.keep
-	for b := 0; b < 2; b++ {
-		if newLast[b] >= 0 {
-			newKeep[b] = max(r.keep[b], newLast[b]+keepSpare)
-		}
-		if newKeep[b] > r.keep[b] {
-			if err := r.ensureDerived(ctx, b, newKeep[b]); err != nil {
-				return err
-			}
-			for i := r.keep[b] + 1; i <= newKeep[b]; i++ {
-				br.NewAddresses = append(br.NewAddresses, store.NewAddress{Branch: b, Index: i, Address: r.addrs[b][i]})
-			}
-		}
+	newKeep, added, err := r.growKeep(ctx, newLast)
+	if err != nil {
+		return err
 	}
+	br.NewAddresses = added
 
 	// 탐색 창 넓히기와 되짚기 상태
 	newWindow := r.window
@@ -658,21 +854,9 @@ func (r *run) batch(ctx context.Context, backfill bool, start, end int64) error 
 	}
 	var newBF *store.Backfill
 	if !backfill || end == target {
-		wide := &store.Backfill{CursorHeight: -1, TargetHeight: target}
-		widened := false
-		for b := 0; b < 2; b++ {
-			if newKeep[b] > newWindow[b]-windowMargin {
-				from, to := newWindow[b]+1, newKeep[b]+windowExtra
-				wide.From[b], wide.To[b] = &from, &to
-				newWindow[b] = to
-				widened = true
-				if err := r.ensureDerived(ctx, b, to); err != nil {
-					return err
-				}
-			}
-		}
-		if widened {
-			newBF = wide
+		newWindow, newBF, err = r.growWindow(ctx, newKeep, target)
+		if err != nil {
+			return err
 		}
 	} else {
 		newBF = &store.Backfill{From: r.bf.From, To: r.bf.To, CursorHeight: end, TargetHeight: target}

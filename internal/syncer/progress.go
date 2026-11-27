@@ -2,10 +2,11 @@ package syncer
 
 import "math"
 
-// 진행 단계 이름(규격 5.5절). 25장과 28장이 mempool과 fees를 더한다.
+// 진행 단계 이름(규격 5.5절). 28장이 fees를 더한다.
 const (
 	PhaseScan     = "scan"
 	PhaseBackfill = "backfill"
+	PhaseMempool  = "mempool"
 )
 
 // BackfillProgress는 되짚기 구간의 진행이다. 되짚기는 높이 0부터 간다.
@@ -35,6 +36,9 @@ func (r Running) Progress() Progress {
 	cursor := int64(-1)
 	if r.HasCursor {
 		cursor = r.CursorHeight
+	}
+	if r.InMempool {
+		return Progress{Phase: PhaseMempool, Percent: percentOf(cursor, r.TargetHeight, r.HasTarget)}
 	}
 	return Progress{Phase: PhaseScan, Percent: percentOf(cursor, r.TargetHeight, r.HasTarget)}
 }

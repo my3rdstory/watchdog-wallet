@@ -301,7 +301,7 @@ func TestRunsAndCascade(t *testing.T) {
 		Passes: []Pass{{Kind: "scan", FromHeight: 0, ToHeight: 5}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := FinishRunOK(ctx, db, id, run, 5); err != nil {
+	if err := FinishRunOK(ctx, db, id, run, 5, ""); err != nil {
 		t.Fatal(err)
 	}
 	st, err := GetSyncState(ctx, db, id)
@@ -319,7 +319,7 @@ func TestRunsAndCascade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := FinishRunOK(ctx, db, id, run2, 5); err != nil {
+	if err := FinishRunOK(ctx, db, id, run2, 5, ""); err != nil {
 		t.Fatal(err)
 	}
 	st, err = GetSyncState(ctx, db, id)
@@ -461,13 +461,13 @@ func TestRowsAffectedErrorsRollBack(t *testing.T) {
 	if err := ApplyBatch(ctx, db, BatchResult{AccountID: id + 50, RunID: run}); err == nil {
 		t.Error("없는 계정이 통과했다")
 	}
-	if err := FinishRunOK(ctx, db, id, run+50, 1); err == nil {
+	if err := FinishRunOK(ctx, db, id, run+50, 1, ""); err == nil {
 		t.Error("FinishRunOK 없는 실행")
 	}
 	if err := FinishRunFailed(ctx, db, id, run+50, "cancelled", 1, ""); err == nil {
 		t.Error("FinishRunFailed 없는 실행")
 	}
-	if err := FinishRunOK(ctx, db, id+50, run, 1); err == nil {
+	if err := FinishRunOK(ctx, db, id+50, run, 1, ""); err == nil {
 		t.Error("FinishRunOK 없는 계정")
 	}
 	if n := count(t, s, `SELECT count(*) FROM sync_runs WHERE finished_at IS NOT NULL`); n != 0 {
@@ -517,7 +517,7 @@ func TestFinishFailedEmptyErrorAndTimeFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := FinishRunOK(ctx, db, id, run2, 0); err != nil {
+	if err := FinishRunOK(ctx, db, id, run2, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	var started, fin, last, first string
@@ -545,7 +545,7 @@ func TestClosedDBBeginErrors(t *testing.T) {
 	if err := ApplyBatch(ctx, db, BatchResult{AccountID: id, RunID: run}); err == nil {
 		t.Error("ApplyBatch")
 	}
-	if err := FinishRunOK(ctx, db, id, run, 0); err == nil {
+	if err := FinishRunOK(ctx, db, id, run, 0, ""); err == nil {
 		t.Error("FinishRunOK")
 	}
 	if err := FinishRunFailed(ctx, db, id, run, "cancelled", 0, ""); err == nil {
@@ -738,7 +738,7 @@ func TestRecollecting(t *testing.T) {
 		}
 	}
 	check("실행만 있다", false)
-	if err := FinishRunOK(ctx, s.DB(), id, run, 5); err != nil {
+	if err := FinishRunOK(ctx, s.DB(), id, run, 5, ""); err != nil {
 		t.Fatal(err)
 	}
 	check("첫 동기화 끝", false)
@@ -759,7 +759,7 @@ func TestRecollecting(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("다음 실행이 돌고 있다", true)
-	if err := FinishRunOK(ctx, s.DB(), id, r3, 20); err != nil {
+	if err := FinishRunOK(ctx, s.DB(), id, r3, 20, ""); err != nil {
 		t.Fatal(err)
 	}
 	check("ok로 끝", false)
@@ -835,7 +835,7 @@ func TestInterruptOpenRuns(t *testing.T) {
 	}
 	// a: 닫힌 실행 하나와 열린 실행 하나. b: 열린 실행 둘(비정상이지만 모두 고친다)
 	done, _ := CreateRun(ctx, s.DB(), a, "register", 0, false)
-	if err := FinishRunOK(ctx, s.DB(), a, done, 5); err != nil {
+	if err := FinishRunOK(ctx, s.DB(), a, done, 5, ""); err != nil {
 		t.Fatal(err)
 	}
 	var before string
@@ -900,7 +900,7 @@ func TestFinishRunTimeFormats(t *testing.T) {
 			var err error
 			switch how {
 			case "ok":
-				err = FinishRunOK(ctx, db, id, run, 3)
+				err = FinishRunOK(ctx, db, id, run, 3, "")
 			case "error":
 				err = FinishRunFailed(ctx, db, id, run, "error", 3, "boom")
 			default:

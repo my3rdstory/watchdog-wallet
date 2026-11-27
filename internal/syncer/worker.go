@@ -34,6 +34,8 @@ type Running struct {
 	// 되짚기 중에도 CursorHeight와 TargetHeight는 본 훑기의 값이다.
 	InBackfill         bool
 	BfCursor, BfTarget int64
+	// 멤풀 반영(6.5.3절 9) 중이면 InMempool이다. 되짚기 중이면 InBackfill이 앞선다.
+	InMempool bool
 }
 
 // Status는 한 번의 잠금 안에서 찍은 사본이다.
@@ -399,6 +401,11 @@ func (w *Worker) loop(ctx context.Context) {
 			backfill: func(active bool, cursor, target int64) {
 				w.mu.Lock()
 				w.running.InBackfill, w.running.BfCursor, w.running.BfTarget = active, cursor, target
+				w.mu.Unlock()
+			},
+			mempool: func(active bool) {
+				w.mu.Lock()
+				w.running.InMempool = active
 				w.mu.Unlock()
 			},
 			height: func(cursor, target int64) {

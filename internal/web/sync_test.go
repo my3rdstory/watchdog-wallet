@@ -142,7 +142,7 @@ func seedChain(t *testing.T, e *acctEnv, id int64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishRunOK(ctx, db, id, run, 20); err != nil {
+	if err := store.FinishRunOK(ctx, db, id, run, 20, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -473,6 +473,13 @@ func TestNewAPIRunning(t *testing.T) {
 	if string(b) != `{"account_id":1,"run_id":7,"phase":"backfill","cursor_height":120,"target_height":300,"percent":33.9,"backfill":{"from_height":0,"cursor_height":40,"target_height":120}}` {
 		t.Errorf("되짚기: %s", b)
 	}
+	// 멤풀 단계
+	o = newAPIRunning(&syncer.Running{AccountID: 1, RunID: 7, CursorHeight: 300, TargetHeight: 300,
+		HasRunID: true, HasCursor: true, HasTarget: true, InMempool: true})
+	b, _ = json.Marshal(o)
+	if string(b) != `{"account_id":1,"run_id":7,"phase":"mempool","cursor_height":300,"target_height":300,"percent":100,"backfill":null}` {
+		t.Errorf("멤풀: %s", b)
+	}
 }
 
 func TestProgressText(t *testing.T) {
@@ -488,6 +495,11 @@ func TestProgressText(t *testing.T) {
 		{syncer.Running{}, "본 훑기 준비 중"},
 		{syncer.Running{CursorHeight: 120, TargetHeight: 300, HasCursor: true, HasTarget: true,
 			InBackfill: true, BfCursor: 40, BfTarget: 120}, "되짚기 40 / 120 (33.9%)"},
+		{syncer.Running{CursorHeight: 300, TargetHeight: 300, HasCursor: true, HasTarget: true, InMempool: true}, "멤풀 반영 300 / 300 (100.0%)"},
+		{syncer.Running{CursorHeight: 120, TargetHeight: 300, HasCursor: true, HasTarget: true, InMempool: true}, "멤풀 반영 120 / 300 (40.2%)"},
+		{syncer.Running{CursorHeight: 120, TargetHeight: 300, HasCursor: true, HasTarget: true, InMempool: true,
+			InBackfill: true, BfCursor: 40, BfTarget: 120}, "되짚기 40 / 120 (33.9%)"},
+		{syncer.Running{InMempool: true}, "멤풀 반영 중"},
 	}
 	for _, c := range cases {
 		if got := progressText(&c.r); got != c.want {
@@ -638,8 +650,14 @@ func (n blockNode) GetDescriptorActivity(ctx context.Context, _ []string, _ []co
 // runBlocked는 blockNode로 일꾼을 돌려 계정 id의 실행이 단계 조건에 닿을 때까지 기다린다.
 func runBlocked(t *testing.T, e *acctEnv, id int64, ready func(*syncer.Running) bool) {
 	t.Helper()
+	runBlockedTip(t, e, id, 300, ready)
+}
+
+// runBlockedTip은 노드의 끝 높이를 정한다. 끝 높이가 체크포인트(20)와 같으면 본 훑기를 건너뛰고 멤풀 호출에서 멈춘다.
+func runBlockedTip(t *testing.T, e *acctEnv, id, tip int64, ready func(*syncer.Running) bool) {
+	t.Helper()
 	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest",
-		Node: func(context.Context) (syncer.Node, error) { return blockNode{tip: 300}, nil }})
+		Node: func(context.Context) (syncer.Node, error) { return blockNode{tip: tip}, nil }})
 	w.Start(context.Background())
 	t.Cleanup(w.Stop)
 	e.s.sync = w
@@ -728,6 +746,89 @@ func TestFragmentMatchesAPIRunning(t *testing.T) {
 	}
 	if got := fragRunning(t, e); got != want {
 		t.Fatalf("조각 %q, 기대 %q", got, want)
+	}
+
+	// 멤풀 단계: 체크포인트(20)가 노드의 끝과 같아 본 훑기를 건너뛰고 멤풀 호출에서 멈춘다.
+	e = newAcctEnv(t, true)
+	id = syncAcct(t, e, 0)
+	seedChain(t, e, id)
+	runBlockedTip(t, e, id, 20, func(r *syncer.Running) bool { return r.InMempool })
+	api = apiRunningOf(t, e)
+	want = fmt.Sprintf("%s: 멤풀 반영 %d / %d (%.1f%%)", label, int(api["cursor_height"].(float64)),
+		int(api["target_height"].(float64)), api["percent"].(float64))
+	if api["phase"] != "mempool" || api["backfill"] != nil || want != label+": 멤풀 반영 20 / 20 (100.0%)" {
+		t.Fatalf("api %v, want %q", api, want)
+	}
+	if got := fragRunning(t, e); got != want {
+		t.Fatalf("조각 %q, 기대 %q", got, want)
+	}
+}
+
+// 멤풀 행(block_height NULL)이 있을 때 5.5절의 API 값과 계정 요약 화면.
+func TestMempoolRowsInAPIsAndSummary(t *testing.T) {
+	e := newAcctEnv(t, true)
+	id := syncAcct(t, e, 0)
+	ids := strconv.FormatInt(id, 10)
+	seedChain(t, e, id)
+	ctx := context.Background()
+	db := e.s.opts.DB
+	var a0, a1 string
+	_ = db.QueryRow(`SELECT address FROM addresses WHERE account_id=? AND branch=0 AND idx=3`, id).Scan(&a0)
+	_ = db.QueryRow(`SELECT address FROM addresses WHERE account_id=? AND branch=1 AND idx=1`, id).Scan(&a1)
+	run, err := store.CreateRun(ctx, db, id, "manual", 21, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 확정 출력 tx1:0(5000)을 멤풀 거래 mt가 쓰고 잔돈 4000을 받는다.
+	err = store.ApplyMempool(ctx, db, store.MempoolResult{AccountID: id, RunID: run,
+		Receives:  []store.ReceiveEvent{{TxID: "mt", Vout: 0, ValueSats: 4000, Address: a1, Branch: 1, Index: 1}},
+		Spends:    []store.SpendEvent{{PrevTxID: "tx1", PrevVout: 0, SpendTxID: "mt", ValueSats: 5000, Address: a0}},
+		KeepEnd:   [2]int{13, 11},
+		WindowEnd: [2]int{999, 999}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	byTx := map[string]map[string]any{}
+	for _, x := range e.apiJSON(t, "/api/accounts/"+ids+"/utxos", 200)["utxos"].([]any) {
+		m := x.(map[string]any)
+		byTx[m["txid"].(string)] = m
+	}
+	if len(byTx) != 3 {
+		t.Fatalf("utxos %v", byTx)
+	}
+	if m := byTx["mt"]; m == nil || m["block_height"] != nil || m["confirmations"] != float64(0) || m["value_sats"] != float64(4000) ||
+		m["spent_by_mempool_txid"] != nil {
+		t.Fatalf("멤풀 출력 %v", m)
+	}
+	if m := byTx["tx1"]; m == nil || m["spent_by_mempool_txid"] != "mt" || m["block_height"] != float64(10) {
+		t.Fatalf("쓰는 중인 출력 %v", m)
+	}
+	if m := byTx["tx2"]; m == nil || m["spent_by_mempool_txid"] != nil {
+		t.Fatalf("tx2 %v", m)
+	}
+
+	var mt map[string]any
+	for _, x := range e.apiJSON(t, "/api/accounts/"+ids+"/transactions", 200)["transactions"].([]any) {
+		if m := x.(map[string]any); m["txid"] == "mt" {
+			mt = m
+		}
+	}
+	if mt == nil {
+		t.Fatal("멤풀 거래가 목록에 없다")
+	}
+	if v, ok := mt["block_height"]; !ok || v != nil || mt["confirmations"] != float64(0) {
+		t.Fatalf("멤풀 거래 %v", mt)
+	}
+
+	bal := e.apiJSON(t, "/api/accounts/"+ids, 200)["balance"].(map[string]any)
+	if bal["confirmed_sats"] != float64(3000) || bal["unconfirmed_sats"] != float64(4000) || bal["total_sats"] != float64(7000) {
+		t.Fatalf("balance %v", bal)
+	}
+	_, page := e.get("/accounts/" + ids)
+	want := `<th scope="row">미확인</th><td>` + formatBTC(4000) + " / " + formatSats(4000) + `</td>`
+	if !strings.Contains(page, want) {
+		t.Fatalf("요약 화면에 %q 없음", want)
 	}
 }
 
