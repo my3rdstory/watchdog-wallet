@@ -1,0 +1,18 @@
+# 브라우저 파일의 판과 받은 곳. 공식 npm 패키지의 tarball에서 내용을 고치지 않고 꺼냈다.
+# 레지스트리에서 받은 tarball의 sha512를 integrity 값과 견줘 일치함을 확인했다.
+
+파일: htmx.min.js
+패키지: htmx.org 2.0.11
+받은 주소: https://registry.npmjs.org/htmx.org/-/htmx.org-2.0.11.tgz
+tarball 안의 경로: package/dist/htmx.min.js
+tarball integrity: sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt636dtamA==
+SHA-256: d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717
+
+파일: pico.min.css
+패키지: @picocss/pico 2.1.1
+받은 주소: https://registry.npmjs.org/@picocss/pico/-/pico-2.1.1.tgz
+tarball 안의 경로: package/css/pico.min.css
+tarball integrity: sha512-kIDugA7Ps4U+2BHxiNHmvgPIQDWPDU4IeU6TNRdvXQM1uZX+FibqDQT2xUOnnO2yq/LUHcwnGlu1hvf4KfXnMg==
+SHA-256: fbc9a63fc9fc9f72d12fd7fc9806e11fa9f77ae4f9cad146b27003a1119ba3db
+
+# qr-decode.min.js는 35장에서 더한다.

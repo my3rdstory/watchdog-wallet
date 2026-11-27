@@ -1,0 +1,20 @@
+{{define "layout"}}<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>와치독 월렛</title>
+<link rel="stylesheet" href="/static/vendor/pico.min.css">
+<link rel="stylesheet" href="/static/css/app.css">
+<script src="/static/vendor/htmx.min.js" defer></script>
+</head>
+<body>
+<header class="container">
+<nav><strong>와치독 월렛</strong></nav>
+</header>
+<main class="container">
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{end}}

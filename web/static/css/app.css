@@ -1,0 +1,8 @@
+/* Pico CSS 위에 얹는 앱 스타일 */
+.placeholder {
+  color: var(--pico-muted-color);
+}
+
+main.container {
+  padding-top: 1rem;
+}
