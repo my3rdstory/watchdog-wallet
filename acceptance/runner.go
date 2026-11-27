@@ -146,6 +146,9 @@ type Env struct {
 
 	// AT25Txids는 AT-25-01이 만든 두 거래 ID(채굴 지갑 입금, 서명 지갑 지출)다. AT-25-02가 쓴다. 비어 있으면 AT-25-01이 일찍 실패한 것이다.
 	AT25Txids []string
+
+	// AT26Dashboard는 AT-26-01이 받은 GET / 본문이다. AT-26-02가 같은 응답으로 판정한다. 비어 있으면 AT-26-01이 대시보드를 받지 못한 것이다.
+	AT26Dashboard string
 }
 
 func NewEnv(cfg Config) *Env {

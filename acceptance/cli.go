@@ -6,12 +6,30 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
+	"time"
 )
 
 // CLI는 bitcoin-cli를 셸 없이 부른다(7.1.1절).
 type CLI struct {
 	exe  string
 	args []string
+
+	mu        sync.Mutex
+	lastChain time.Time // 노드 높이를 바꾸는 호출이 마지막으로 성공해 돌아온 때
+}
+
+// 노드 높이를 바꾸는 RPC 이름(6.3.4절 캐시가 노드 높이를 담는다).
+var chainChangingRPC = map[string]bool{
+	"generatetoaddress": true, "generateblock": true, "generatetodescriptor": true,
+	"generate": true, "invalidateblock": true, "reconsiderblock": true,
+}
+
+// LastTipChange는 블록을 만들거나 무효화한 호출이 마지막으로 성공한 시각이다. 이번 실행에서 없었으면 영(zero)이다.
+func (c *CLI) LastTipChange() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lastChain
 }
 
 func NewCLI(cmd string) *CLI {
@@ -72,6 +90,11 @@ func (c *CLI) Run(o CallOpts, args ...string) (string, error) {
 			method = args[0]
 		}
 		return "", fmt.Errorf("bitcoin-cli %s 실패: %v: %s", method, err, strings.TrimSpace(stderr.String()))
+	}
+	if len(args) > 0 && chainChangingRPC[args[0]] {
+		c.mu.Lock()
+		c.lastChain = time.Now()
+		c.mu.Unlock()
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
