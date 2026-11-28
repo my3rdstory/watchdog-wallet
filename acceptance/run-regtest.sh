@@ -110,7 +110,35 @@ bin_file="$test_root/bin/watchdog-wallet"
 env_assign="WATCHDOG_NETWORK=regtest WATCHDOG_DATA_DIR='$data_dir' WATCHDOG_PORT=$app_port WATCHDOG_SCAN_BATCH_BLOCKS=10 WATCHDOG_SCAN_BATCH_PAUSE_MS=200 WATCHDOG_SYNC_INTERVAL=10 WATCHDOG_TELEGRAM_API_BASE=http://127.0.0.1:$telegram_port WATCHDOG_NOTIFY_RETRY_DELAYS=1s,2s"
 # 앱을 띄우고 PID 파일을 적는 명령. 처음 띄울 때와 -start-cmd가 같이 쓴다.
 start_cmd="$env_assign '$bin_file' >>'$log_file' 2>&1 & echo \$! >'$pid_file'"
-kill_cmd="kill -9 \"\$(cat '$pid_file')\""
+# 앱을 SIGKILL로 끝내고 그 프로세스가 사라질 때까지 기다리는 명령(sh -c, POSIX sh).
+# 죽어 가는 프로세스가 watchdog.lock(flock)을 놓기 전에 -start-cmd가 새 프로세스를 띄우면
+# 규격 6.12.1절대로 새 프로세스가 바로 끝나므로, 사라진 것을 확인한 뒤에 돌아온다.
+# - PID 파일을 읽지 못하거나, 비었거나, 숫자가 아니거나, 0으로 시작하면(0, 00 등) 1로 끝낸다(-1, 00 같은 값이 프로세스 그룹을 죽이지 않게).
+# - kill -9가 실패하면(이미 없는 프로세스) 1로 끝낸다. at2403이 -kill-cmd 실패로 FAIL한다.
+# - 사라졌다: kill -0이 실패하거나, /proc/<pid>/stat의 상태가 Z이고 /proc/<pid>/task 아래 항목이 하나뿐이다.
+#   멀티스레드 프로세스는 메인 스레드가 먼저 좀비가 되어도 다른 스레드가 파일 표를 아직 쥐고 있으면
+#   flock이 남는다. 다른 스레드는 파일 표를 놓은 뒤에 task 목록에서 빠지므로 메인 하나만 남았을 때를 본다.
+#   /proc이 없으면 kill -0만 쓴다. task glob이 안 맞아 글자 그대로 남으면(항목 하나로 셈) 프로세스가 이미 없는 것이다.
+# - 기한은 date +%s로 잡은 30초이고, 0.1초(sleep 0.1은 coreutils 전제) 간격으로 확인한다. 넘으면 3으로 끝난다(PID 파일 문제와 kill 실패는 1).
+kill_cmd="pid_file='$pid_file'"$'\n'"$(cat <<'KILLEOF'
+pid=$(cat "$pid_file") || exit 1
+case $pid in ''|*[!0-9]*|0*) exit 1 ;; esac
+kill -9 "$pid" 2>/dev/null || exit 1
+deadline=$(($(date +%s) + 30))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+	kill -0 "$pid" 2>/dev/null || exit 0
+	if [ -r "/proc/$pid/stat" ]; then
+		st=$(sed 's/^.*) //' "/proc/$pid/stat" 2>/dev/null | cut -c1)
+		if [ "$st" = Z ]; then
+			set -- "/proc/$pid/task"/*
+			[ "$#" -eq 1 ] && exit 0
+		fi
+	fi
+	sleep 0.1
+done
+exit 3
+KILLEOF
+)"
 
 extra=()
 
