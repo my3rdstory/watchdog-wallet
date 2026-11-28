@@ -325,6 +325,9 @@ func TestNodeMarkersAndAPI(t *testing.T) {
 	if !strings.Contains(page, "RPC 설정이 없다") || !strings.Contains(page, `href="/settings"`) {
 		t.Fatal("설정 없음 문구")
 	}
+	if strings.Count(page, "data-node-blocks") != 1 || strings.Count(page, `data-node-blocks=""`) != 1 {
+		t.Fatalf("설정 없음의 data-node-blocks: %s", page)
+	}
 	n := e.apiNode(t)
 	for _, k := range []string{"chain", "blocks", "headers", "initial_block_download", "version", "subversion", "pruned", "blockfilterindex", "error"} {
 		if v, ok := n[k]; !ok || v != nil {
@@ -341,6 +344,9 @@ func TestNodeMarkersAndAPI(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("%s 없음", want)
 		}
+	}
+	if strings.Count(page, "data-node-blocks") != 1 {
+		t.Errorf("data-node-blocks가 하나가 아니다")
 	}
 	n = e.apiNode(t)
 	bf, _ := n["blockfilterindex"].(map[string]any)
@@ -456,7 +462,8 @@ func TestNodeUnreachableAfterSave(t *testing.T) {
 	f.srv.Close()
 	e.now = e.now.Add(16 * time.Second)
 	_, page := e.get("/node")
-	if !strings.Contains(page, `data-node-error="연결 실패"`) || !strings.Contains(page, "2026-01-02T03:04:21Z") {
+	if !strings.Contains(page, `data-node-error="연결 실패"`) || !strings.Contains(page, "2026-01-02T03:04:21Z") ||
+		strings.Count(page, "data-node-blocks") != 1 || strings.Count(page, `data-node-blocks=""`) != 1 {
 		t.Fatalf("data-node-error 또는 시각 없음: %s", page)
 	}
 	n := e.apiNode(t)
@@ -478,7 +485,8 @@ func TestNodeChainChangedAfterSave(t *testing.T) {
 		t.Fatalf("%v", n)
 	}
 	_, page := e.get("/node")
-	if !strings.Contains(page, `data-node-error="chain이 다름"`) {
+	if !strings.Contains(page, `data-node-error="chain이 다름"`) ||
+		strings.Count(page, "data-node-blocks") != 1 || strings.Count(page, `data-node-blocks=""`) != 1 {
 		t.Fatal("표지 없음")
 	}
 }

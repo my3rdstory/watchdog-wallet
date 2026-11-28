@@ -2,16 +2,17 @@
 <h1>노드 상태</h1>
 {{with .Node}}
 {{if not .Configured}}
-<p>RPC 설정이 없다. <a href="/settings">설정</a>에서 RPC 접속 정보를 저장한다.</p>
+<p data-node-blocks="">RPC 설정이 없다. <a href="/settings">설정</a>에서 RPC 접속 정보를 저장한다.</p>
 {{else if not .Reachable}}
-<section data-node-error="{{.Error}}">
+<section data-node-error="{{.Error}}" data-node-blocks="">
 <p><strong>{{.Error}}</strong></p>
 {{if .Detail}}<p>{{.Detail}}</p>{{end}}
-<p>마지막 시도: <time datetime="{{.AttemptedAt}}">{{.AttemptedAt}}</time></p>
+<p>마지막 시도: <time datetime="{{.AttemptedAt}}">{{.AttemptedLocal}}</time></p>
 <p>노드에 연결하지 못해 화면의 값이 최신이 아닐 수 있다. <a href="/settings">설정</a>을 확인한다.</p>
 </section>
 {{else}}
 <section data-node-chain="{{.Chain}}" data-node-blocks="{{.Blocks}}" data-node-subversion="{{.Subversion}}">
+<div class="table-scroll">
 <table>
 <tbody>
 <tr><th scope="row">chain</th><td>{{.Chain}}</td></tr>
@@ -22,9 +23,10 @@
 <tr><th scope="row">코어 버전</th><td>{{.Version}} {{.Subversion}}</td></tr>
 <tr><th scope="row">프루닝</th><td>{{if .Pruned}}켜짐{{else}}꺼짐{{end}}</td></tr>
 <tr><th scope="row">블록 필터 인덱스</th><td>{{if not .Filter.Present}}없다{{else}}{{if .Filter.Synced}}동기화됨{{else}}따라오는 중{{end}}, 높이 {{.Filter.BestBlockHeight}}{{end}}</td></tr>
-<tr><th scope="row">마지막 조회</th><td><time datetime="{{.AttemptedAt}}">{{.AttemptedAt}}</time></td></tr>
+<tr><th scope="row">마지막 조회</th><td><time datetime="{{.AttemptedAt}}">{{.AttemptedLocal}}</time></td></tr>
 </tbody>
 </table>
+</div>
 {{if .Warnings}}<h2>경고</h2>
 <ul>{{range .Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </section>

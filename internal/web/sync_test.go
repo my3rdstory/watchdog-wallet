@@ -329,16 +329,19 @@ func TestSyncStatusNextAutoAndRecollecting(t *testing.T) {
 		t.Fatalf("시각 %q %v", s, err)
 	}
 	_, body := e.get("/sync")
-	m := regexp.MustCompile(`다음 자동 동기화: (\S+?)<`).FindStringSubmatch(body)
+	m := regexp.MustCompile(`다음 자동 동기화: <time datetime="([^"]+)">([^<]+)</time>`).FindStringSubmatch(body)
 	if m == nil {
 		t.Fatalf("/sync 화면 %s", body)
 	}
-	if !regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{9}Z$`).MatchString(m[1]) {
-		t.Fatalf("화면 표기 %q", m[1])
+	if !regexp.MustCompile(`^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d (\p{L}+|[+-]\d{2}(\d{2})?)$`).MatchString(m[2]) {
+		t.Fatalf("화면 표기 %q", m[2])
 	}
-	shown, err := time.Parse(time.RFC3339Nano, m[1])
-	if err != nil || !shown.Equal(at) {
-		t.Fatalf("화면 시각 %q, API %q (%v)", m[1], s, err)
+	shown, err := time.ParseInLocation("2006-01-02 15:04:05 MST", m[2], time.Local)
+	if err != nil || !shown.Truncate(time.Second).Equal(at.Truncate(time.Second)) {
+		t.Fatalf("화면 시각 %q, API %q (%v)", m[2], s, err)
+	}
+	if m[1] != s {
+		t.Fatalf("datetime %q, API %q", m[1], s)
 	}
 
 	// 다시 수집 중
@@ -839,7 +842,7 @@ func TestMempoolRowsInAPIsAndSummary(t *testing.T) {
 		t.Fatalf("balance %v", bal)
 	}
 	_, page := e.get("/accounts/" + ids)
-	want := `<th scope="row">미확인</th><td>` + formatBTC(4000) + " / " + formatSats(4000) + `</td>`
+	want := `<th scope="row">미확인</th><td>` + amountHTML(4000) + `</td>`
 	if !strings.Contains(page, want) {
 		t.Fatalf("요약 화면에 %q 없음", want)
 	}
@@ -909,13 +912,13 @@ func TestDashboardMarkers(t *testing.T) {
 		return m
 	}
 	r1, r2 := row(id1), row(id2)
-	for _, w := range []string{`data-total-sats="8000"`, `data-confirmed-sats="8000"`, "0.00008000 BTC / 8,000 sats",
-		"0.00000000 BTC / 0 sats"} {
+	for _, w := range []string{`data-total-sats="8000"`, `data-confirmed-sats="8000"`, amountHTML(8000),
+		amountHTML(0)} {
 		if !strings.Contains(r1, w) {
 			t.Errorf("계정 1 줄에 %q 없음: %s", w, r1)
 		}
 	}
-	for _, w := range []string{`data-total-sats="1234"`, `data-confirmed-sats="0"`, "0.00001234 BTC / 1,234 sats"} {
+	for _, w := range []string{`data-total-sats="1234"`, `data-confirmed-sats="0"`, amountHTML(1234)} {
 		if !strings.Contains(r2, w) {
 			t.Errorf("계정 2 줄에 %q 없음: %s", w, r2)
 		}
@@ -926,7 +929,7 @@ func TestDashboardMarkers(t *testing.T) {
 	if strings.Contains(r1, "없음") || !strings.Contains(r2, "없음") {
 		t.Errorf("마지막 동기화 시각 표기\n%s\n%s", r1, r2)
 	}
-	if !strings.Contains(body, `data-dashboard-total-sats="9234"`) || !strings.Contains(body, "0.00009234 BTC / 9,234 sats") {
+	if !strings.Contains(body, `data-dashboard-total-sats="9234"`) || !strings.Contains(body, amountHTML(9234)) {
 		t.Errorf("합계 없음\n%s", body)
 	}
 	// 최근 거래: 미확인 tx0 먼저, 그다음 높이 11, 10.
@@ -957,4 +960,9 @@ func TestDashboardEmpty(t *testing.T) {
 	if !strings.Contains(body, "거래가 없다") || !strings.Contains(body, `data-dashboard-total-sats="0"`) || strings.Contains(body, "data-txid") {
 		t.Errorf("빈 대시보드\n%s", body)
 	}
+}
+
+// amountHTML은 "amount" 템플릿이 그리는 금액 한 값이다. BTC 줄과 sats 줄 사이는 <br>이다(5.1절).
+func amountHTML(sats int64) string {
+	return `<span class="amount">` + formatBTC(sats) + `<br>` + formatSats(sats) + `</span>`
 }

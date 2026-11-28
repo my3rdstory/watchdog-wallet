@@ -20,9 +20,6 @@ const (
 	recentRunsShown   = 20               // 5.4절
 	msgNoticeQueued   = "대기 줄에 세웠다"
 	msgNoticeAlready  = "이미 대기 중이거나 동기화 중이다"
-	// storedTimeLayout은 저장된 시작, 끝 시각과 같은 소수 9자리 고정 폭 UTC 배치다
-	// (store의 nowNano와 같은 값).
-	storedTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 )
 
 // SyncNodeFactory는 저장한 RPC 설정으로 동기화가 쓸 노드 클라이언트를 만든다.
@@ -122,28 +119,31 @@ type syncQueueRow struct {
 }
 
 type syncRunRow struct {
-	Label       string
-	Trigger     string
-	StartedAt   string
-	FinishedAt  string
-	Result      string
-	StartHeight int64
-	EndHeight   string
-	Rollback    string // 되돌린 높이(5.4절): null은 빈 칸, -1은 «처음부터»
-	Error       string
+	Label        string
+	Trigger      string
+	StartedAt    string // 화면 글자(현지 시각)
+	StartedAttr  string // datetime 속성(UTC)
+	FinishedAt   string // 끝나지 않았으면 «없음»
+	FinishedAttr string
+	Result       string
+	StartHeight  int64
+	EndHeight    string
+	Rollback     string // 되돌린 높이(5.4절): null은 빈 칸, -1은 «처음부터»
+	Error        string
 }
 
 type syncAcctRow struct {
 	ID    int64
 	Label string
-	State string
+	State string // 5.4절의 한국어 글자
 }
 
 type syncView struct {
 	Notice    string
 	Running   string // 계정 이름과 진행률 문구, 없으면 "없음"
 	RunningID string // 도는 계정 ID(data-sync-running), 없으면 빈 값
-	NextAuto  string // 다음 자동 동기화 시각(UTC), 시작 전이면 빈 문자열
+	NextAuto  string // 다음 자동 동기화 시각(현지), 시작 전이면 빈 문자열
+	NextAttr  string // 같은 시각의 datetime 속성(UTC RFC 3339)
 	Every     string // HTMX 갱신 주기: 일꾼이 바쁘면 2s, 쉬면 10s(6.5.9절)
 	Queue     []syncQueueRow
 	Accounts  []syncAcctRow
@@ -217,7 +217,9 @@ func (s *server) buildSyncView(ctx context.Context) (*syncView, error) {
 	}
 	if !st.NextAuto.IsZero() {
 		// API는 RFC3339로 소수부를 버리므로 같은 시각이 되게 초 단위로 자른다.
-		v.NextAuto = st.NextAuto.UTC().Truncate(time.Second).Format(storedTimeLayout)
+		na := st.NextAuto.Truncate(time.Second)
+		v.NextAuto = formatLocal(na)
+		v.NextAttr = na.UTC().Format(time.RFC3339)
 	}
 	for _, it := range st.Queue {
 		if l, ok := labels[it.AccountID]; ok {
@@ -225,17 +227,25 @@ func (s *server) buildSyncView(ctx context.Context) (*syncView, error) {
 		}
 	}
 	for _, a := range list {
-		v.Accounts = append(v.Accounts, syncAcctRow{ID: a.ID, Label: a.Label, State: states[a.ID]})
+		rc := false
+		if states[a.ID] == "running" {
+			if rc, err = s.recollecting(ctx, a); err != nil {
+				return nil, err
+			}
+		}
+		v.Accounts = append(v.Accounts, syncAcctRow{ID: a.ID, Label: a.Label, State: stateText(states[a.ID], rc)})
 	}
 	runs, err := store.ListRuns(ctx, s.opts.DB, nil, recentRunsShown)
 	if err != nil {
 		return nil, err
 	}
 	for _, ru := range runs {
-		row := syncRunRow{Label: labels[ru.AccountID], Trigger: ru.Trigger, StartedAt: ru.StartedAt,
+		row := syncRunRow{Label: labels[ru.AccountID], Trigger: ru.Trigger, StartedAt: localTime(&ru.StartedAt),
+			StartedAttr: utcAttr(ru.StartedAt), FinishedAt: "없음",
 			StartHeight: ru.StartHeight, Result: "진행 중"}
 		if ru.FinishedAt != nil {
-			row.FinishedAt = *ru.FinishedAt
+			row.FinishedAt = localTime(ru.FinishedAt)
+			row.FinishedAttr = utcAttr(*ru.FinishedAt)
 		}
 		if ru.Result != nil {
 			row.Result = *ru.Result

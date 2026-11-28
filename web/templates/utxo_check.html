@@ -6,21 +6,25 @@
 {{if eq .Kind "reused"}}
 {{range .Groups}}<section data-check-address="{{.Address}}" data-utxo-count="{{len .Rows}}">
 <h2><code>{{.Address}}</code></h2>
+<div class="table-scroll">
 <table>
 <thead><tr>{{template "utxohead"}}</tr></thead>
 <tbody>
 {{range .Rows}}<tr data-outpoint="{{.Outpoint}}" data-value-sats="{{.SatsRaw}}" data-confirmations="{{.Confirmations}}">{{template "utxocells" .}}</tr>
 {{end}}</tbody>
 </table>
+</div>
 </section>
 {{end}}
 {{else if .Kind}}
+<div class="table-scroll">
 <table>
 <thead><tr>{{template "utxohead"}}</tr></thead>
 <tbody>
 {{range .Rows}}<tr data-outpoint="{{.Outpoint}}" data-value-sats="{{.SatsRaw}}" data-confirmations="{{.Confirmations}}">{{template "utxocells" .}}</tr>
 {{end}}</tbody>
 </table>
+</div>
 {{end}}
 {{if .Next}}<p><a href="{{.Next}}" data-page-next>다음 쪽</a></p>{{end}}
 {{end}}

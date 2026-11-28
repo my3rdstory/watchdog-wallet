@@ -22,10 +22,11 @@ type txRowView struct {
 	TxID            string
 	Confirmations   string // 숫자 또는 «미확인»
 	BlockTime       string
-	Received        string
-	Sent            string
-	Net             string
-	Fee             string // 금액 또는 «수수료 모름»
+	Received        amount
+	Sent            amount
+	Net             amount
+	Fee             amount // FeeKnown일 때만 뜻이 있다
+	FeeKnown        bool   // 거짓이면 «수수료 모름»을 그린다
 	FeeSats         string // data-fee-sats: 정수, 모르면 빈 값
 	FeePaidBySender bool
 	NetSats         int64
@@ -46,17 +47,17 @@ func toTxRowView(cursor int64, t store.TxRow) txRowView {
 	v := txRowView{
 		TxID: t.TxID, Confirmations: "미확인", BlockTime: "없음",
 		Received: btcAndSats(t.ReceivedSats), Sent: btcAndSats(t.SentSats), Net: btcAndSats(t.NetSats),
-		Fee: "수수료 모름", NetSats: t.NetSats,
+		NetSats:         t.NetSats,
 		FeePaidBySender: t.FeePaidBySender(), Category: t.Category(), InternalMove: t.InternalMove(),
 	}
 	if t.BlockHeight != nil {
 		v.Confirmations = strconv.FormatInt(confirmations(cursor, t.BlockHeight), 10)
 	}
 	if t.BlockTime != nil {
-		v.BlockTime = time.Unix(*t.BlockTime, 0).In(time.Local).Format("2006-01-02 15:04:05 MST")
+		v.BlockTime = formatLocal(time.Unix(*t.BlockTime, 0))
 	}
 	if t.FeeSats != nil {
-		v.Fee = btcAndSats(*t.FeeSats)
+		v.Fee, v.FeeKnown = btcAndSats(*t.FeeSats), true
 		v.FeeSats = strconv.FormatInt(*t.FeeSats, 10)
 	}
 	if v.Category == catIncoming {

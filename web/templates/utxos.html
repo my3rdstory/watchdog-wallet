@@ -5,12 +5,14 @@
 {{if $.Error}}<div id="form-error" role="alert">{{$.Error}}</div>{{end}}
 <form method="get" action="/send">
 <input type="hidden" name="account" value="{{.ID}}">
+<div class="table-scroll">
 <table>
 <thead><tr>{{if .CanSend}}<th>고름</th>{{end}}{{template "utxohead"}}</tr></thead>
 <tbody>
 {{range .Rows}}<tr data-outpoint="{{.Outpoint}}" data-value-sats="{{.SatsRaw}}" data-confirmations="{{.Confirmations}}">{{if $.Utxo.CanSend}}<td><input type="checkbox" name="utxo" value="{{.Outpoint}}"></td>{{end}}{{template "utxocells" .}}</tr>
 {{end}}</tbody>
 </table>
+</div>
 {{if .CanSend}}<p>«나누기»는 UTXO를 하나만, «합치기»는 둘 이상 골라야 한다.</p>
 <p><button type="submit" formaction="/send">보내기</button> <button type="submit" formaction="/send/split">나누기</button> <button type="submit" formaction="/send/merge">합치기</button></p>{{end}}
 </form>

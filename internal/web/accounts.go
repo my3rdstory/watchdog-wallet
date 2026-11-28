@@ -40,8 +40,8 @@ type dashAccount struct {
 	ScriptName    string
 	ConfirmedSats int64
 	TotalSats     int64
-	Confirmed     string
-	Unconfirmed   string
+	Confirmed     amount
+	Unconfirmed   amount
 	FirstSynced   bool
 	LastSynced    string
 	Note          string // 잔액 옆 안내
@@ -52,14 +52,14 @@ type dashTx struct {
 	TxID    string
 	Account string
 	Height  string
-	Net     string
+	Net     amount
 }
 
 // dashView는 대시보드가 그리는 값이다.
 type dashView struct {
 	Accounts  []dashAccount
 	TotalSats int64
-	Total     string
+	Total     amount
 	Recent    []dashTx
 }
 
@@ -68,7 +68,34 @@ const (
 	noteRecollecting = "다시 수집 중, 잔액이 아직 모자랄 수 있다"
 )
 
-func btcAndSats(sats int64) string { return formatBTC(sats) + " / " + formatSats(sats) }
+// amount는 화면의 금액 한 값이다. BTC 줄과 sats 줄 두 줄로 그린다(5.1절, "amount" 템플릿).
+type amount struct{ BTC, Sats string }
+
+func btcAndSats(sats int64) amount { return amount{BTC: formatBTC(sats), Sats: formatSats(sats)} }
+
+// localTimeLayout은 화면에 보이는 시각의 꼴이다(4.1절).
+const localTimeLayout = "2006-01-02 15:04:05 MST"
+
+// formatLocal은 화면의 모든 시각이 거치는 함수다. 서버의 현지 시간대로 보인다(4.1절).
+func formatLocal(t time.Time) string { return t.In(time.Local).Format(localTimeLayout) }
+
+// recollecting은 «다시 수집 중» 조건(5.4절)이다. 첫 동기화를 마친 계정만 DB를 읽는다.
+// 대시보드, 계정 요약, 동기화 조각이 모두 이 판정을 쓴다.
+func (s *server) recollecting(ctx context.Context, a store.Account) (bool, error) {
+	if a.FirstSyncedAt == nil {
+		return false, nil
+	}
+	return store.Recollecting(ctx, s.opts.DB, a.ID)
+}
+
+// utcAttr은 저장한 시각을 <time>의 datetime 속성(UTC RFC 3339)으로 바꾼다. 파싱하지 못하면 빈 값이다.
+func utcAttr(p string) string {
+	t, err := time.Parse(time.RFC3339Nano, p)
+	if err != nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
 
 // localTime은 저장한 UTC 시각 문자열(4.1절)을 서버 현지 시간대로 바꿔 보인다. 파싱하지 못하면 «없음»이다.
 func localTime(p *string) string {
@@ -79,7 +106,7 @@ func localTime(p *string) string {
 	if err != nil {
 		return "없음"
 	}
-	return t.In(time.Local).Format("2006-01-02 15:04:05 MST")
+	return formatLocal(t)
 }
 
 // buildDashboard는 대시보드의 값을 만든다. 계정 목록과 최근 거래를 읽는다.
@@ -101,16 +128,14 @@ func (s *server) buildDashboard(ctx context.Context) (*dashView, error) {
 			Confirmed:   btcAndSats(api.Balance.Confirmed),
 			Unconfirmed: btcAndSats(api.Balance.Unconfirmed),
 			FirstSynced: api.Sync.FirstSyncDone, LastSynced: localTime(api.Sync.LastSyncedAt)}
+		rc, err := s.recollecting(ctx, a)
+		if err != nil {
+			return nil, err
+		}
 		if !d.FirstSynced {
 			d.Note = noteFirstSync
-		} else {
-			rc, err := store.Recollecting(ctx, s.opts.DB, a.ID)
-			if err != nil {
-				return nil, err
-			}
-			if rc {
-				d.Note = noteRecollecting
-			}
+		} else if rc {
+			d.Note = noteRecollecting
 		}
 		v.TotalSats += api.Balance.Total
 		v.Accounts = append(v.Accounts, d)
@@ -147,9 +172,9 @@ type accountView struct {
 	Path         string
 	DescExt      string
 	DescInt      string
-	Confirmed    string
-	Unconfirmed  string
-	Total        string
+	Confirmed    amount
+	Unconfirmed  amount
+	Total        amount
 	FirstSynced  bool
 	Recollecting bool // 재조직으로 높이 0부터 다시 수집하는 중(6.5.6절)
 	Checkpoint   string
@@ -471,19 +496,17 @@ func (s *server) viewAccount(ctx context.Context, a store.Account) (*accountView
 	v := &accountView{
 		ID: a.ID, Label: a.Label, ScriptName: scriptName(a.ScriptType), Xpub: a.Xpub,
 		Fingerprint: a.MasterFingerprint, Path: a.AccountPath, DescExt: a.DescExternal, DescInt: a.DescInternal,
-		Confirmed:   formatBTC(a.Balance.ConfirmedSats) + " / " + formatSats(a.Balance.ConfirmedSats),
-		Unconfirmed: formatBTC(a.Balance.UnconfirmedSats) + " / " + formatSats(a.Balance.UnconfirmedSats),
-		Total:       formatBTC(a.Balance.TotalSats) + " / " + formatSats(a.Balance.TotalSats),
+		Confirmed:   btcAndSats(a.Balance.ConfirmedSats),
+		Unconfirmed: btcAndSats(a.Balance.UnconfirmedSats),
+		Total:       btcAndSats(a.Balance.TotalSats),
 		FirstSynced: a.FirstSyncedAt != nil, Checkpoint: "없음", State: s.sync.State(a.ID),
 		KeepEnd0: a.KeepEnd0, KeepEnd1: a.KeepEnd1, WindowEnd0: a.WindowEnd0, WindowEnd1: a.WindowEnd1,
 	}
-	if a.FirstSyncedAt != nil {
-		rc, err := store.Recollecting(ctx, s.opts.DB, a.ID)
-		if err != nil {
-			return nil, err
-		}
-		v.Recollecting = rc
+	rc, err := s.recollecting(ctx, a)
+	if err != nil {
+		return nil, err
 	}
+	v.Recollecting = rc
 	v.StateText = stateText(v.State, v.Recollecting)
 	if a.CursorHeight >= 0 {
 		v.Checkpoint = strconv.FormatInt(a.CursorHeight, 10)
@@ -492,7 +515,7 @@ func (s *server) viewAccount(ctx context.Context, a store.Account) (*accountView
 		v.CheckHash = *a.CursorHash
 	}
 	if a.LastSyncedAt != nil {
-		v.LastSynced = *a.LastSyncedAt
+		v.LastSynced = localTime(a.LastSyncedAt)
 	}
 	if a.LastError != nil {
 		v.LastError = *a.LastError
