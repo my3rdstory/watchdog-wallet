@@ -3,12 +3,16 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"watchdog-wallet/internal/account"
+	"watchdog-wallet/internal/config"
 	"watchdog-wallet/internal/corerpc"
 	"watchdog-wallet/internal/secret"
 	"watchdog-wallet/internal/store"
@@ -57,7 +61,18 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 		f = &rpcForm{DefaultPort: f.DefaultPort, HasPassword: f.HasPassword}
 	}
 	d.RPC = f
+	d.Access = s.accessInfo()
 	s.render(w, status, "settings", d)
+}
+
+// accessInfo는 설정 화면의 접속 안내다(6.9.2절). tailnet 이름은 넣지 않는다.
+func (s *server) accessInfo() *accessView {
+	local := url.URL{Scheme: "http", Host: net.JoinHostPort(config.BindHost, strconv.Itoa(s.appPort))}
+	return &accessView{
+		URL:       local.String(),
+		HTTPSPort: s.httpsPort,
+		Command:   fmt.Sprintf("tailscale serve --bg --https=%d %s", s.httpsPort, local.String()),
+	}
 }
 
 func (s *server) settingsGet(w http.ResponseWriter, r *http.Request) {
@@ -188,4 +203,11 @@ func (s *server) rpcPost(w http.ResponseWriter, r *http.Request) {
 		s.log.Info("RPC 설정을 저장해 동기화를 요청했다", "accounts", n)
 	}
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+}
+
+// accessView는 설정 화면의 접속 안내에 보이는 값이다.
+type accessView struct {
+	URL       string
+	HTTPSPort int
+	Command   string
 }

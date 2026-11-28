@@ -168,6 +168,7 @@ func serve(stderr io.Writer) int {
 		Network:          cfg.Network,
 		CookieSecure:     cfg.CookieSecure,
 		TrustedOrigins:   cfg.TrustedOrigins,
+		Port:             cfg.Port,
 		ScanBatchBlocks:  cfg.ScanBatchBlocks,
 		ScanBatchPauseMs: cfg.ScanBatchPauseMs,
 		SyncIntervalSec:  int(cfg.SyncInterval / time.Second),

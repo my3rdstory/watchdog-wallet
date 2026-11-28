@@ -11,7 +11,9 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -30,6 +32,7 @@ type Options struct {
 	Network          string
 	CookieSecure     bool
 	TrustedOrigins   []string
+	Port             int // 앱 포트. 0이면 네트워크의 기본 포트(설정 화면의 접속 안내에 쓴다)
 	ScanBatchBlocks  int
 	ScanBatchPauseMs int
 	SyncIntervalSec  int
@@ -73,6 +76,9 @@ type server struct {
 
 	chain      string           // 이 네트워크의 코어 chain 값(3.5절)
 	rpcPort    int              // 코어 RPC 기본 포트(3.5절)
+	appPort    int              // 앱 포트(접속 안내)
+	httpsPort  int              // tailscale serve의 HTTPS 포트(6.9.2절)
+	hosts      map[string]bool  // 신뢰 출처의 호스트(소문자)
 	now        func() time.Time // 테스트에서 바꾼다
 	rpcCheck   time.Duration    // POST /settings/rpc의 확인 호출 상한. 서버 WriteTimeout(60초)보다 짧아야 한다
 	nodeCache  nodeCache
@@ -97,20 +103,26 @@ func newServer(o Options) (*server, error) {
 	if !ok {
 		return nil, fmt.Errorf("알 수 없는 네트워크다: %s", o.Network)
 	}
+	if o.Port == 0 {
+		o.Port = ni.DefaultPort
+	}
 	s := &server{
-		chain:    ni.CoreChain,
-		rpcPort:  ni.CoreRPCPort,
-		now:      time.Now,
-		rpcCheck: nodeQueryTimeout,
-		opts:     o,
-		log:      o.Log,
-		pages:    map[string]*template.Template{},
-		pw:       auth.NewPasswordStore(o.DB),
-		sessions: auth.NewSessions(o.DB),
-		hasher:   auth.NewHasher(),
-		limiter:  auth.NewLimiter(),
-		schema:   schema,
-		cookie:   auth.CookieName(o.Network),
+		chain:     ni.CoreChain,
+		rpcPort:   ni.CoreRPCPort,
+		appPort:   o.Port,
+		httpsPort: ni.HTTPSPort,
+		hosts:     map[string]bool{},
+		now:       time.Now,
+		rpcCheck:  nodeQueryTimeout,
+		opts:      o,
+		log:       o.Log,
+		pages:     map[string]*template.Template{},
+		pw:        auth.NewPasswordStore(o.DB),
+		sessions:  auth.NewSessions(o.DB),
+		hasher:    auth.NewHasher(),
+		limiter:   auth.NewLimiter(),
+		schema:    schema,
+		cookie:    auth.CookieName(o.Network),
 	}
 	s.deleteWait = defaultDeleteWait
 	s.sync = o.Sync
@@ -156,6 +168,13 @@ func newServer(o Options) (*server, error) {
 
 	cop := http.NewCrossOriginProtection()
 	for _, origin := range o.TrustedOrigins {
+		if u, err := url.Parse(origin); err == nil && u.Hostname() != "" {
+			h, ok := normHost(u.Host)
+			if !ok {
+				return nil, errors.New("신뢰할 출처의 호스트를 Host 허용 목록에 넣지 못했다")
+			}
+			s.hosts[h] = true
+		}
 		if err := cop.AddTrustedOrigin(origin); err != nil {
 			return nil, fmt.Errorf("신뢰할 출처를 더하지 못했다: %w", err)
 		}
@@ -204,8 +223,65 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /api/accounts", page(s.protect(s.apiAccounts)))
 	mux.Handle("GET /api/accounts/{id}", page(s.protect(s.apiAccountGet)))
 	mux.Handle("GET /api/accounts/{id}/addresses", page(s.protect(s.apiAddresses)))
-	s.handler = s.logRequests(securityHeaders(mux))
+	s.handler = s.logRequests(securityHeaders(s.hostGuard(mux)))
 	return s, nil
+}
+
+// normHost는 Host(포트 포함 가능)에서 비교용 호스트를 뽑는다. 괄호로 싼 Host는 괄호 안이
+// IPv6 리터럴일 때만 받고, 괄호 없는 Host에 콜론이 남으면 거부한다.
+func normHost(hostport string) (string, bool) {
+	h := hostport
+	if strings.HasPrefix(h, "[") {
+		end := strings.Index(h, "]")
+		if end < 0 {
+			return "", false
+		}
+		if rest := h[end+1:]; rest != "" && rest[0] != ':' {
+			return "", false
+		}
+		ip := net.ParseIP(h[1:end])
+		if ip == nil || ip.To4() != nil {
+			return "", false
+		}
+		return ip.String(), true
+	}
+	if i := strings.LastIndex(h, ":"); i >= 0 {
+		h = h[:i]
+	}
+	if strings.ContainsAny(h, ":[]") {
+		return "", false
+	}
+	return strings.ToLower(h), true
+}
+
+// hostAllowed는 요청의 Host(포트 제외)가 허용 목록에 드는지 본다(6.9.4절).
+// .onion 검사는 32장에서 더한다. 그 전에는 .onion도 목록 밖이다.
+func (s *server) hostAllowed(hostport string) bool {
+	h, ok := normHost(hostport)
+	if !ok {
+		return false
+	}
+	switch {
+	case h == "127.0.0.1", h == "localhost":
+		return true
+	case strings.HasSuffix(h, ".ts.net") && len(h) > len(".ts.net"):
+		return true
+	}
+	return s.hosts[h]
+}
+
+// hostGuard는 등록한 경로에만 Host 검사를 건다. 교차 출처 보호, 세션 확인,
+// 첫 실행 리디렉션, 본문 읽기보다 먼저 온다. 등록하지 않은 경로는 그대로 mux가 404를 낸다(5.1절).
+// X-Forwarded-* 헤더는 읽지 않고, Host 값은 응답과 로그에 남기지 않는다(6.2.9절).
+func (s *server) hostGuard(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := mux.Handler(r); pattern != "" && !s.hostAllowed(r.Host) {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "이 주소(Host)로 온 요청은 받지 않는다. 127.0.0.1 주소나 tailnet의 HTTPS 주소로 연다.", http.StatusMisdirectedRequest)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func noStore(h http.Handler) http.Handler {
@@ -290,6 +366,7 @@ type pageData struct {
 	ErrorForm string // "rpc"이면 오류를 RPC 폼 위에, 아니면 비밀번호 폼 위에 보인다
 	RPC       *rpcForm
 	Node      *nodeStatus
+	Access    *accessView
 	BlankRPC  bool // 비밀값 검사에 걸렸다. RPC 폼의 모든 칸을 비워 그린다
 
 	Dash     *dashView

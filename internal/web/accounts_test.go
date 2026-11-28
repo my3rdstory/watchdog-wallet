@@ -145,6 +145,7 @@ func (c *acctCore) serve2(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"result":%s,"error":null,"id":1}`, b)
 	default:
 		r2 := httptest.NewRequest("POST", "/", bytes.NewReader(buf.Bytes()))
+		r2.Host = testHost
 		r2.Header = r.Header.Clone()
 		c.fakeCore.serve(w, r2)
 	}
@@ -713,6 +714,7 @@ func TestBodyLimitDeleteAndLogout(t *testing.T) {
 	}
 	// Content-Length 없이(chunked) 읽은 바이트가 상한을 넘는다.
 	rq := httptest.NewRequest("POST", "/accounts/"+id+"/delete", io.NopCloser(strings.NewReader(big)))
+	rq.Host = testHost
 	rq.ContentLength = -1
 	rq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rq.AddCookie(&http.Cookie{Name: "watchdog_session_regtest", Value: e.tok})

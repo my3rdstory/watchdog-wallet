@@ -37,13 +37,14 @@ type NetworkInfo struct {
 	CoreChain   string
 	DefaultPort int
 	CoreRPCPort int
+	HTTPSPort   int // tailscale serve가 잇는 HTTPS 포트(6.9.2절 표)
 }
 
 // Networks는 지원하는 네트워크 표다.
 var Networks = map[string]NetworkInfo{
-	"regtest":  {Name: "regtest", CoreChain: "regtest", DefaultPort: 18780, CoreRPCPort: 18443},
-	"testnet4": {Name: "testnet4", CoreChain: "testnet4", DefaultPort: 48780, CoreRPCPort: 48332},
-	"mainnet":  {Name: "mainnet", CoreChain: "main", DefaultPort: 8780, CoreRPCPort: 8332},
+	"regtest":  {Name: "regtest", CoreChain: "regtest", DefaultPort: 18780, CoreRPCPort: 18443, HTTPSPort: 443},
+	"testnet4": {Name: "testnet4", CoreChain: "testnet4", DefaultPort: 48780, CoreRPCPort: 48332, HTTPSPort: 8443},
+	"mainnet":  {Name: "mainnet", CoreChain: "main", DefaultPort: 8780, CoreRPCPort: 8332, HTTPSPort: 443},
 }
 
 // Config는 읽은 설정이다.

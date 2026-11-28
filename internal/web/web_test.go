@@ -19,14 +19,14 @@ import (
 	"watchdog-wallet/internal/store"
 )
 
-// 소스에 주소 꼴 문자열이 나오지 않게 조립한다(규격 3.8절 6번).
-func origin(scheme, host string) string { return scheme + ":" + "//" + host }
-
 var (
-	evilOrigin    = origin("https", "evil.example")
-	sameOrigin    = origin("http", "example.com")
-	trustedOrigin = origin("https", "trusted.example")
+	evilOrigin    = originOf("https", "evil.example")
+	sameOrigin    = originOf("http", testHost)
+	trustedOrigin = originOf("https", "trusted.example")
 )
+
+// testHost는 시험 요청의 기본 Host다(httptest의 기본값 example.com은 허용 목록 밖이다).
+const testHost = "127.0.0.1:18780"
 
 const testPassword = "correct-horse-battery"
 
@@ -100,6 +100,7 @@ type req struct {
 	header             map[string]string
 	token              string
 	form               url.Values
+	host               string // 비우면 testHost
 }
 
 func (e *env) do(q req) *http.Response {
@@ -109,6 +110,10 @@ func (e *env) do(q req) *http.Response {
 		body = q.form.Encode()
 	}
 	r := httptest.NewRequest(q.method, q.path, strings.NewReader(body))
+	r.Host = testHost
+	if q.host != "" {
+		r.Host = q.host
+	}
 	if q.method == "POST" {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -116,7 +121,7 @@ func (e *env) do(q req) *http.Response {
 		r.Header.Set(k, v)
 	}
 	if q.token != "" {
-		r.AddCookie(&http.Cookie{Name: "watchdog_session_regtest", Value: q.token})
+		r.AddCookie(&http.Cookie{Name: e.s.cookie, Value: q.token})
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, r)
@@ -131,7 +136,9 @@ func bodyOf(r *http.Response) string {
 func get(t *testing.T, h http.Handler, method, p string) *http.Response {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(method, p, nil))
+	r := httptest.NewRequest(method, p, nil)
+	r.Host = testHost
+	h.ServeHTTP(rec, r)
 	return rec.Result()
 }
 
@@ -434,6 +441,7 @@ func TestBodyLimit(t *testing.T) {
 		path, body, tok string
 	}{{"/login", "password=" + big, ""}, {"/settings/password", huge, tok}} {
 		r := httptest.NewRequest("POST", c.path, io.NopCloser(strings.NewReader(c.body)))
+		r.Host = testHost
 		r.ContentLength = -1
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if c.tok != "" {
@@ -646,4 +654,10 @@ func TestBadFormEncoding(t *testing.T) {
 	if r.StatusCode != 400 || !strings.Contains(bodyOf(r), `id="form-error"`) {
 		t.Fatalf("/setup: %d", r.StatusCode)
 	}
+}
+
+// doHost는 Host만 바꿔 보낸다.
+func (e *env) doHost(method, path, host string) *http.Response {
+	e.t.Helper()
+	return e.do(req{method: method, path: path, host: host})
 }

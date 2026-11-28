@@ -50,4 +50,10 @@
 </label>
 <button type="submit">비밀번호 바꾸기</button>
 </form>
+{{with .Access}}
+<h2>접속 안내</h2>
+<p>이 인스턴스는 이 서버의 127.0.0.1에만 묶여 있다. 주소는 <code id="access-url">{{.URL}}</code>이다.</p>
+<p>휴대전화나 다른 기기에서 HTTPS로 열려면 서버에서 아래 명령을 사람이 실행한다(sudo가 필요할 수 있다). 이 인스턴스의 HTTPS 포트는 {{.HTTPSPort}}이다. Funnel(공개 인터넷 노출)은 쓰지 않는다.</p>
+<pre id="access-command">{{.Command}}</pre>
+{{end}}
 {{end}}
