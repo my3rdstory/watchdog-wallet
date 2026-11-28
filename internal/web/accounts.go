@@ -165,6 +165,7 @@ type addrRow struct {
 // accountView는 계정 요약 화면의 값이다.
 type accountView struct {
 	ID           int64
+	CanSend      bool // 세그윗 계정만 «보내기» 링크를 둔다(2.1절)
 	Label        string
 	ScriptName   string
 	Xpub         string
@@ -494,7 +495,7 @@ func stateText(state string, recollecting bool) string {
 
 func (s *server) viewAccount(ctx context.Context, a store.Account) (*accountView, error) {
 	v := &accountView{
-		ID: a.ID, Label: a.Label, ScriptName: scriptName(a.ScriptType), Xpub: a.Xpub,
+		ID: a.ID, CanSend: canSend(a), Label: a.Label, ScriptName: scriptName(a.ScriptType), Xpub: a.Xpub,
 		Fingerprint: a.MasterFingerprint, Path: a.AccountPath, DescExt: a.DescExternal, DescInt: a.DescInternal,
 		Confirmed:   btcAndSats(a.Balance.ConfirmedSats),
 		Unconfirmed: btcAndSats(a.Balance.UnconfirmedSats),

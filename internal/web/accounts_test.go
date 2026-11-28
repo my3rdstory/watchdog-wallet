@@ -537,7 +537,11 @@ func TestAccountPagesAndAPI(t *testing.T) {
 	if n := strings.Count(page, "data-address="); n != 20 {
 		t.Errorf("주소 행 %d", n)
 	}
-	if strings.Contains(page, "/send") {
+	// 33장부터 세그윗 계정(이 계정은 네이티브)의 요약에 «보내기» 링크가 있다(5.4절)
+	if !strings.Contains(page, `<a href="/send?account=`+id+`"`) {
+		t.Error("보내기 링크가 없다")
+	}
+	if strings.Contains(page, "/send/split") || strings.Contains(page, "/send/merge") {
 		t.Error("뒤 장의 단추가 있다")
 	}
 

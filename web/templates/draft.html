@@ -1,0 +1,42 @@
+{{define "content"}}
+{{with .Draft}}
+<section data-draft-id="{{.ID}}" data-draft-status="{{.Status}}">
+<h1>초안 {{.ID}}</h1>
+<p><a href="/send?account={{.AccountID}}">전송 화면</a></p>
+{{if $.Error}}<div id="form-error" role="alert">{{$.Error}}</div>{{end}}
+<div class="table-scroll">
+<table>
+<tbody>
+<tr><th scope="row">종류</th><td>{{.Kind}}</td></tr>
+<tr><th scope="row">계정</th><td><a href="/accounts/{{.AccountID}}">{{.Label}}</a></td></tr>
+<tr><th scope="row">상태</th><td>{{.StatusText}}</td></tr>
+<tr><th scope="row">수수료</th><td>{{template "amount" .Fee}}</td></tr>
+<tr><th scope="row">수수료율</th><td>{{.Rate}} sat/vB</td></tr>
+<tr><th scope="row">추정 가상 크기</th><td>{{.Vsize}} vB</td></tr>
+</tbody>
+</table>
+</div>
+<h2>입력</h2>
+<div class="table-scroll">
+<table>
+<thead><tr><th>거래 ID:출력 번호</th><th>금액</th><th>갈래와 번호</th></tr></thead>
+<tbody>
+{{range .Inputs}}<tr><td><code>{{.TxID}}</code>:{{.Vout}}</td><td>{{template "amount" .Amount}}</td><td>{{.Branch}} #{{.Index}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<h2>출력</h2>
+<div class="table-scroll">
+<table>
+<thead><tr><th>번호</th><th>주소</th><th>금액</th><th>역할</th></tr></thead>
+<tbody>
+{{range .Outputs}}<tr><td>{{.N}}</td><td><code>{{.Addr}}</code></td><td>{{template "amount" .Amount}}</td><td>{{.Role}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<form method="post" action="/send/drafts/{{.ID}}/delete" data-confirm="이 초안을 지운다. 잡았던 UTXO와 주소가 풀린다. 계속하겠는가?">
+<button type="submit" class="secondary">초안 지우기</button>
+</form>
+</section>
+{{end}}
+{{end}}

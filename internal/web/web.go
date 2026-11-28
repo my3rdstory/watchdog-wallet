@@ -17,6 +17,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -84,6 +85,7 @@ type server struct {
 	rpcCheck   time.Duration    // POST /settings/rpc의 확인 호출 상한. 서버 WriteTimeout(60초)보다 짧아야 한다
 	nodeCache  nodeCache
 	sync       *syncer.Worker
+	sendMu     sync.Mutex    // 잔돈 주소를 고르고 초안을 저장하는 구간(6.7.4절 1~7단계)을 한 번에 한 요청만 지나게 한다
 	deleteWait time.Duration // 6.4.7절 2단계의 기다리는 시간. 테스트에서 바꾼다
 
 	afterPendingSaved func() // 테스트용: 주소 넓히기에서 pending_keep을 저장한 직후, 동기화를 요청하기 전에 부른다
@@ -132,7 +134,7 @@ func newServer(o Options) (*server, error) {
 			BatchBlocks: o.ScanBatchBlocks, BatchPause: time.Duration(o.ScanBatchPauseMs) * time.Millisecond,
 			Node: SyncNodeFactory(o.DB, o.Secrets)})
 	}
-	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync", "addresses", "address_search", "utxos", "utxo_check", "transactions"} {
+	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync", "addresses", "address_search", "utxos", "utxo_check", "transactions", "send", "draft"} {
 		files := []string{"templates/layout.html", "templates/" + name + ".html"}
 		if name == "dashboard" {
 			files = append(files, "templates/sync_fragment.html", "templates/node_fragment.html")
@@ -228,6 +230,13 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /api/accounts", page(s.protect(s.apiAccounts)))
 	mux.Handle("GET /api/accounts/{id}", page(s.protect(s.apiAccountGet)))
 	mux.Handle("GET /api/accounts/{id}/addresses", page(s.protect(s.apiAddresses)))
+	mux.Handle("GET /send", page(s.protect(s.sendGet)))
+	mux.Handle("POST /send/drafts", cop.Handler(page(s.protect(s.draftPost))))
+	mux.Handle("GET /send/drafts/{id}", page(s.protect(s.draftGet)))
+	mux.Handle("POST /send/drafts/{id}/delete", cop.Handler(page(s.protect(s.draftDelete))))
+	mux.Handle("GET /api/fee-rate", page(s.protect(s.apiFeeRate)))
+	mux.Handle("GET /api/drafts/{id}", page(s.protect(s.apiDraftGet)))
+	mux.Handle("GET /api/accounts/{id}/drafts", page(s.protect(s.apiAccountDrafts)))
 	s.handler = s.logRequests(securityHeaders(s.hostGuard(mux)))
 	return s, nil
 }
@@ -413,6 +422,8 @@ type pageData struct {
 	Addr     *addrPage
 	Search   *searchView
 	Utxo     *utxoPage
+	Send     *sendView
+	Draft    *draftView
 	Tx       *txPage
 }
 
