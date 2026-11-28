@@ -36,6 +36,8 @@ type Running struct {
 	BfCursor, BfTarget int64
 	// 멤풀 반영(6.5.3절 9) 중이면 InMempool이다. 되짚기 중이면 InBackfill이 앞선다.
 	InMempool bool
+	// 수수료 채우기(6.5.3절 10) 중이면 InFees다. 되짚기 중이면 InBackfill이 앞선다.
+	InFees bool
 }
 
 // Status는 한 번의 잠금 안에서 찍은 사본이다.
@@ -406,6 +408,11 @@ func (w *Worker) loop(ctx context.Context) {
 			mempool: func(active bool) {
 				w.mu.Lock()
 				w.running.InMempool = active
+				w.mu.Unlock()
+			},
+			fees: func(active bool) {
+				w.mu.Lock()
+				w.running.InFees = active
 				w.mu.Unlock()
 			},
 			height: func(cursor, target int64) {

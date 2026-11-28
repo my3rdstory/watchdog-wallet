@@ -119,7 +119,7 @@ func newServer(o Options) (*server, error) {
 			BatchBlocks: o.ScanBatchBlocks, BatchPause: time.Duration(o.ScanBatchPauseMs) * time.Millisecond,
 			Node: SyncNodeFactory(o.DB, o.Secrets)})
 	}
-	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync", "addresses", "address_search", "utxos", "utxo_check"} {
+	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync", "addresses", "address_search", "utxos", "utxo_check", "transactions"} {
 		files := []string{"templates/layout.html", "templates/" + name + ".html"}
 		if name == "dashboard" {
 			files = append(files, "templates/sync_fragment.html", "templates/node_fragment.html")
@@ -186,6 +186,7 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /accounts/{id}", page(s.protect(s.accountGet)))
 	mux.Handle("GET /accounts/{id}/addresses", page(s.protect(s.addressesGet)))
 	mux.Handle("GET /accounts/{id}/addresses/search", page(s.protect(s.addressSearchGet)))
+	mux.Handle("GET /accounts/{id}/transactions", page(s.protect(s.transactionsGet)))
 	mux.Handle("GET /accounts/{id}/utxos", page(s.protect(s.utxosGet)))
 	mux.Handle("GET /accounts/{id}/utxos/check", page(s.protect(s.utxoCheckGet)))
 	mux.Handle("POST /accounts/{id}/addresses/extend", cop.Handler(page(s.protect(s.addressExtendPost))))
@@ -300,6 +301,7 @@ type pageData struct {
 	Addr     *addrPage
 	Search   *searchView
 	Utxo     *utxoPage
+	Tx       *txPage
 }
 
 func (s *server) render(w http.ResponseWriter, status int, name string, d pageData) {

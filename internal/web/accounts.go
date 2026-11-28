@@ -195,8 +195,9 @@ func parseAccountID(s string) (int64, bool) {
 	return n, true
 }
 
+// formatBTC는 «정수부.소수8자리 BTC»로 쓴다. 음수는 부호를 앞에 붙이고, math.MinInt64도 넘치지 않는다.
 func formatBTC(sats int64) string {
-	return fmt.Sprintf("%d.%08d BTC", sats/100000000, sats%100000000)
+	return corerpc.FormatBTC(sats) + " BTC"
 }
 
 // formatSats는 세 자리마다 쉼표를 넣는다(6.1.1절). 음수도 받는다.

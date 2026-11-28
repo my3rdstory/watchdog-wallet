@@ -42,6 +42,8 @@ type hooks struct {
 	backfill func(active bool, cursor, target int64)
 	// mempool은 지금 단계가 멤풀 반영(6.5.3절 9)인지 알린다. 되짚기 중이면 되짚기가 앞선다.
 	mempool func(active bool)
+	// fees는 지금 단계가 수수료 채우기(6.5.3절 10)인지 알린다. 되짚기 중이면 되짚기가 앞선다.
+	fees func(active bool)
 }
 
 // run은 한 번의 실행이 들고 있는 메모리 상태다.
@@ -64,8 +66,9 @@ type run struct {
 	tip    int64
 	n      int // 처리한 묶음 수
 
-	tipReturns    int  // 멤풀 반영 중 6으로 돌아간 횟수
-	mempoolFailed bool // 가장 최근 9단계가 멤풀 호출 실패로 건너뛰었다
+	tipReturns    int             // 멤풀 반영 중 6으로 돌아간 횟수
+	rawTried      map[feeKey]bool // 이번 실행에서 getrawtransaction을 이미 부른 거래(6.6.1절 «거래마다 한 번»). 실행이 끝나면 버린다
+	mempoolFailed bool            // 가장 최근 9단계가 멤풀 호출 실패로 건너뛰었다
 }
 
 // describeErr는 오류를 errText로 바꾼다. 주소, 거래 ID, 금액은 넣지 않는다.
@@ -288,7 +291,10 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 			reorgReturns++
 			continue
 		}
-		// 10. 수수료 채우기는 책 28장에서 여기에 넣는다.
+		// 10. 수수료 채우기
+		if err := r.fillFees(ctx); err != nil {
+			return err
+		}
 		// 11. 마감 확인: 9, 10단계 뒤 실행 행을 적기 바로 전에 한 번 더 본다. 다르면 아무것도 적지 않고 4로 돌아간다.
 		if err := ctx.Err(); err != nil {
 			return err
@@ -299,6 +305,7 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 		}
 		if !ok {
 			r.mempoolActive(false)
+			r.feesActive(false)
 			reorgReturns++
 			continue
 		}
@@ -369,6 +376,12 @@ const (
 	mpSweep        // 새 블록이 보여 6으로 돌아간다
 	mpReorg        // 되짚기 중 재조직을 알아챘다. 4로 돌아간다
 )
+
+func (r *run) feesActive(active bool) {
+	if r.hk.fees != nil {
+		r.hk.fees(active)
+	}
+}
 
 func (r *run) mempoolActive(active bool) {
 	if r.hk.mempool != nil {

@@ -24,6 +24,10 @@ type Node interface {
 	ScanBlocksStart(ctx context.Context, objs []corerpc.ScanObject, start, end int64) (*corerpc.ScanBlocksResult, error)
 	ScanBlocksAbort(ctx context.Context) (bool, error)
 	GetDescriptorActivity(ctx context.Context, hashes []string, objs []corerpc.ScanObject, includeMempool bool) ([]corerpc.ActivityEvent, error)
+	// GetRawTransactionFee는 확정 거래의 수수료(sats)다. fee 필드가 없으면 found가 거짓이다(규격 6.6.1절).
+	GetRawTransactionFee(ctx context.Context, txid, blockHash string) (sats int64, found bool, err error)
+	// GetMempoolEntryFee는 미확인 거래의 fees.base(sats)다(규격 6.6.2절).
+	GetMempoolEntryFee(ctx context.Context, txid string) (int64, error)
 }
 
 var _ Node = (*corerpc.Client)(nil)

@@ -159,7 +159,10 @@ func progressText(r *syncer.Running) string {
 			strconv.FormatInt(p.Backfill.TargetHeight, 10) + " (" + pct + "%)"
 	}
 	if !r.HasTarget {
-		if p.Phase == syncer.PhaseMempool {
+		switch p.Phase {
+		case syncer.PhaseFees:
+			return "수수료 채우기 중"
+		case syncer.PhaseMempool:
 			return "멤풀 반영 중"
 		}
 		return "본 훑기 준비 중"
@@ -169,7 +172,10 @@ func progressText(r *syncer.Running) string {
 		cur = strconv.FormatInt(r.CursorHeight, 10)
 	}
 	name := "본 훑기 "
-	if p.Phase == syncer.PhaseMempool {
+	switch p.Phase {
+	case syncer.PhaseFees:
+		name = "수수료 채우기 "
+	case syncer.PhaseMempool:
 		name = "멤풀 반영 "
 	}
 	return name + cur + " / " + strconv.FormatInt(r.TargetHeight, 10) + " (" + pct + "%)"

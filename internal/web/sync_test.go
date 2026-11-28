@@ -500,6 +500,11 @@ func TestProgressText(t *testing.T) {
 		{syncer.Running{CursorHeight: 120, TargetHeight: 300, HasCursor: true, HasTarget: true, InMempool: true,
 			InBackfill: true, BfCursor: 40, BfTarget: 120}, "되짚기 40 / 120 (33.9%)"},
 		{syncer.Running{InMempool: true}, "멤풀 반영 중"},
+		{syncer.Running{CursorHeight: 300, TargetHeight: 300, HasCursor: true, HasTarget: true, InFees: true}, "수수료 채우기 300 / 300 (100.0%)"},
+		{syncer.Running{CursorHeight: 120, TargetHeight: 300, HasCursor: true, HasTarget: true, InFees: true}, "수수료 채우기 120 / 300 (40.2%)"},
+		{syncer.Running{InFees: true}, "수수료 채우기 중"},
+		{syncer.Running{CursorHeight: 120, TargetHeight: 300, HasCursor: true, HasTarget: true, InFees: true,
+			InBackfill: true, BfCursor: 40, BfTarget: 120}, "되짚기 40 / 120 (33.9%)"},
 	}
 	for _, c := range cases {
 		if got := progressText(&c.r); got != c.want {
@@ -629,6 +634,14 @@ func (n blockNode) GetBlockHash(ctx context.Context, h int64) (string, error) {
 func (n blockNode) GetBlockHeader(ctx context.Context, _ string) (*corerpc.BlockHeader, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
+}
+func (n blockNode) GetRawTransactionFee(ctx context.Context, _, _ string) (int64, bool, error) {
+	<-ctx.Done()
+	return 0, false, ctx.Err()
+}
+func (n blockNode) GetMempoolEntryFee(ctx context.Context, _ string) (int64, error) {
+	<-ctx.Done()
+	return 0, ctx.Err()
 }
 func (n blockNode) DeriveAddresses(_ context.Context, d string, start, end int) ([]string, error) {
 	out := []string{}

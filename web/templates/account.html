@@ -38,7 +38,7 @@
 <form method="post" action="/accounts/{{.ID}}/sync"><button type="submit">동기화</button></form>
 <form method="post" action="/accounts/{{.ID}}/sync/cancel"><button type="submit" class="secondary">취소</button></form>
 <p><a href="/accounts/{{.ID}}/addresses?branch=0">입금 주소 목록</a> · <a href="/accounts/{{.ID}}/addresses?branch=1">잔돈 주소 목록</a></p>
-<p><a href="/accounts/{{.ID}}/utxos">UTXO 목록</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=reused">주소 재사용 점검</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=below-1000000">0.01 BTC 미만 점검</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=below-500000">0.005 BTC 미만 점검</a></p>
+<p><a href="/accounts/{{.ID}}/transactions">거래 목록</a> · <a href="/accounts/{{.ID}}/utxos">UTXO 목록</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=reused">주소 재사용 점검</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=below-1000000">0.01 BTC 미만 점검</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=below-500000">0.005 BTC 미만 점검</a></p>
 <h2>입금 주소</h2>
 <table>
 <thead><tr><th>번호</th><th>주소</th><th>사용</th></tr></thead>

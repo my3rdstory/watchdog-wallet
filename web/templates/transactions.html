@@ -1,0 +1,14 @@
+{{define "content"}}
+{{with .Tx}}
+<h1>거래 목록</h1>
+<p><a href="/accounts/{{.ID}}">계정 요약</a> · <a href="/accounts/{{.ID}}/transactions?category=all">전체</a> · <a href="/accounts/{{.ID}}/transactions?category=incoming">입금</a> · <a href="/accounts/{{.ID}}/transactions?category=outgoing">출금</a></p>
+{{if $.Error}}<div id="form-error" role="alert">{{$.Error}}</div>{{else}}<p>거래 <span data-tx-total-count="{{.TotalCount}}">{{.TotalCount}}</span>건</p>{{end}}
+<table>
+<thead><tr><th>거래 ID</th><th>확인 수</th><th>블록 시각</th><th>받은 금액</th><th>보낸 금액</th><th>순증감</th><th>수수료</th><th>종류</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr data-txid="{{.TxID}}" data-net-sats="{{.NetSats}}" data-fee-sats="{{.FeeSats}}" data-fee-paid-by-sender="{{.FeePaidBySender}}" data-category="{{.Category}}"><td><code>{{.TxID}}</code></td><td>{{.Confirmations}}</td><td>{{.BlockTime}}</td><td>{{.Received}}</td><td>{{.Sent}}</td><td>{{.Net}}</td><td>{{.Fee}}{{if .FeePaidBySender}} (보낸 쪽 부담){{end}}</td><td>{{.CategoryText}}{{if .InternalMove}} (내 계정 안에서 옮김){{end}}</td></tr>
+{{end}}</tbody>
+</table>
+{{if .Next}}<p><a href="{{.Next}}" data-page-next>다음 쪽</a></p>{{end}}
+{{end}}
+{{end}}

@@ -12,6 +12,8 @@ import (
 	"watchdog-wallet/internal/store"
 )
 
+type rawCall struct{ txid, blockHash string }
+
 // mempoolReq는 includeMempool=true로 온 getdescriptoractivity 호출이다.
 type mempoolReq struct {
 	hashes []string
@@ -25,6 +27,19 @@ type scanReq struct {
 
 // fakeNode는 메모리 체인이다. 주소는 "addr-<갈래>-<번호>", descriptor는 "desc-<갈래>"다.
 type fakeNode struct {
+	// 수수료(규격 6.6절). rawFees는 확정 거래의 fee(sats), noFee는 fee 필드가 없는 거래, mempoolFees는 fees.base(sats).
+	// rawErrs와 memErrs는 txid별 오류다. 부른 기록은 rawCalls와 memCalls에 남는다.
+	rawFees     map[string]int64
+	noFee       map[string]bool
+	rawErrs     map[string]error
+	rawCalls    []rawCall
+	mempoolFees map[string]int64
+	memErrs     map[string]error
+	memCalls    []string
+	// onRawFee, onMemFee는 호출마다 f.mu를 잡지 않고 부른다. 취소 시험이 쓴다.
+	onRawFee func(ctx context.Context)
+	onMemFee func(ctx context.Context)
+
 	mu      sync.Mutex
 	chain   string
 	version int64
@@ -448,4 +463,51 @@ func strs(s *string) string {
 		return "<nil>"
 	}
 	return *s
+}
+
+func (f *fakeNode) GetRawTransactionFee(ctx context.Context, txid, blockHash string) (int64, bool, error) {
+	f.count("getrawtransaction")
+	if f.onRawFee != nil {
+		f.onRawFee(ctx)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.order = append(f.order, "rawtx")
+	f.rawCalls = append(f.rawCalls, rawCall{txid, blockHash})
+	if err := ctx.Err(); err != nil {
+		return 0, false, err
+	}
+	if err := f.rawErrs[txid]; err != nil {
+		return 0, false, err
+	}
+	if f.noFee[txid] {
+		return 0, false, nil
+	}
+	v, ok := f.rawFees[txid]
+	if !ok {
+		return 0, false, &corerpc.Error{Method: "getrawtransaction", Kind: corerpc.KindRPC, Code: -5, Message: "No such transaction"}
+	}
+	return v, true, nil
+}
+
+func (f *fakeNode) GetMempoolEntryFee(ctx context.Context, txid string) (int64, error) {
+	f.count("getmempoolentry")
+	if f.onMemFee != nil {
+		f.onMemFee(ctx)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.order = append(f.order, "memfee")
+	f.memCalls = append(f.memCalls, txid)
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if err := f.memErrs[txid]; err != nil {
+		return 0, err
+	}
+	v, ok := f.mempoolFees[txid]
+	if !ok {
+		return 0, &corerpc.Error{Method: "getmempoolentry", Kind: corerpc.KindRPC, Code: -5, Message: "Transaction not in mempool"}
+	}
+	return v, nil
 }
