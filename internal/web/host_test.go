@@ -1,10 +1,13 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+
+	"watchdog-wallet/internal/store"
 )
 
 // originOf는 시험용 출처 문자열을 url.URL로 조립한다(규격 3.8절 6번).
@@ -125,4 +128,54 @@ func TestTrustedOriginHostMustFitAllowList(t *testing.T) {
 			t.Errorf("일반 출처를 거부했다: %s: %v", h, err)
 		}
 	}
+}
+
+func TestOnionHostCheck(t *testing.T) {
+	e := newSeeded(t, nil)
+	x := strings.Repeat("a", 56) + ".onion"
+	y := strings.Repeat("b", 56) + ".onion"
+	ctx := context.Background()
+	set := func(en bool, host string) {
+		t.Helper()
+		if err := store.SaveTorSettings(ctx, e.s.opts.DB, store.TorSettings{Enabled: en, OnionHost: host}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	off := func(what string, r *http.Response) {
+		t.Helper()
+		wantStatus(t, what, r, 403)
+		if r.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: no-store가 아니다", what)
+		}
+		if b := bodyOf(r); !strings.Contains(b, "Tor 접속이 꺼져 있다") {
+			t.Errorf("%s: 문구가 이상하다", what)
+		}
+	}
+	// 행 없음 = 꺼짐
+	off("행 없음", e.doHost("GET", "/login", x))
+	off("행 없음 포트", e.doHost("GET", "/login", x+":80"))
+	off("행 없음 .onion만", e.doHost("GET", "/login", ".onion"))
+	set(false, x)
+	off("꺼짐", e.doHost("GET", "/login", x))
+	set(true, x)
+	wantStatus(t, "켜짐 같은 주소", e.doHost("GET", "/login", x), 200)
+	wantStatus(t, "켜짐 포트", e.doHost("GET", "/login", x+":80"), 200)
+	wantStatus(t, "켜짐 대문자", e.doHost("GET", "/login", strings.ToUpper(x)), 200)
+	for _, h := range []string{y, ".onion", "x." + x} {
+		r := e.doHost("GET", "/login", h)
+		wantStatus(t, "켜짐 다른 주소", r, 403)
+		if b := bodyOf(r); strings.Contains(b, "bbbb") || strings.Contains(b, "aaaa") {
+			t.Error("403 본문에 Host가 들어 있다")
+		}
+	}
+	wantStatus(t, "등록 안 된 경로", e.doHost("GET", "/nope", y), 404)
+	wantStatus(t, "등록 안 된 경로 꺼짐", e.doHost("GET", "/nope", x), 404)
+	wantStatus(t, "비 onion 이상한 Host", e.doHost("GET", "/login", "evil.example"), 421)
+	wantStatus(t, "127.0.0.1", e.doHost("GET", "/login", "127.0.0.1"), 200)
+	set(false, x)
+	off("다시 꺼짐", e.doHost("GET", "/login", x))
+	wantStatus(t, "127.0.0.1 늘 통과", e.doHost("GET", "/login", "127.0.0.1:18780"), 200)
+	// DB 읽기 실패는 거부(500)
+	e.s.opts.DB.Close()
+	wantStatus(t, "DB 실패", e.doHost("GET", "/login", x), 500)
 }

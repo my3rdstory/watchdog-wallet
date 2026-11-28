@@ -61,6 +61,15 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 		f = &rpcForm{DefaultPort: f.DefaultPort, HasPassword: f.HasPassword}
 	}
 	d.RPC = f
+	tv, err := s.loadTorView(r)
+	if err != nil {
+		s.serverError(w, "Tor 설정을 읽지 못했다", err)
+		return
+	}
+	if d.BlankTor {
+		tv.Enabled, tv.OnionHost = false, ""
+	}
+	d.Tor = tv
 	d.Access = s.accessInfo()
 	s.render(w, status, "settings", d)
 }

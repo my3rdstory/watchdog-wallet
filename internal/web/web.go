@@ -23,6 +23,7 @@ import (
 	"watchdog-wallet/internal/auth"
 	"watchdog-wallet/internal/config"
 	"watchdog-wallet/internal/secret"
+	"watchdog-wallet/internal/store"
 	"watchdog-wallet/internal/syncer"
 	appweb "watchdog-wallet/web"
 )
@@ -200,6 +201,7 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("POST /logout", cop.Handler(page(s.protect(s.logout))))
 	mux.Handle("GET /settings", page(s.protect(s.settingsGet)))
 	mux.Handle("POST /settings/rpc", cop.Handler(page(s.protect(s.rpcPost))))
+	mux.Handle("POST /settings/tor", cop.Handler(page(s.protect(s.torPost))))
 	mux.Handle("GET /node", page(s.protect(s.nodeGet)))
 	mux.Handle("POST /settings/password", cop.Handler(page(s.protect(s.passwordPost))))
 	mux.Handle("GET /api/status", page(s.protect(s.apiStatus)))
@@ -258,7 +260,7 @@ func normHost(hostport string) (string, bool) {
 }
 
 // hostAllowed는 요청의 Host(포트 제외)가 허용 목록에 드는지 본다(6.9.4절).
-// .onion 검사는 32장에서 더한다. 그 전에는 .onion도 목록 밖이다.
+// .onion으로 끝나는 Host는 목록에 없다. hostGuard가 먼저 torHostCheck(6.9.3절)로 보낸다.
 func (s *server) hostAllowed(hostport string) bool {
 	h, ok := normHost(hostport)
 	if !ok {
@@ -278,13 +280,41 @@ func (s *server) hostAllowed(hostport string) bool {
 // X-Forwarded-* 헤더는 읽지 않고, Host 값은 응답과 로그에 남기지 않는다(6.2.9절).
 func (s *server) hostGuard(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pattern := mux.Handler(r); pattern != "" && !s.hostAllowed(r.Host) {
-			w.Header().Set("Cache-Control", "no-store")
-			http.Error(w, "이 주소(Host)로 온 요청은 받지 않는다. 127.0.0.1 주소나 tailnet의 HTTPS 주소로 연다.", http.StatusMisdirectedRequest)
-			return
+		if _, pattern := mux.Handler(r); pattern != "" {
+			if h, ok := normHost(r.Host); ok && strings.HasSuffix(h, ".onion") {
+				if !s.torHostCheck(w, r, h) {
+					return
+				}
+			} else if !s.hostAllowed(r.Host) {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, "이 주소(Host)로 온 요청은 받지 않는다. 127.0.0.1 주소나 tailnet의 HTTPS 주소로 연다.", http.StatusMisdirectedRequest)
+				return
+			}
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// torHostCheck는 .onion Host를 6.9.3절대로 판정한다. 통과하면 true, 아니면 403(읽기 실패는 500)을
+// 쓰고 false다. Tor가 꺼져 있으면 모두 403, 켜져 있으면 저장한 onion_host와 같을 때만 통과한다.
+// DB는 .onion Host일 때만 읽는다. Host 값은 응답과 로그에 남기지 않는다.
+func (s *server) torHostCheck(w http.ResponseWriter, r *http.Request, host string) bool {
+	ts, err := store.GetTorSettings(r.Context(), s.opts.DB)
+	deny := func(msg string, code int) bool {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, msg, code)
+		return false
+	}
+	switch {
+	case err != nil:
+		s.log.Error("Tor 설정을 읽지 못했다", "error", err)
+		return deny("Tor 설정을 읽지 못해 요청을 받지 않는다.", http.StatusInternalServerError)
+	case !ts.Enabled:
+		return deny("Tor 접속이 꺼져 있다.", http.StatusForbidden)
+	case ts.OnionHost != host:
+		return deny("이 onion 주소로 온 요청은 받지 않는다.", http.StatusForbidden)
+	}
+	return true
 }
 
 func noStore(h http.Handler) http.Handler {
@@ -366,10 +396,12 @@ func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
 type pageData struct {
 	LoggedIn  bool
 	Error     string
-	ErrorForm string // "rpc"이면 오류를 RPC 폼 위에, 아니면 비밀번호 폼 위에 보인다
+	ErrorForm string // "rpc"이면 RPC 폼 위에, "tor"이면 Tor 폼 위에, 아니면 비밀번호 폼 위에 보인다
 	RPC       *rpcForm
+	Tor       *torView
 	Node      *nodeStatus
 	Access    *accessView
+	BlankTor  bool // 비밀값 검사에 걸렸다. Tor 폼의 켜기 체크와 onion 칸을 비워 그린다
 	BlankRPC  bool // 비밀값 검사에 걸렸다. RPC 폼의 모든 칸을 비워 그린다
 
 	Dash     *dashView
@@ -490,6 +522,9 @@ func (s *server) parseForm(w http.ResponseWriter, r *http.Request, limit int64, 
 		}
 		d := pageData{LoggedIn: loggedIn, Error: "요청 본문을 읽지 못했다. 폼을 다시 열어 보낸다."}
 		if page == "settings" {
+			if r.URL.Path == "/settings/tor" {
+				d.ErrorForm = "tor"
+			}
 			s.renderSettings(w, r, http.StatusBadRequest, d)
 		} else {
 			s.render(w, http.StatusBadRequest, page, d)
@@ -731,6 +766,15 @@ func (s *server) apiStatus(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "노드 상태를 기다리지 못했다", err)
 		return
 	}
+	tv, err := s.loadTorView(r)
+	if err != nil {
+		s.serverError(w, "Tor 설정을 읽지 못했다", err)
+		return
+	}
+	var onion any
+	if tv.OnionHost != "" {
+		onion = tv.OnionHost
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"network":        s.opts.Network,
 		"app_version":    s.opts.AppVersion,
@@ -742,6 +786,7 @@ func (s *server) apiStatus(w http.ResponseWriter, r *http.Request) {
 			"cookie_secure":       s.opts.CookieSecure,
 		},
 		"node": node.apiNode(),
+		"tor":  map[string]any{"enabled": tv.Enabled, "onion_host": onion},
 	})
 }
 
