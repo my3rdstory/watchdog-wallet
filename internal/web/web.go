@@ -189,6 +189,9 @@ func newServer(o Options) (*server, error) {
 	page := func(h http.Handler) http.Handler { return noStore(h) }
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /static/", s.serveStatic)
+	mux.HandleFunc("GET /manifest.webmanifest", s.serveRoot("manifest.webmanifest", "application/manifest+json", "no-cache"))
+	mux.HandleFunc("GET /sw.js", s.serveRoot("sw.js", "text/javascript; charset=utf-8", "no-cache"))
+	mux.HandleFunc("GET /offline.html", s.serveRoot("offline.html", "text/html; charset=utf-8", "no-cache"))
 	mux.Handle("GET /setup", page(http.HandlerFunc(s.setupGet)))
 	mux.Handle("POST /setup", cop.Handler(page(http.HandlerFunc(s.setupPost))))
 	mux.Handle("GET /login", page(http.HandlerFunc(s.loginGet)))
@@ -754,6 +757,12 @@ func (s *server) serveStatic(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// 이 셋은 루트 경로로만 내보낸다(규격 3.1절, 5.1절의 no-store 예외는 /offline.html 하나).
+	switch name {
+	case "offline.html", "sw.js", "manifest.webmanifest":
+		http.NotFound(w, r)
+		return
+	}
 	info, err := fs.Stat(s.static, name)
 	if err != nil || info.IsDir() {
 		http.NotFound(w, r)
@@ -771,4 +780,19 @@ func (s *server) serveStatic(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ct)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+// serveRoot는 embed한 정적 파일 하나를 루트 경로로 내보낸다(규격 3.1절, 6.11절). 로그인 없이 열린다.
+func (s *server) serveRoot(name, contentType, cacheControl string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		data, err := fs.ReadFile(s.static, name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", cacheControl)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	}
 }
