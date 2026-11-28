@@ -61,10 +61,12 @@ type fakeNode struct {
 	// beforeHash는 getblockhash가 값을 정하기 전에 f.mu를 잡은 채 부른다. 호출 순서상의 때에 체인을 바꾸는 시험이 쓴다.
 	beforeHash func(f *fakeNode, h int64)
 	blockCalls int
-	aborts     int
-	scanHook   func(ctx context.Context)
-	onAbort    func(f *fakeNode) bool // f.mu를 잡지 않고 부른다
-	gen        int
+	// onDerive는 deriveaddresses마다 f.mu를 잡지 않고 부른다. 시험이 2단계 뒤 특정 파생에서 취소할 때 쓴다.
+	onDerive func(start, end int)
+	aborts   int
+	scanHook func(ctx context.Context)
+	onAbort  func(f *fakeNode) bool // f.mu를 잡지 않고 부른다
+	gen      int
 }
 
 // reorgFrom은 높이 from부터 다른 블록으로 바꾸고 새 끝 높이를 newTip으로 한다. 그 높이 이상의 이벤트는 지운다.
@@ -265,6 +267,9 @@ func (f *fakeNode) GetBlockHeader(ctx context.Context, hash string) (*corerpc.Bl
 
 func (f *fakeNode) DeriveAddresses(ctx context.Context, desc string, start, end int) ([]string, error) {
 	f.count("deriveaddresses")
+	if f.onDerive != nil {
+		f.onDerive(start, end)
+	}
 	var b int
 	if n, err := fmt.Sscanf(desc, "desc-%d", &b); err != nil || n != 1 {
 		return nil, &corerpc.Error{Method: "deriveaddresses", Kind: corerpc.KindRPC, Code: -5, Message: "Invalid descriptor"}

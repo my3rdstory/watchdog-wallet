@@ -223,6 +223,11 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 		}
 	}
 
+	// 3. pending_keep 반영(6.5.10절의 POST가 남긴 보관 범위 요청)
+	if err := r.applyPendingKeep(ctx, st); err != nil {
+		return err
+	}
+
 	// 4~11. 재조직 확인, 되짚기, 본 훑기, 다시 확인, 멤풀 반영, 마감 확인.
 	// 4로 돌아가는 횟수(reorgReturns)는 세 번까지다. 멤풀 반영 중 6으로 돌아가는 횟수(r.tipReturns)는 따로 센다.
 	reorgReturns := 0
@@ -299,6 +304,63 @@ func (r *run) execute(ctx context.Context, st store.SyncState) error {
 		}
 		return nil
 	}
+}
+
+// applyPendingKeep은 6.5.3절 3단계다. st는 실행 행을 만들기 전에 읽은 스냅숏이다. 이 실행이 시작된 뒤에 들어온
+// POST의 값은 가져가지 않고(그 POST가 «끝난 뒤 한 번 더»를 남긴다), 비울 때도 스냅숏과 같은 값일 때만 비운다.
+func (r *run) applyPendingKeep(ctx context.Context, st store.SyncState) error {
+	if st.PendingKeep[0] == nil && st.PendingKeep[1] == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	newKeep := r.keep
+	var added []store.NewAddress
+	for b := 0; b < 2; b++ {
+		if p := st.PendingKeep[b]; p != nil && *p > r.keep[b] {
+			newKeep[b] = *p
+		}
+		if newKeep[b] > r.keep[b] {
+			if err := r.ensureDerived(ctx, b, newKeep[b]); err != nil {
+				return err
+			}
+			for i := r.keep[b] + 1; i <= newKeep[b]; i++ {
+				added = append(added, store.NewAddress{Branch: b, Index: i, Address: r.addrs[b][i]})
+			}
+		}
+	}
+	newWindow, wide, err := r.growWindow(ctx, newKeep, r.cursor)
+	if err != nil {
+		return err
+	}
+	if r.cursor < 0 {
+		wide = nil // 아직 아무것도 훑지 않았다. 본 훑기가 넓어진 창으로 훑는다
+	}
+	if wide != nil && r.bf != nil {
+		// 진행 중인 되짚기와 이어 하나로 합치고 처음부터 다시 훑는다(이벤트 저장은 멱등이다).
+		for b := 0; b < 2; b++ {
+			if wide.From[b] == nil {
+				wide.From[b], wide.To[b] = r.bf.From[b], r.bf.To[b]
+			} else if r.bf.From[b] != nil {
+				wide.From[b] = r.bf.From[b]
+			}
+		}
+		wide.TargetHeight = max(r.bf.TargetHeight, r.cursor)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := store.ApplyPendingKeep(ctx, r.o.DB, store.PendingKeepResult{AccountID: r.acct.ID,
+		Seen: st.PendingKeep, KeepEnd: newKeep, WindowEnd: newWindow, NewAddresses: added, Backfill: wide}); err != nil {
+		return err
+	}
+	r.keep, r.window = newKeep, newWindow
+	if wide != nil {
+		r.bf = wide
+	}
+	r.o.Log.Info("보관 범위 요청을 반영했다", "account", r.acct.ID, "run", r.runID)
+	return nil
 }
 
 // 9단계의 결과다.

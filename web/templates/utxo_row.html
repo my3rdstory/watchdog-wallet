@@ -1,0 +1,2 @@
+{{define "utxocells"}}<td><code>{{.TxID}}</code>:{{.Vout}}</td><td>{{.BTC}}<br>{{.Sats}}</td><td><code>{{.Address}}</code><br>{{.BranchName}} #{{.Index}}</td><td>{{.Confirmations}}</td><td>{{if .SpentByMem}}미확인 거래가 쓰는 중{{end}}</td><td>{{if .DraftID}}초안 {{.DraftID}}{{end}}</td>{{end}}
+{{define "utxohead"}}<th>거래 ID:출력 번호</th><th>금액</th><th>주소</th><th>확인 수</th><th>멤풀</th><th>초안</th>{{end}}

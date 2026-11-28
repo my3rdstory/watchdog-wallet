@@ -85,3 +85,16 @@ func (c *Client) DeriveAddresses(ctx context.Context, desc string, start, end in
 	}
 	return r, nil
 }
+
+// ValidateAddress는 validateaddress의 isvalid와, 코어가 정규화한 주소(address 필드)를 돌려준다.
+// 정규화한 값이 없으면 normalized는 빈 문자열이다. 주소는 사용자 값이라 오류 문구를 화면에 싣지 않는다(규격 5.2절).
+func (c *Client) ValidateAddress(ctx context.Context, address string) (valid bool, normalized string, err error) {
+	var r struct {
+		IsValid bool   `json:"isvalid"`
+		Address string `json:"address"`
+	}
+	if err := c.Call(ctx, "validateaddress", []any{address}, &r); err != nil {
+		return false, "", err
+	}
+	return r.IsValid, r.Address, nil
+}

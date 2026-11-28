@@ -1,0 +1,27 @@
+{{define "content"}}
+{{with .Utxo}}
+<h1>UTXO 점검</h1>
+<p><a href="/accounts/{{.ID}}">계정 요약</a> · <a href="/accounts/{{.ID}}/utxos">UTXO 목록</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=reused">주소 재사용</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=below-1000000">0.01 BTC 미만</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=below-500000">0.005 BTC 미만</a></p>
+{{if $.Error}}<div id="form-error" role="alert">{{$.Error}}</div>{{end}}
+{{if eq .Kind "reused"}}
+{{range .Groups}}<section data-check-address="{{.Address}}" data-utxo-count="{{len .Rows}}">
+<h2><code>{{.Address}}</code></h2>
+<table>
+<thead><tr>{{template "utxohead"}}</tr></thead>
+<tbody>
+{{range .Rows}}<tr data-outpoint="{{.Outpoint}}" data-value-sats="{{.SatsRaw}}" data-confirmations="{{.Confirmations}}">{{template "utxocells" .}}</tr>
+{{end}}</tbody>
+</table>
+</section>
+{{end}}
+{{else if .Kind}}
+<table>
+<thead><tr>{{template "utxohead"}}</tr></thead>
+<tbody>
+{{range .Rows}}<tr data-outpoint="{{.Outpoint}}" data-value-sats="{{.SatsRaw}}" data-confirmations="{{.Confirmations}}">{{template "utxocells" .}}</tr>
+{{end}}</tbody>
+</table>
+{{end}}
+{{if .Next}}<p><a href="{{.Next}}" data-page-next>다음 쪽</a></p>{{end}}
+{{end}}
+{{end}}

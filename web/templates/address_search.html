@@ -1,0 +1,25 @@
+{{define "content"}}
+{{with .Addr}}
+<h1>주소 검색</h1>
+<p><a href="/accounts/{{.ID}}">계정 요약</a> · <a href="/accounts/{{.ID}}/addresses?branch=0">입금 주소</a> · <a href="/accounts/{{.ID}}/addresses?branch=1">잔돈 주소</a></p>
+{{end}}
+{{if .Error}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
+{{with .Addr}}{{template "addrsearchform" .}}{{end}}
+{{with .Search}}
+{{if .NotMine}}
+<p data-search-result="true" data-not-mine="true">{{.Text}}</p>
+{{else}}
+<div data-search-result="true" data-branch="{{.Branch}}" data-index="{{.Index}}">
+<p>{{.Text}}</p>
+{{if .OutOfKeep}}
+<form method="post" action="/accounts/{{$.Addr.ID}}/addresses/extend">
+<input type="hidden" name="branch" value="{{.Branch}}">
+<input type="hidden" name="index" value="{{.Index}}">
+<input type="hidden" name="address" value="{{.Address}}">
+<button type="submit">범위를 넓혀 동기화</button>
+</form>
+{{end}}
+</div>
+{{end}}
+{{end}}
+{{end}}

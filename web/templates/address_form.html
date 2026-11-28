@@ -1,0 +1,8 @@
+{{define "addrsearchform"}}
+<form method="get" action="/accounts/{{.ID}}/addresses/search" autocomplete="off">
+<label>주소 검색
+<input type="text" name="q" value="" maxlength="100" autocomplete="off" spellcheck="false" required>
+</label>
+<button type="submit">찾기</button>
+</form>
+{{end}}

@@ -46,6 +46,7 @@ type SyncState struct {
 	KeepEnd       [2]int
 	WindowEnd     [2]int
 	Backfill      *Backfill
+	PendingKeep   [2]*int // 주소 검색이 요청한 보관 범위 끝(6.5.10절). 없으면 nil
 	FirstSyncedAt *string
 	LastError     *string
 }
@@ -55,12 +56,13 @@ func GetSyncState(ctx context.Context, db *sql.DB, accountID int64) (SyncState, 
 	s := SyncState{AccountID: accountID}
 	var from, to [2]sql.NullInt64
 	var bfc, bft sql.NullInt64
+	var pend [2]sql.NullInt64
 	var hash, first, lastErr sql.NullString
 	err := db.QueryRowContext(ctx, `SELECT cursor_height, cursor_hash, keep_end_0, keep_end_1,
   window_end_0, window_end_1, bf_from_0, bf_to_0, bf_from_1, bf_to_1, bf_cursor_height, bf_target_height,
-  first_synced_at, last_error FROM sync_state WHERE account_id = ?`, accountID).Scan(
+  pending_keep_0, pending_keep_1, first_synced_at, last_error FROM sync_state WHERE account_id = ?`, accountID).Scan(
 		&s.CursorHeight, &hash, &s.KeepEnd[0], &s.KeepEnd[1], &s.WindowEnd[0], &s.WindowEnd[1],
-		&from[0], &to[0], &from[1], &to[1], &bfc, &bft, &first, &lastErr)
+		&from[0], &to[0], &from[1], &to[1], &bfc, &bft, &pend[0], &pend[1], &first, &lastErr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SyncState{}, ErrNotFound
 	}
@@ -69,6 +71,12 @@ func GetSyncState(ctx context.Context, db *sql.DB, accountID int64) (SyncState, 
 	}
 	if hash.Valid {
 		s.CursorHash = &hash.String
+	}
+	for b := 0; b < 2; b++ {
+		if pend[b].Valid {
+			v := int(pend[b].Int64)
+			s.PendingKeep[b] = &v
+		}
 	}
 	if first.Valid {
 		s.FirstSyncedAt = &first.String
@@ -795,6 +803,7 @@ type UTXO struct {
 	Branch, Index      int
 	BlockHeight        *int64
 	SpentByMempoolTxID *string
+	LockedByDraftID    *int64 // draft_inputs의 active = 1 행이 있으면 그 초안 번호
 }
 
 // ListUTXOs는 아직 쓰지 않은 출력과 멤풀이 쓰는 중인 출력을 돌려준다(규격 5.4절 순서).
@@ -807,21 +816,20 @@ type queryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-func listUTXOs(ctx context.Context, db queryer, accountID int64) ([]UTXO, error) {
-	rows, err := db.QueryContext(ctx, `SELECT u.txid, u.vout, u.value_sats, u.address, u.branch, u.idx, u.block_height, s.spend_txid
+// utxoSelect는 UTXO 행을 읽는 SELECT와 FROM이다. 초안이 잡은 출력(active = 1)은 부분 유일 색인 덕에 많아야 한 행이다.
+const utxoSelect = `SELECT u.txid, u.vout, u.value_sats, u.address, u.branch, u.idx, u.block_height, s.spend_txid,
+  (SELECT di.draft_id FROM draft_inputs di WHERE di.account_id = u.account_id AND di.txid = u.txid AND di.vout = u.vout AND di.active = 1)
 FROM utxos u LEFT JOIN spends s ON s.account_id = u.account_id AND s.prev_txid = u.txid AND s.prev_vout = u.vout
-WHERE u.account_id = ? AND (s.prev_txid IS NULL OR s.block_height IS NULL)
-ORDER BY (u.block_height IS NOT NULL), u.block_height DESC, u.txid, u.vout`, accountID)
-	if err != nil {
-		return nil, fmt.Errorf("UTXO를 읽지 못했다: %w", err)
-	}
+`
+
+func scanUTXOs(rows *sql.Rows) ([]UTXO, error) {
 	defer rows.Close()
 	out := []UTXO{}
 	for rows.Next() {
 		var u UTXO
-		var h sql.NullInt64
+		var h, lock sql.NullInt64
 		var sp sql.NullString
-		if err := rows.Scan(&u.TxID, &u.Vout, &u.ValueSats, &u.Address, &u.Branch, &u.Index, &h, &sp); err != nil {
+		if err := rows.Scan(&u.TxID, &u.Vout, &u.ValueSats, &u.Address, &u.Branch, &u.Index, &h, &sp, &lock); err != nil {
 			return nil, fmt.Errorf("UTXO를 읽지 못했다: %w", err)
 		}
 		if h.Valid {
@@ -830,12 +838,51 @@ ORDER BY (u.block_height IS NOT NULL), u.block_height DESC, u.txid, u.vout`, acc
 		if sp.Valid {
 			u.SpentByMempoolTxID = &sp.String
 		}
+		if lock.Valid {
+			u.LockedByDraftID = &lock.Int64
+		}
 		out = append(out, u)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("UTXO를 읽지 못했다: %w", err)
 	}
 	return out, nil
+}
+
+func listUTXOs(ctx context.Context, db queryer, accountID int64) ([]UTXO, error) {
+	rows, err := db.QueryContext(ctx, utxoSelect+`WHERE u.account_id = ? AND (s.prev_txid IS NULL OR s.block_height IS NULL)
+ORDER BY (u.block_height IS NOT NULL), u.block_height DESC, u.txid, u.vout`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("UTXO를 읽지 못했다: %w", err)
+	}
+	return scanUTXOs(rows)
+}
+
+// ListBelowAtCursor는 아직 쓰지 않은 출력(spends 행이 없는 것, 4.3절) 가운데 value_sats가 limit 미만인 것을
+// 금액이 큰 순, 같으면 txid, vout 오름차순으로 돌려준다. cursor_height와 같은 시점이다.
+func ListBelowAtCursor(ctx context.Context, db *sql.DB, accountID, limit int64) (int64, []UTXO, error) {
+	return readAtCursor(ctx, db, accountID, func(ctx context.Context, q queryer, id int64) ([]UTXO, error) {
+		rows, err := q.QueryContext(ctx, utxoSelect+`WHERE u.account_id = ? AND s.prev_txid IS NULL AND u.value_sats < ?
+ORDER BY u.value_sats DESC, u.txid, u.vout`, id, limit)
+		if err != nil {
+			return nil, fmt.Errorf("UTXO를 읽지 못했다: %w", err)
+		}
+		return scanUTXOs(rows)
+	})
+}
+
+// ListReusedAtCursor는 utxos 행이 (쓴 것 포함) 둘 이상인 주소의 아직 쓰지 않은 출력을 돌려준다. 주소별로
+// 모으는 일과 순서는 부르는 쪽 몫이다. 순서는 주소, 금액이 큰 순, txid, vout이다.
+func ListReusedAtCursor(ctx context.Context, db *sql.DB, accountID int64) (int64, []UTXO, error) {
+	return readAtCursor(ctx, db, accountID, func(ctx context.Context, q queryer, id int64) ([]UTXO, error) {
+		rows, err := q.QueryContext(ctx, utxoSelect+`WHERE u.account_id = ? AND s.prev_txid IS NULL
+  AND (SELECT count(*) FROM utxos x WHERE x.account_id = u.account_id AND x.address = u.address) >= 2
+ORDER BY u.address, u.value_sats DESC, u.txid, u.vout`, id)
+		if err != nil {
+			return nil, fmt.Errorf("UTXO를 읽지 못했다: %w", err)
+		}
+		return scanUTXOs(rows)
+	})
 }
 
 // TxRow는 거래 목록의 한 행이다.
@@ -1101,4 +1148,94 @@ LIMIT ?`, limit)
 		return nil, fmt.Errorf("최근 거래를 읽지 못했다: %w", err)
 	}
 	return out, nil
+}
+
+// SetPendingKeep은 pending_keep_b = max(COALESCE(pending_keep_b, -1), index)를 한 문장으로 저장한다(규격 6.5.10절).
+// 갈래 b는 0 또는 1이다. 계정의 sync_state 행이 없으면 ErrNotFound.
+func SetPendingKeep(ctx context.Context, db *sql.DB, accountID int64, branch, index int) error {
+	var q string
+	switch branch {
+	case 0:
+		q = `UPDATE sync_state SET pending_keep_0 = max(COALESCE(pending_keep_0, -1), ?), updated_at = ? WHERE account_id = ?`
+	case 1:
+		q = `UPDATE sync_state SET pending_keep_1 = max(COALESCE(pending_keep_1, -1), ?), updated_at = ? WHERE account_id = ?`
+	default:
+		return fmt.Errorf("갈래가 0이나 1이 아니다")
+	}
+	res, err := db.ExecContext(ctx, q, index, nowUTC(), accountID)
+	if err != nil {
+		return fmt.Errorf("보관 범위 요청을 저장하지 못했다: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("보관 범위 요청을 저장하지 못했다: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// PendingKeepResult는 6.5.3절 3단계를 적용하는 입력이다.
+type PendingKeepResult struct {
+	AccountID    int64
+	Seen         [2]*int // 실행 시작 때 읽은 pending_keep. 이 값과 같을 때만 비운다
+	KeepEnd      [2]int
+	WindowEnd    [2]int
+	NewAddresses []NewAddress
+	Backfill     *Backfill // nil이면 bf_*를 건드리지 않는다
+}
+
+// ApplyPendingKeep은 한 트랜잭션으로 keep_end와 window_end를 늘리고, 늘어난 번호의 주소를 주소 표에 더하고
+// (used는 지금 utxos 기준), 되짚기 상태를 적고, pending_keep_b를 «읽은 값과 같을 때만» NULL로 비운다.
+// 그사이 SetPendingKeep이 더 큰 값을 넣었으면 남아 다음 실행이 반영한다.
+func ApplyPendingKeep(ctx context.Context, db *sql.DB, p PendingKeepResult) error {
+	wrap := func(err error) error { return fmt.Errorf("보관 범위 요청을 반영하지 못했다: %w", err) }
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return wrap(err)
+	}
+	defer tx.Rollback()
+	now := nowUTC()
+	if err := insertNewAddresses(ctx, tx, p.AccountID, p.NewAddresses, now); err != nil {
+		return err
+	}
+	for _, a := range p.NewAddresses {
+		if _, err := tx.ExecContext(ctx, `UPDATE addresses SET used = CASE WHEN EXISTS
+  (SELECT 1 FROM utxos u WHERE u.account_id = addresses.account_id AND u.address = addresses.address) THEN 1 ELSE 0 END
+WHERE account_id = ? AND branch = ? AND idx = ?`, p.AccountID, a.Branch, a.Index); err != nil {
+			return wrap(err)
+		}
+	}
+	if err := execOne(ctx, tx, `UPDATE sync_state SET
+  keep_end_0 = max(keep_end_0, ?), keep_end_1 = max(keep_end_1, ?),
+  window_end_0 = max(window_end_0, ?), window_end_1 = max(window_end_1, ?),
+  updated_at = ? WHERE account_id = ?`,
+		p.KeepEnd[0], p.KeepEnd[1], p.WindowEnd[0], p.WindowEnd[1], now, p.AccountID); err != nil {
+		return wrap(err)
+	}
+	if bf := p.Backfill; bf != nil {
+		if err := execOne(ctx, tx, `UPDATE sync_state SET bf_from_0 = ?, bf_to_0 = ?, bf_from_1 = ?, bf_to_1 = ?,
+  bf_cursor_height = ?, bf_target_height = ? WHERE account_id = ?`,
+			nullInt(bf.From[0]), nullInt(bf.To[0]), nullInt(bf.From[1]), nullInt(bf.To[1]),
+			bf.CursorHeight, bf.TargetHeight, p.AccountID); err != nil {
+			return wrap(err)
+		}
+	}
+	clear := [2]string{
+		`UPDATE sync_state SET pending_keep_0 = NULL WHERE account_id = ? AND pending_keep_0 = ?`,
+		`UPDATE sync_state SET pending_keep_1 = NULL WHERE account_id = ? AND pending_keep_1 = ?`,
+	}
+	for b := 0; b < 2; b++ {
+		if p.Seen[b] == nil {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, clear[b], p.AccountID, *p.Seen[b]); err != nil {
+			return wrap(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return wrap(err)
+	}
+	return nil
 }

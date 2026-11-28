@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/btcsuite/btcd/btcutil/base58"
 
@@ -67,6 +68,7 @@ type acctCore struct {
 	short    bool   // deriveaddresses가 9개만 돌려준다
 	failCode int    // fail일 때 돌려줄 코어 오류 코드(0이면 -5)
 	descs    []string
+	delay    time.Duration // deriveaddresses마다 기다린다
 }
 
 func newAcctCore(t *testing.T) *acctCore {
@@ -87,7 +89,7 @@ func (c *acctCore) serve2(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(buf.Bytes(), &q)
 	c.mu2.Lock()
-	hasPriv, fail, short, failCode := c.hasPriv, c.fail, c.short, c.failCode
+	hasPriv, fail, short, failCode, delay := c.hasPriv, c.fail, c.short, c.failCode, c.delay
 	var desc string
 	if len(q.Params) > 0 {
 		_ = json.Unmarshal(q.Params[0], &desc)
@@ -109,6 +111,13 @@ func (c *acctCore) serve2(w http.ResponseWriter, r *http.Request) {
 		// 실제 코어처럼 문구에 넘겨받은 descriptor(키)를 담는다.
 		msg, _ := json.Marshal("fake core failure: key '" + desc + "' is not valid")
 		_, _ = fmt.Fprintf(w, `{"result":null,"error":{"code":%d,"message":%s},"id":1}`, failCode, msg)
+	case q.Method == "validateaddress":
+		c.mu.Lock()
+		c.calls[q.Method]++
+		c.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"result":{"isvalid":%t,"address":%q},"error":null,"id":1}`,
+			strings.HasPrefix(strings.ToLower(desc), "fake"), strings.ToLower(desc))
 	case q.Method == "getdescriptorinfo":
 		c.mu.Lock()
 		c.calls[q.Method]++
@@ -117,6 +126,7 @@ func (c *acctCore) serve2(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"result":{"descriptor":%q,"checksum":"abcdefgh","isrange":true,"issolvable":true,"hasprivatekeys":%t},"error":null,"id":1}`,
 			desc+"#abcdefgh", hasPriv)
 	case q.Method == "deriveaddresses":
+		time.Sleep(delay)
 		c.mu.Lock()
 		c.calls[q.Method]++
 		c.mu.Unlock()

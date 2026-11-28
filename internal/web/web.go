@@ -78,6 +78,8 @@ type server struct {
 	nodeCache  nodeCache
 	sync       *syncer.Worker
 	deleteWait time.Duration // 6.4.7절 2단계의 기다리는 시간. 테스트에서 바꾼다
+
+	afterPendingSaved func() // 테스트용: 주소 넓히기에서 pending_keep을 저장한 직후, 동기화를 요청하기 전에 부른다
 }
 
 func newServer(o Options) (*server, error) {
@@ -117,10 +119,16 @@ func newServer(o Options) (*server, error) {
 			BatchBlocks: o.ScanBatchBlocks, BatchPause: time.Duration(o.ScanBatchPauseMs) * time.Millisecond,
 			Node: SyncNodeFactory(o.DB, o.Secrets)})
 	}
-	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync"} {
+	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync", "addresses", "address_search", "utxos", "utxo_check"} {
 		files := []string{"templates/layout.html", "templates/" + name + ".html"}
 		if name == "dashboard" {
 			files = append(files, "templates/sync_fragment.html", "templates/node_fragment.html")
+		}
+		if name == "addresses" || name == "address_search" {
+			files = append(files, "templates/address_form.html")
+		}
+		if name == "utxos" || name == "utxo_check" {
+			files = append(files, "templates/utxo_row.html")
 		}
 		if name == "sync" {
 			files = append(files, "templates/sync_fragment.html")
@@ -176,6 +184,11 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /accounts/new", page(s.protect(s.accountNewGet)))
 	mux.Handle("POST /accounts", cop.Handler(page(s.protect(s.accountPost))))
 	mux.Handle("GET /accounts/{id}", page(s.protect(s.accountGet)))
+	mux.Handle("GET /accounts/{id}/addresses", page(s.protect(s.addressesGet)))
+	mux.Handle("GET /accounts/{id}/addresses/search", page(s.protect(s.addressSearchGet)))
+	mux.Handle("GET /accounts/{id}/utxos", page(s.protect(s.utxosGet)))
+	mux.Handle("GET /accounts/{id}/utxos/check", page(s.protect(s.utxoCheckGet)))
+	mux.Handle("POST /accounts/{id}/addresses/extend", cop.Handler(page(s.protect(s.addressExtendPost))))
 	mux.Handle("POST /accounts/{id}/delete", cop.Handler(page(s.protect(s.accountDelete))))
 	mux.Handle("POST /accounts/{id}/sync", cop.Handler(page(s.protect(s.accountSyncPost))))
 	mux.Handle("POST /accounts/{id}/sync/cancel", cop.Handler(page(s.protect(s.accountSyncCancelPost))))
@@ -284,6 +297,9 @@ type pageData struct {
 	Acct     *accountView
 	Stale    bool // 노드에 연결하지 못했다(6.3.4절)
 	Sync     *syncView
+	Addr     *addrPage
+	Search   *searchView
+	Utxo     *utxoPage
 }
 
 func (s *server) render(w http.ResponseWriter, status int, name string, d pageData) {

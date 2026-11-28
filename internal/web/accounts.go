@@ -623,12 +623,15 @@ type apiAccount struct {
 	CreatedAt string `json:"created_at"`
 }
 
+// canSend는 계정 객체의 can_send다. 레거시 계정은 보내지 못한다(2.1절).
+func canSend(a store.Account) bool { return a.ScriptType != account.Legacy }
+
 func toAPIAccount(a store.Account, state string) apiAccount {
 	o := apiAccount{
 		ID: a.ID, Label: a.Label, ScriptType: a.ScriptType, Xpub: a.Xpub,
 		MasterFingerprint: a.MasterFingerprint, AccountPath: a.AccountPath,
 		Descriptors: apiPair[string]{a.DescExternal, a.DescInternal},
-		CanSend:     a.ScriptType != account.Legacy, CreatedAt: a.CreatedAt,
+		CanSend:     canSend(a), CreatedAt: a.CreatedAt,
 	}
 	o.Balance.Confirmed, o.Balance.Unconfirmed, o.Balance.Total =
 		a.Balance.ConfirmedSats, a.Balance.UnconfirmedSats, a.Balance.TotalSats

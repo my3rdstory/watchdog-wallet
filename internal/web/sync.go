@@ -320,7 +320,8 @@ func (s *server) apiUTXOs(w http.ResponseWriter, r *http.Request) {
 	for _, u := range rows {
 		out = append(out, apiUTXO{TxID: u.TxID, Vout: u.Vout, ValueSats: u.ValueSats, Address: u.Address,
 			Branch: u.Branch, Index: u.Index, BlockHeight: u.BlockHeight,
-			Confirmations: confirmations(cursor, u.BlockHeight), SpentByMempoolTxID: u.SpentByMempoolTxID})
+			Confirmations: confirmations(cursor, u.BlockHeight), SpentByMempoolTxID: u.SpentByMempoolTxID,
+			LockedByDraftID: u.LockedByDraftID})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"utxos": out})
 }

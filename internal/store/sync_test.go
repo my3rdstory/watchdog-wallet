@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -992,5 +993,67 @@ VALUES(?,?,?,?,0,?,'2020-01-01T00:00:00Z')`, acct, txid, h, net, net); err != ni
 	five, err := ListRecentTransactions(ctx, db, 5)
 	if err != nil || !reflect.DeepEqual(key(five), want[:5]) {
 		t.Fatalf("limit 5 = %v %v", key(five), err)
+	}
+}
+
+func TestSetPendingKeepMax(t *testing.T) {
+	s, id, _ := syncFixture(t)
+	ctx := context.Background()
+	for _, idx := range []int{50, 30, 80, 80} {
+		if err := SetPendingKeep(ctx, s.DB(), id, 0, idx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, _ := GetSyncState(ctx, s.DB(), id)
+	if st.PendingKeep[0] == nil || *st.PendingKeep[0] != 80 || st.PendingKeep[1] != nil {
+		t.Fatalf("pending %v %v", st.PendingKeep[0], st.PendingKeep[1])
+	}
+	if err := SetPendingKeep(ctx, s.DB(), id, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = GetSyncState(ctx, s.DB(), id)
+	if st.PendingKeep[1] == nil || *st.PendingKeep[1] != 0 {
+		t.Fatal("0도 저장해야 한다")
+	}
+	if err := SetPendingKeep(ctx, s.DB(), 9999, 0, 5); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	if err := SetPendingKeep(ctx, s.DB(), id, 2, 5); err == nil {
+		t.Fatal("갈래 2를 받았다")
+	}
+}
+
+func TestApplyPendingKeepCompareAndClear(t *testing.T) {
+	s, id, _ := syncFixture(t)
+	ctx := context.Background()
+	seen := 40
+	if err := SetPendingKeep(ctx, s.DB(), id, 0, seen); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetPendingKeep(ctx, s.DB(), id, 0, 70); err != nil { // 스냅숏 뒤에 들어온 더 큰 값
+		t.Fatal(err)
+	}
+	added := []NewAddress{{Branch: 0, Index: 10, Address: "addr-x-10"}}
+	err := ApplyPendingKeep(ctx, s.DB(), PendingKeepResult{AccountID: id, Seen: [2]*int{&seen, nil},
+		KeepEnd: [2]int{10, 9}, WindowEnd: [2]int{999, 999}, NewAddresses: added})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := GetSyncState(ctx, s.DB(), id)
+	if st.PendingKeep[0] == nil || *st.PendingKeep[0] != 70 || st.KeepEnd[0] != 10 {
+		t.Fatalf("상태 %+v", st)
+	}
+	if n := count(t, s, `SELECT count(*) FROM addresses WHERE account_id=? AND branch=0 AND idx=10`, id); n != 1 {
+		t.Fatal("주소가 없다")
+	}
+	seen = 70
+	err = ApplyPendingKeep(ctx, s.DB(), PendingKeepResult{AccountID: id, Seen: [2]*int{&seen, nil},
+		KeepEnd: [2]int{10, 9}, WindowEnd: [2]int{999, 999}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ = GetSyncState(ctx, s.DB(), id)
+	if st.PendingKeep[0] != nil {
+		t.Fatal("같은 값이면 비워야 한다")
 	}
 }

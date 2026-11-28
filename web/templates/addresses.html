@@ -1,0 +1,15 @@
+{{define "content"}}
+{{with .Addr}}
+<h1>{{if eq .Branch 0}}입금 주소{{else}}잔돈 주소{{end}}</h1>
+<p><a href="/accounts/{{.ID}}">계정 요약</a> · <a href="/accounts/{{.ID}}/addresses?branch=0">입금 주소</a> · <a href="/accounts/{{.ID}}/addresses?branch=1">잔돈 주소</a></p>
+{{if $.Error}}<div id="form-error" role="alert">{{$.Error}}</div>{{end}}
+{{template "addrsearchform" .}}
+<table>
+<thead><tr><th>번호</th><th>주소</th><th>사용</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr data-address="{{.Address}}" data-index="{{.Index}}" data-used="{{.Used}}"><td>{{.Index}}</td><td><code>{{.Address}}</code></td><td>{{if .Used}}사용함{{else}}아직 안 씀{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+{{if .Next}}<p><a href="{{.Next}}" data-page-next>다음 쪽</a></p>{{end}}
+{{end}}
+{{end}}

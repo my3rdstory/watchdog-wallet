@@ -314,3 +314,71 @@ func DeleteAccount(ctx context.Context, db *sql.DB, id int64) error {
 	}
 	return nil
 }
+
+// CountAddresses는 갈래의 0번부터 keepEnd번까지 주소 표의 행 수다.
+func CountAddresses(ctx context.Context, db *sql.DB, accountID int64, branch, keepEnd int) (int, error) {
+	var n int
+	err := db.QueryRowContext(ctx,
+		`SELECT count(*) FROM addresses WHERE account_id = ? AND branch = ? AND idx <= ?`, accountID, branch, keepEnd).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("주소를 읽지 못했다: %w", err)
+	}
+	return n, nil
+}
+
+// ListAddressesPage는 갈래의 0번부터 keepEnd번까지 가운데 offset번째부터 limit개를 번호 오름차순으로 돌려준다.
+func ListAddressesPage(ctx context.Context, db *sql.DB, accountID int64, branch, keepEnd, limit, offset int) ([]AddressRow, error) {
+	rows, err := db.QueryContext(ctx,
+		`SELECT idx, address, used FROM addresses WHERE account_id = ? AND branch = ? AND idx <= ? ORDER BY idx LIMIT ? OFFSET ?`,
+		accountID, branch, keepEnd, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("주소를 읽지 못했다: %w", err)
+	}
+	defer rows.Close()
+	list := []AddressRow{}
+	for rows.Next() {
+		var r AddressRow
+		var used int
+		if err := rows.Scan(&r.Index, &r.Address, &used); err != nil {
+			return nil, fmt.Errorf("주소를 읽지 못했다: %w", err)
+		}
+		r.Used = used == 1
+		list = append(list, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("주소를 읽지 못했다: %w", err)
+	}
+	return list, nil
+}
+
+// AddressInfo는 주소 표에서 찾은 주소 하나와 그 주소의 아직 쓰지 않은 출력(4.3절)의 수와 합이다.
+type AddressInfo struct {
+	Branch, Index int
+	Used          bool
+	UnspentCount  int
+	UnspentSats   int64
+}
+
+// FindAddress는 계정의 주소 표에서 주소를 찾는다. 없으면 found가 false다.
+func FindAddress(ctx context.Context, db *sql.DB, accountID int64, address string) (info AddressInfo, found bool, err error) {
+	var used int
+	err = db.QueryRowContext(ctx,
+		`SELECT branch, idx, used FROM addresses WHERE account_id = ? AND address = ?`, accountID, address).
+		Scan(&info.Branch, &info.Index, &used)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AddressInfo{}, false, nil
+	}
+	if err != nil {
+		return AddressInfo{}, false, fmt.Errorf("주소를 읽지 못했다: %w", err)
+	}
+	info.Used = used == 1
+	err = db.QueryRowContext(ctx,
+		`SELECT count(*), COALESCE(sum(u.value_sats), 0) FROM utxos u
+		 WHERE u.account_id = ? AND u.address = ?
+		   AND NOT EXISTS (SELECT 1 FROM spends s WHERE s.account_id = u.account_id AND s.prev_txid = u.txid AND s.prev_vout = u.vout)`,
+		accountID, address).Scan(&info.UnspentCount, &info.UnspentSats)
+	if err != nil {
+		return AddressInfo{}, false, fmt.Errorf("주소의 출력을 읽지 못했다: %w", err)
+	}
+	return info, true, nil
+}
