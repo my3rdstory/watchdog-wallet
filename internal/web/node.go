@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -54,6 +55,12 @@ type nodeStatus struct {
 // ProgressPercent는 검증 진행률을 백분율 문구로 만든다.
 func (n nodeStatus) ProgressPercent() string {
 	return strconv.FormatFloat(n.Progress*100, 'f', 2, 64) + "%"
+}
+
+// AttemptedLocal은 마지막 시도 시각을 서버 현지 시간대로 보인다(4.1절).
+func (n nodeStatus) AttemptedLocal() string {
+	t := n.AttemptedAt
+	return localTime(&t)
 }
 
 // apiNode는 /api/status의 node 객체다. 키는 늘 모두 둔다(규격 5.5절).
@@ -255,4 +262,21 @@ func (s *server) nodeGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, http.StatusOK, "node", pageData{LoggedIn: true, Node: &st})
+}
+
+// nodeFragmentGet은 GET /fragments/node다. layout 없이 노드 요약 조각만 돌려준다.
+func (s *server) nodeFragmentGet(w http.ResponseWriter, r *http.Request) {
+	st, err := s.nodeState(r.Context())
+	if err != nil {
+		s.serverError(w, "노드 상태를 기다리지 못했다", err)
+		return
+	}
+	var buf bytes.Buffer
+	if err := s.fragments["node_fragment"].ExecuteTemplate(&buf, "node_fragment", &st); err != nil {
+		s.log.Error("조각을 그리지 못했다", "error", err)
+		http.Error(w, "서버 오류", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(buf.Bytes())
 }

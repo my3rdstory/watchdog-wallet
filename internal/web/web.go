@@ -21,7 +21,6 @@ import (
 	"watchdog-wallet/internal/auth"
 	"watchdog-wallet/internal/config"
 	"watchdog-wallet/internal/secret"
-	"watchdog-wallet/internal/store"
 	"watchdog-wallet/internal/syncer"
 	appweb "watchdog-wallet/web"
 )
@@ -120,6 +119,9 @@ func newServer(o Options) (*server, error) {
 	}
 	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync"} {
 		files := []string{"templates/layout.html", "templates/" + name + ".html"}
+		if name == "dashboard" {
+			files = append(files, "templates/sync_fragment.html", "templates/node_fragment.html")
+		}
 		if name == "sync" {
 			files = append(files, "templates/sync_fragment.html")
 		}
@@ -135,6 +137,11 @@ func newServer(o Options) (*server, error) {
 		return nil, err
 	}
 	s.fragments["sync_fragment"] = ft
+	nt, err := template.ParseFS(appweb.FS, "templates/node_fragment.html")
+	if err != nil {
+		return nil, err
+	}
+	s.fragments["node_fragment"] = nt
 	if s.static, err = fs.Sub(appweb.FS, "static"); err != nil {
 		return nil, err
 	}
@@ -175,6 +182,7 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("POST /sync/all", cop.Handler(page(s.protect(s.syncAllPost))))
 	mux.Handle("GET /sync", page(s.protect(s.syncGet)))
 	mux.Handle("GET /fragments/sync", page(s.protect(s.syncFragmentGet)))
+	mux.Handle("GET /fragments/node", page(s.protect(s.nodeFragmentGet)))
 	mux.Handle("GET /api/accounts/{id}/utxos", page(s.protect(s.apiUTXOs)))
 	mux.Handle("GET /api/accounts/{id}/transactions", page(s.protect(s.apiTransactions)))
 	mux.Handle("GET /api/sync/status", page(s.protect(s.apiSyncStatus)))
@@ -270,7 +278,7 @@ type pageData struct {
 	Node      *nodeStatus
 	BlankRPC  bool // 비밀값 검사에 걸렸다. RPC 폼의 모든 칸을 비워 그린다
 
-	Accounts []accountItem
+	Dash     *dashView
 	AcctForm *accountForm
 	NoRPC    bool // RPC 설정이 없다
 	Acct     *accountView
@@ -412,17 +420,22 @@ const (
 )
 
 func (s *server) index(w http.ResponseWriter, r *http.Request) {
-	list, err := store.ListAccounts(r.Context(), s.opts.DB)
+	dash, err := s.buildDashboard(r.Context())
 	if err != nil {
-		s.serverError(w, "계정 목록을 읽지 못했다", err)
+		s.serverError(w, "대시보드를 읽지 못했다", err)
 		return
 	}
-	items := make([]accountItem, 0, len(list))
-	for _, a := range list {
-		items = append(items, accountItem{ID: a.ID, Label: a.Label, ScriptName: scriptName(a.ScriptType),
-			ConfirmedSats: a.Balance.ConfirmedSats, TotalSats: a.Balance.TotalSats})
+	st, err := s.nodeState(r.Context())
+	if err != nil {
+		s.serverError(w, "노드 상태를 기다리지 못했다", err)
+		return
 	}
-	s.render(w, http.StatusOK, "dashboard", pageData{LoggedIn: true, Accounts: items, Stale: s.nodeUnreachable()})
+	sv, err := s.buildSyncView(r.Context())
+	if err != nil {
+		s.serverError(w, "동기화 상태를 읽지 못했다", err)
+		return
+	}
+	s.render(w, http.StatusOK, "dashboard", pageData{LoggedIn: true, Dash: dash, Node: &st, Sync: sv})
 }
 
 func (s *server) setupGet(w http.ResponseWriter, r *http.Request) {

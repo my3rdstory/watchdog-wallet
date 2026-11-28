@@ -866,3 +866,82 @@ func TestRollbackColumn(t *testing.T) {
 		}
 	}
 }
+
+func TestDashboardMarkers(t *testing.T) {
+	e := newAcctEnv(t, true)
+	id1 := syncAcct(t, e, 0)
+	id2 := syncAcct(t, e, 1)
+	seedChain(t, e, id1)
+	db := e.s.opts.DB
+	var addr string
+	if err := db.QueryRow(`SELECT address FROM addresses WHERE account_id=? AND branch=0 AND idx=0`, id2).Scan(&addr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO utxos(account_id,txid,vout,value_sats,address,branch,idx) VALUES(?,'tx0',0,1234,?,0,0)`, id2, addr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO transactions(account_id,txid,received_sats,sent_sats,net_sats,first_seen_at) VALUES(?,'tx0',1234,0,1234,'2020-01-01T00:00:00Z')`, id2); err != nil {
+		t.Fatal(err)
+	}
+	// 계정 1은 첫 동기화를 마쳤고, 계정 2는 아직이다.
+	if _, err := db.Exec(`UPDATE sync_state SET first_synced_at='2020-01-01T00:00:00.000000000Z', last_synced_at='2020-01-01T00:00:00.000000000Z' WHERE account_id=?`, id1); err != nil {
+		t.Fatal(err)
+	}
+	_, body := e.get("/")
+	row := func(id int64) string {
+		m := regexp.MustCompile(fmt.Sprintf(`<tr data-account-id="%d"[^>]*>.*`, id)).FindString(body)
+		if m == "" {
+			t.Fatalf("계정 %d 줄 없음\n%s", id, body)
+		}
+		return m
+	}
+	r1, r2 := row(id1), row(id2)
+	for _, w := range []string{`data-total-sats="8000"`, `data-confirmed-sats="8000"`, "0.00008000 BTC / 8,000 sats",
+		"0.00000000 BTC / 0 sats"} {
+		if !strings.Contains(r1, w) {
+			t.Errorf("계정 1 줄에 %q 없음: %s", w, r1)
+		}
+	}
+	for _, w := range []string{`data-total-sats="1234"`, `data-confirmed-sats="0"`, "0.00001234 BTC / 1,234 sats"} {
+		if !strings.Contains(r2, w) {
+			t.Errorf("계정 2 줄에 %q 없음: %s", w, r2)
+		}
+	}
+	if strings.Contains(r1, "첫 동기화 중") || strings.Contains(r1, "다시 수집 중") || !strings.Contains(r2, "첫 동기화 중, 잔액이 아직 모자랄 수 있다") {
+		t.Errorf("안내 문구가 조건과 다르다\n%s\n%s", r1, r2)
+	}
+	if strings.Contains(r1, "없음") || !strings.Contains(r2, "없음") {
+		t.Errorf("마지막 동기화 시각 표기\n%s\n%s", r1, r2)
+	}
+	if !strings.Contains(body, `data-dashboard-total-sats="9234"`) || !strings.Contains(body, "0.00009234 BTC / 9,234 sats") {
+		t.Errorf("합계 없음\n%s", body)
+	}
+	// 최근 거래: 미확인 tx0 먼저, 그다음 높이 11, 10.
+	var txids []string
+	for _, m := range regexp.MustCompile(`data-txid="([^"]*)"`).FindAllStringSubmatch(body, -1) {
+		txids = append(txids, m[1])
+	}
+	if strings.Join(txids, ",") != "tx0,tx2,tx1" {
+		t.Errorf("data-txid = %v", txids)
+	}
+	if strings.Contains(body, "http:") || strings.Contains(body, "https:") {
+		t.Error("바깥 주소")
+	}
+
+	// 다시 수집 중: 계정 1만 문구가 바뀐다.
+	if _, err := db.Exec(`INSERT INTO sync_runs(account_id, trigger, started_at, start_height, reorg_rollback_to) VALUES(?, 'auto', '2020-01-02T00:00:00Z', 0, -1)`, id1); err != nil {
+		t.Fatal(err)
+	}
+	_, body = e.get("/")
+	if !strings.Contains(row(id1), "다시 수집 중, 잔액이 아직 모자랄 수 있다") || strings.Contains(row(id2), "다시 수집 중") {
+		t.Errorf("다시 수집 문구\n%s", body)
+	}
+}
+
+func TestDashboardEmpty(t *testing.T) {
+	e := newAcctEnv(t, false)
+	_, body := e.get("/")
+	if !strings.Contains(body, "거래가 없다") || !strings.Contains(body, `data-dashboard-total-sats="0"`) || strings.Contains(body, "data-txid") {
+		t.Errorf("빈 대시보드\n%s", body)
+	}
+}

@@ -140,13 +140,14 @@ type syncAcctRow struct {
 }
 
 type syncView struct {
-	Notice   string
-	Running  string // 계정 이름과 진행률 문구, 없으면 "없음"
-	NextAuto string // 다음 자동 동기화 시각(UTC), 시작 전이면 빈 문자열
-	Every    string // HTMX 갱신 주기: 일꾼이 바쁘면 2s, 쉬면 10s(6.5.9절)
-	Queue    []syncQueueRow
-	Accounts []syncAcctRow
-	Runs     []syncRunRow
+	Notice    string
+	Running   string // 계정 이름과 진행률 문구, 없으면 "없음"
+	RunningID string // 도는 계정 ID(data-sync-running), 없으면 빈 값
+	NextAuto  string // 다음 자동 동기화 시각(UTC), 시작 전이면 빈 문자열
+	Every     string // HTMX 갱신 주기: 일꾼이 바쁘면 2s, 쉬면 10s(6.5.9절)
+	Queue     []syncQueueRow
+	Accounts  []syncAcctRow
+	Runs      []syncRunRow
 }
 
 // progressText는 6.5.9절의 진행률 문구다. 소수 첫째 자리까지 늘 한 자리로 쓴다.
@@ -203,6 +204,7 @@ func (s *server) buildSyncView(ctx context.Context) (*syncView, error) {
 		v.Every = "2s"
 	}
 	if st.Running != nil {
+		v.RunningID = strconv.FormatInt(st.Running.AccountID, 10)
 		if l, ok := labels[st.Running.AccountID]; ok {
 			v.Running = l + ": " + progressText(st.Running)
 		}

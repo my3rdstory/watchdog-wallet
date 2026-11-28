@@ -1063,3 +1063,42 @@ WHERE account_id = ? AND bf_target_height IS NOT NULL AND COALESCE(bf_cursor_hei
 	}
 	return nil
 }
+
+// RecentTx는 대시보드의 최근 거래 한 줄이다(규격 5.4절). 계정의 거래 묶음 하나가 한 줄이다.
+type RecentTx struct {
+	AccountID    int64
+	AccountLabel string
+	TxID         string
+	BlockHeight  *int64
+	NetSats      int64
+}
+
+// ListRecentTransactions는 deleting=0인 모든 계정의 거래 묶음을 미확인 먼저, 높이 큰 순,
+// 같은 높이는 거래 ID 오름차순, 같은 거래 ID는 계정 ID 오름차순으로 줄 세운 앞의 limit개를 돌려준다.
+func ListRecentTransactions(ctx context.Context, db *sql.DB, limit int) ([]RecentTx, error) {
+	rows, err := db.QueryContext(ctx, `SELECT t.account_id, a.label, t.txid, t.block_height, t.net_sats
+FROM transactions t JOIN accounts a ON a.id = t.account_id
+WHERE a.deleting = 0
+ORDER BY (t.block_height IS NOT NULL), t.block_height DESC, t.txid, t.account_id
+LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("최근 거래를 읽지 못했다: %w", err)
+	}
+	defer rows.Close()
+	out := []RecentTx{}
+	for rows.Next() {
+		var r RecentTx
+		var h sql.NullInt64
+		if err := rows.Scan(&r.AccountID, &r.AccountLabel, &r.TxID, &h, &r.NetSats); err != nil {
+			return nil, fmt.Errorf("최근 거래를 읽지 못했다: %w", err)
+		}
+		if h.Valid {
+			r.BlockHeight = &h.Int64
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("최근 거래를 읽지 못했다: %w", err)
+	}
+	return out, nil
+}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -32,13 +33,102 @@ type accountForm struct {
 	ScriptType string
 }
 
-// accountItem은 대시보드의 계정 한 줄이다.
-type accountItem struct {
+// dashAccount는 대시보드 계정 표의 한 줄이다. 잔액은 API와 같은 toAPIAccount 객체에서 온다.
+type dashAccount struct {
 	ID            int64
 	Label         string
 	ScriptName    string
 	ConfirmedSats int64
 	TotalSats     int64
+	Confirmed     string
+	Unconfirmed   string
+	FirstSynced   bool
+	LastSynced    string
+	Note          string // 잔액 옆 안내
+}
+
+// dashTx는 최근 거래 한 줄이다.
+type dashTx struct {
+	TxID    string
+	Account string
+	Height  string
+	Net     string
+}
+
+// dashView는 대시보드가 그리는 값이다.
+type dashView struct {
+	Accounts  []dashAccount
+	TotalSats int64
+	Total     string
+	Recent    []dashTx
+}
+
+const (
+	noteFirstSync    = "첫 동기화 중, 잔액이 아직 모자랄 수 있다"
+	noteRecollecting = "다시 수집 중, 잔액이 아직 모자랄 수 있다"
+)
+
+func btcAndSats(sats int64) string { return formatBTC(sats) + " / " + formatSats(sats) }
+
+// localTime은 저장한 UTC 시각 문자열(4.1절)을 서버 현지 시간대로 바꿔 보인다. 파싱하지 못하면 «없음»이다.
+func localTime(p *string) string {
+	if p == nil {
+		return "없음"
+	}
+	t, err := time.Parse(time.RFC3339Nano, *p)
+	if err != nil {
+		return "없음"
+	}
+	return t.In(time.Local).Format("2006-01-02 15:04:05 MST")
+}
+
+// buildDashboard는 대시보드의 값을 만든다. 계정 목록과 최근 거래를 읽는다.
+func (s *server) buildDashboard(ctx context.Context) (*dashView, error) {
+	list, err := store.ListAccounts(ctx, s.opts.DB)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(list))
+	for _, a := range list {
+		ids = append(ids, a.ID)
+	}
+	_, states := s.sync.Snapshot(ids)
+	v := &dashView{Accounts: []dashAccount{}}
+	for _, a := range list {
+		api := toAPIAccount(a, states[a.ID])
+		d := dashAccount{ID: a.ID, Label: a.Label, ScriptName: scriptName(a.ScriptType),
+			ConfirmedSats: api.Balance.Confirmed, TotalSats: api.Balance.Total,
+			Confirmed:   btcAndSats(api.Balance.Confirmed),
+			Unconfirmed: btcAndSats(api.Balance.Unconfirmed),
+			FirstSynced: api.Sync.FirstSyncDone, LastSynced: localTime(api.Sync.LastSyncedAt)}
+		if !d.FirstSynced {
+			d.Note = noteFirstSync
+		} else {
+			rc, err := store.Recollecting(ctx, s.opts.DB, a.ID)
+			if err != nil {
+				return nil, err
+			}
+			if rc {
+				d.Note = noteRecollecting
+			}
+		}
+		v.TotalSats += api.Balance.Total
+		v.Accounts = append(v.Accounts, d)
+	}
+	v.Total = btcAndSats(v.TotalSats)
+	recent, err := store.ListRecentTransactions(ctx, s.opts.DB, 5)
+	if err != nil {
+		return nil, err
+	}
+	v.Recent = []dashTx{}
+	for _, r := range recent {
+		h := "미확인"
+		if r.BlockHeight != nil {
+			h = strconv.FormatInt(*r.BlockHeight, 10)
+		}
+		v.Recent = append(v.Recent, dashTx{TxID: r.TxID, Account: r.AccountLabel, Height: h, Net: btcAndSats(r.NetSats)})
+	}
+	return v, nil
 }
 
 type addrRow struct {

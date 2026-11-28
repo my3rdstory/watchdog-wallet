@@ -934,3 +934,63 @@ func TestFinishRunTimeFormats(t *testing.T) {
 		})
 	}
 }
+
+func TestListRecentTransactions(t *testing.T) {
+	s := open(t, t.TempDir(), "regtest")
+	defer s.Close()
+	ctx := context.Background()
+	db := s.DB()
+	var ids [3]int64
+	for i, x := range []string{"tpub-r1", "tpub-r2", "tpub-r3"} {
+		id, err := InsertAccount(ctx, db, newAcct(x, "native_segwit"), addrs("e", 10), addrs("i", 10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = id
+	}
+	ins := func(acct int64, txid string, h any, net int64) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO transactions(account_id,txid,block_height,received_sats,sent_sats,net_sats,first_seen_at)
+VALUES(?,?,?,?,0,?,'2020-01-01T00:00:00Z')`, acct, txid, h, net, net); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins(ids[0], "bb", nil, 1)
+	ins(ids[0], "aa", nil, 2)
+	ins(ids[0], "dd", 10, 3)
+	ins(ids[1], "cc", 10, 4)
+	ins(ids[0], "same", 20, 5)
+	ins(ids[1], "same", 20, 6)
+	ins(ids[0], "old", 5, 7)
+	ins(ids[2], "gone", nil, 8) // deleting=1 계정
+	if _, err := db.Exec(`UPDATE accounts SET deleting = 1 WHERE id = ?`, ids[2]); err != nil {
+		t.Fatal(err)
+	}
+	key := func(rs []RecentTx) []string {
+		var o []string
+		for _, r := range rs {
+			o = append(o, fmt.Sprintf("%s/%d", r.TxID, r.AccountID))
+		}
+		return o
+	}
+	got, err := ListRecentTransactions(ctx, db, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		fmt.Sprintf("aa/%d", ids[0]), fmt.Sprintf("bb/%d", ids[0]),
+		fmt.Sprintf("same/%d", ids[0]), fmt.Sprintf("same/%d", ids[1]),
+		fmt.Sprintf("cc/%d", ids[1]), fmt.Sprintf("dd/%d", ids[0]),
+		fmt.Sprintf("old/%d", ids[0]),
+	}
+	if !reflect.DeepEqual(key(got), want) {
+		t.Fatalf("order = %v\nwant    %v", key(got), want)
+	}
+	if got[0].BlockHeight != nil || got[2].BlockHeight == nil || *got[2].BlockHeight != 20 || got[0].NetSats != 2 || got[0].AccountLabel == "" {
+		t.Errorf("fields = %+v", got)
+	}
+	five, err := ListRecentTransactions(ctx, db, 5)
+	if err != nil || !reflect.DeepEqual(key(five), want[:5]) {
+		t.Fatalf("limit 5 = %v %v", key(five), err)
+	}
+}
