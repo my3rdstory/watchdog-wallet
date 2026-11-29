@@ -77,7 +77,13 @@ type draftView struct {
 	FrameMS   int
 	Signed    bool // 상태가 signed
 	CanImport bool // 상태가 broadcast가 아니다
-	Compare   compareView
+	// 36장: testmempoolaccept의 가상 크기와 수수료(메모리에 있고 현재 txid와 맞을 때만), 이미 전파된 거래 표시
+	HasAccept    bool
+	AcceptVsize  int64
+	AcceptFee    amount
+	Already      bool
+	CanBroadcast bool // 상태가 signed
+	Compare      compareView
 }
 
 // compareView는 하드월렛 화면과 견줄 항목이다(규격 6.7.5절).
@@ -626,7 +632,16 @@ func (s *server) buildDraftView(ctx context.Context, d store.Draft) (*draftView,
 	}
 	if d.TxID != nil {
 		v.TxID = *d.TxID
+		if info, ok := s.bcast.get(d.ID, *d.TxID); ok {
+			switch {
+			case info.already && d.Status == store.DraftStatusBroadcast:
+				v.Already = true
+			case !info.already && d.Status == store.DraftStatusSigned:
+				v.HasAccept, v.AcceptVsize, v.AcceptFee = true, info.vsize, btcAndSats(info.fee)
+			}
+		}
 	}
+	v.CanBroadcast = d.Status == store.DraftStatusSigned
 	if d.BroadcastAt != nil {
 		v.BroadcastAt = localTime(d.BroadcastAt)
 	}
@@ -677,6 +692,9 @@ func (s *server) draftDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	acct, err := store.DeleteDraft(ctx, s.opts.DB, id)
+	if err == nil {
+		s.bcast.drop(id)
+	}
 	switch {
 	case errors.Is(err, store.ErrDraftNotFound):
 		http.NotFound(w, r)

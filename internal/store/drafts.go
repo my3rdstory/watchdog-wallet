@@ -600,3 +600,56 @@ func boolInt(b bool) int {
 	}
 	return 0
 }
+
+// MarkDraftBroadcast는 초안을 전파한 것으로 바꾼다(규격 6.7.9절 3단계, 6.7.8절 5단계 예외).
+// 한 트랜잭션에서 status를 broadcast로, signed_tx_hex, txid, broadcast_at, updated_at을 쓰고
+// 그 초안의 draft_inputs.active를 0으로 바꾼다. 조건은 status가 draft나 signed, unsigned_psbt가 있음,
+// 계정이 지우는 중이 아님이다.
+//
+// 호출자는 signedHex와 txid가 맞는 값임을 먼저 확인한다. 전파 경로(6.7.9절)는 저장된 signed_tx_hex와 txid를
+// 그대로 넘기고, sendrawtransaction이 돌려준 거래 ID가 저장된 txid와 같은지 먼저 견준다.
+// 예외 경로(6.7.8절 5단계)는 방금 검증한 hex와 txid를 넘긴다.
+//
+// 영향 행이 0이면 다시 읽어 이미 broadcast면 ErrDraftBroadcast(호출자는 303), PSBT가 없으면 ErrDraftNoPSBT,
+// 없거나 계정이 지우는 중이면 ErrDraftNotFound다. 이 경우 아무것도 바꾸지 않는다.
+func MarkDraftBroadcast(ctx context.Context, db *sql.DB, id int64, signedHex, txid string) error {
+	wrap := func(err error) error { return fmt.Errorf("전파한 초안으로 바꾸지 못했다: %w", err) }
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return wrap(err)
+	}
+	defer tx.Rollback()
+	now := nowUTC()
+	res, err := tx.ExecContext(ctx, `UPDATE drafts SET status = 'broadcast', signed_tx_hex = ?, txid = ?, broadcast_at = ?, updated_at = ?
+WHERE id = ? AND status IN ('draft', 'signed') AND unsigned_psbt IS NOT NULL
+  AND EXISTS (SELECT 1 FROM accounts a WHERE a.id = drafts.account_id AND a.deleting = 0)`,
+		signedHex, txid, now, now, id)
+	if err != nil {
+		return wrap(err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return wrap(err)
+	}
+	if n == 1 {
+		if _, err := tx.ExecContext(ctx, `UPDATE draft_inputs SET active = 0 WHERE draft_id = ?`, id); err != nil {
+			return wrap(err)
+		}
+		if err := tx.Commit(); err != nil {
+			return wrap(err)
+		}
+		return nil
+	}
+	tx.Rollback()
+	d, err := GetDraft(ctx, db, id)
+	if err != nil {
+		return err
+	}
+	if d.Status == DraftStatusBroadcast {
+		return ErrDraftBroadcast
+	}
+	if d.UnsignedPSBT == nil {
+		return ErrDraftNoPSBT
+	}
+	return wrap(errors.New("바뀐 행이 없다"))
+}

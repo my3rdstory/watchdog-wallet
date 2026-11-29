@@ -68,7 +68,8 @@
 <p><span id="bbqr-counter">1 / {{.BBQrCount}}</span> <button type="button" id="bbqr-toggle">일시정지</button></p>
 </div>
 </section>
-{{if .Signed}}<p id="draft-signed-note">검증을 마쳤다. 전파하기 전에 받는 주소와 금액을 다시 확인한다</p>{{end}}
+{{if .Signed}}<p id="draft-signed-note">검증을 마쳤다. 전파하기 전에 받는 주소와 금액을 다시 확인한다{{if .HasAccept}}</p>
+<p id="draft-accept">가상 크기 {{.AcceptVsize}} vB, 수수료 {{template "amount" .AcceptFee}}{{end}}</p>{{end}}
 {{if .CanImport}}<section id="import">
 <h2>서명본 들여오기</h2>
 <form method="post" action="/send/drafts/{{.ID}}/signed" enctype="multipart/form-data" id="signed-form">
@@ -90,9 +91,29 @@
 <script src="/static/js/qr-scan.js" defer></script>
 {{end}}<script src="/static/js/bbqr-player.js" defer></script>
 {{end}}
-<form method="post" action="/send/drafts/{{.ID}}/delete" data-confirm="이 초안을 지운다. 잡았던 UTXO와 주소가 풀린다. 계속하겠는가?">
+{{if .CanBroadcast}}<section id="broadcast">
+<h2>전파</h2>
+<form method="post" action="/send/drafts/{{.ID}}/broadcast" data-confirm="서명한 거래를 내 노드로 전파한다. 전파한 거래는 되돌릴 수 없다. 받는 주소와 금액을 다시 확인했는가?">
+<button type="submit">전파</button>
+</form>
+</section>
+{{end}}{{if eq .Status "broadcast"}}<section id="broadcasted">
+<h2>전파함</h2>
+{{if .Already}}<p id="draft-already">이미 전파된 거래다</p>
+{{end}}<div class="table-scroll">
+<table>
+<tbody>
+<tr><th scope="row">거래 ID</th><td><code id="draft-txid">{{.TxID}}</code></td></tr>
+<tr><th scope="row">전파 시각</th><td>{{.BroadcastAt}}</td></tr>
+</tbody>
+</table>
+</div>
+<p>내 노드의 거래 목록에서 확인한다: <a href="/accounts/{{.AccountID}}/transactions">거래 목록</a></p>
+</section>
+{{else}}<form method="post" action="/send/drafts/{{.ID}}/delete" data-confirm="이 초안을 지운다. 잡았던 UTXO와 주소가 풀린다. 계속하겠는가?">
 <button type="submit" class="secondary">초안 지우기</button>
 </form>
+{{end}}
 </section>
 {{end}}
 {{end}}

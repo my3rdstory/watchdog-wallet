@@ -631,3 +631,90 @@ func TestSaveSignedDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMarkDraftBroadcast(t *testing.T) {
+	s, acct := draftFixture(t)
+	ctx := context.Background()
+	addUTXO(t, s, acct, "b1", 0, 1000, h(1))
+	addUTXO(t, s, acct, "b2", 0, 2000, h(1))
+	id, err := CreateDraft(ctx, s.DB(), sendDraft(acct, din("b1", 0, 1000), din("b2", 0, 2000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSignedDraft(ctx, s.DB(), id, "aa", "tx1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkDraftBroadcast(ctx, s.DB(), id, "aa", "tx1"); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := GetDraft(ctx, s.DB(), id)
+	if d.Status != DraftStatusBroadcast || d.BroadcastAt == nil || *d.BroadcastAt == "" ||
+		*d.SignedTxHex != "aa" || *d.TxID != "tx1" || d.UpdatedAt != *d.BroadcastAt {
+		t.Fatalf("%+v", d)
+	}
+	for _, in := range d.Inputs {
+		if in.Active {
+			t.Fatalf("active가 남았다 %+v", in)
+		}
+	}
+	// 이미 전파됨: 구분 오류, broadcast_at 그대로
+	first := *d.BroadcastAt
+	if err := MarkDraftBroadcast(ctx, s.DB(), id, "bb", "tx9"); !errors.Is(err, ErrDraftBroadcast) {
+		t.Fatal(err)
+	}
+	d, _ = GetDraft(ctx, s.DB(), id)
+	if *d.BroadcastAt != first || *d.TxID != "tx1" || *d.SignedTxHex != "aa" {
+		t.Fatalf("바뀌었다 %+v", d)
+	}
+	// 회귀: 잠금에는 안 걸리지만 spends에 없는 동안 쓸 수 없다.
+	if m := spendableSet(t, s, acct); len(m) != 0 {
+		t.Fatalf("전파한 초안의 입력이 나온다 %v", m)
+	}
+	ok, err := AllSpendable(ctx, s.DB(), acct, []Outpoint{op("b1", 0)})
+	if err != nil || ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	var lock int
+	if err := s.DB().QueryRow(`SELECT count(*) FROM draft_inputs WHERE draft_id = ? AND active = 1`, id).Scan(&lock); err != nil || lock != 0 {
+		t.Fatalf("%d %v", lock, err)
+	}
+	if _, err := DeleteDraft(ctx, s.DB(), id); !errors.Is(err, ErrDraftBroadcast) {
+		t.Fatal(err)
+	}
+}
+
+func TestMarkDraftBroadcastFromDraftAndErrors(t *testing.T) {
+	s, acct := draftFixture(t)
+	ctx := context.Background()
+	addUTXO(t, s, acct, "c1", 0, 1000, h(1))
+	id, err := CreateDraft(ctx, s.DB(), sendDraft(acct, din("c1", 0, 1000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 예외 경로: draft에서 바로
+	if err := MarkDraftBroadcast(ctx, s.DB(), id, "dd", "tx5"); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := GetDraft(ctx, s.DB(), id)
+	if d.Status != DraftStatusBroadcast || *d.SignedTxHex != "dd" || *d.TxID != "tx5" || d.BroadcastAt == nil || d.Inputs[0].Active {
+		t.Fatalf("%+v", d)
+	}
+	if err := MarkDraftBroadcast(ctx, s.DB(), id+99, "dd", "tx5"); !errors.Is(err, ErrDraftNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`UPDATE drafts SET status='draft', unsigned_psbt=NULL, broadcast_at=NULL WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkDraftBroadcast(ctx, s.DB(), id, "dd", "tx5"); !errors.Is(err, ErrDraftNoPSBT) {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`UPDATE drafts SET unsigned_psbt='AAAA' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`UPDATE accounts SET deleting=1 WHERE id=?`, acct); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkDraftBroadcast(ctx, s.DB(), id, "dd", "tx5"); !errors.Is(err, ErrDraftNotFound) {
+		t.Fatal(err)
+	}
+}

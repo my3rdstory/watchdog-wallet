@@ -157,10 +157,8 @@ func TestSignedPayloadPSBTSuccess(t *testing.T) {
 	if e.countCalls("finalizepsbt") != 1 || e.countCalls("decoderawtransaction") != 1 {
 		t.Fatalf("RPC %v", e.rpcCalls())
 	}
-	for _, m := range e.rpcCalls() {
-		if m == "testmempoolaccept" || m == "sendrawtransaction" {
-			t.Fatalf("36장 몫의 RPC를 불렀다: %s", m)
-		}
+	if e.countCalls("testmempoolaccept") != 1 || e.countCalls("sendrawtransaction") != 0 {
+		t.Fatalf("RPC %v", e.rpcCalls())
 	}
 	r, page := e.getp(draftPath(id, ""))
 	wantStatus(t, "초안 화면", r, 200)

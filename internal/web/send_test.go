@@ -2,8 +2,10 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -37,6 +39,13 @@ type sendCore struct {
 	psbtCalls []string
 	rpcLog    []string          // 받은 RPC 이름 전부
 	updParams []json.RawMessage // utxoupdatepsbt가 받은 마지막 인자
+
+	// 36장: testmempoolaccept와 sendrawtransaction
+	mpReject   string   // 비어 있지 않으면 testmempoolaccept가 allowed 거짓과 이 reject-reason을 돌려준다
+	mpParams   []string // testmempoolaccept가 받은 params 전체(JSON 글자)
+	sendParams []string // sendrawtransaction이 받은 params 전체
+	onSend     func()   // sendrawtransaction을 받았을 때 응답 전에 부른다
+	sendTxID   string   // 비어 있지 않으면 sendrawtransaction이 이 거래 ID를 돌려준다
 }
 
 type fakePSBT struct {
@@ -219,6 +228,34 @@ func (c *sendCore) serve3(w http.ResponseWriter, r *http.Request) {
 		res := c.signedReply(q.Method, arg)
 		b, _ := json.Marshal(res)
 		out(`{"result":%s,"error":null,"id":1}`, b)
+	case q.Method == "testmempoolaccept" || q.Method == "sendrawtransaction":
+		c.mu3.Lock()
+		raw, _ := json.Marshal(q.Params)
+		reject, badID, onSend := c.mpReject, c.sendTxID, c.onSend
+		if q.Method == "testmempoolaccept" {
+			c.mpParams = append(c.mpParams, string(raw))
+		} else {
+			c.sendParams = append(c.sendParams, string(raw))
+		}
+		c.mu3.Unlock()
+		if q.Method == "sendrawtransaction" {
+			if onSend != nil {
+				onSend()
+			}
+			id := badID
+			if id == "" {
+				sum := sha256.Sum256([]byte(arg))
+				id = hex.EncodeToString(sum[:])
+			}
+			out(`{"result":%q,"error":null,"id":1}`, id)
+			break
+		}
+		if reject != "" {
+			b, _ := json.Marshal(reject)
+			out(`{"result":[{"txid":"x","allowed":false,"reject-reason":%s}],"error":null,"id":1}`, b)
+			break
+		}
+		out(`{"result":[{"txid":"x","allowed":true,"vsize":141,"fees":{"base":0.00000353}}],"error":null,"id":1}`)
 	case q.Method == "validateaddress":
 		ok := strings.HasPrefix(strings.ToLower(arg), "fake")
 		norm := strings.ToLower(arg) // 코어는 대문자 bech32를 소문자 주소로 돌려준다

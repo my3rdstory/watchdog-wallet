@@ -16,6 +16,7 @@ import (
 
 const (
 	msgSignedBroadcast = "이미 전파한 초안이라 서명본을 들여올 수 없다"
+	msgMempoolReject   = "testmempoolaccept가 거래를 받아들이지 않았다"
 	msgSignedBody      = "요청 본문을 읽지 못했다. 폼을 다시 열어 보낸다."
 
 	// signedMaxMemory는 multipart를 메모리에서만 읽는 상한이다. 본문 상한(1MiB)보다 커서 임시 파일이 생기지 않는다.
@@ -65,14 +66,14 @@ func (s *server) readSigned(w http.ResponseWriter, r *http.Request) (payload str
 	return payload, file, false, true
 }
 
-// draftRPCFail은 서명본 검증 중 RPC 실패를 502 문구로 그린다. hideCore이면 코어 문구를 싣지 않는다(5.2절 예외).
+// draftRPCFail은 초안 화면의 RPC 실패(서명본 검증, 전파)를 502 문구로 그린다. hideCore이면 코어 문구를 싣지 않는다(5.2절 예외).
 func (s *server) draftRPCFail(w http.ResponseWriter, ctx context.Context, d store.Draft, err error, hideCore bool) {
 	var ce *corerpc.Error
 	if !errors.As(err, &ce) {
-		s.serverError(w, "서명본 검증의 RPC가 실패했다", err)
+		s.serverError(w, "초안 화면의 RPC가 실패했다", err)
 		return
 	}
-	s.log.Warn("서명본 검증의 RPC가 실패했다", "method", ce.Method, "kind", ce.Kind.String(), "code", ce.Code)
+	s.log.Warn("초안 화면의 RPC가 실패했다", "method", ce.Method, "kind", ce.Kind.String(), "code", ce.Code)
 	text := ce.Error()
 	if hideCore {
 		text = rpcFailText(ce)
@@ -80,8 +81,8 @@ func (s *server) draftRPCFail(w http.ResponseWriter, ctx context.Context, d stor
 	s.renderDraft(w, ctx, http.StatusBadGateway, d, text)
 }
 
-// draftSignedPost는 POST /send/drafts/{id}/signed다(규격 6.7.8절 1~4단계와 6단계의 저장).
-// 5단계(testmempoolaccept)는 36장 몫이라 건너뛴다. 넣은 글은 응답과 로그 어디에도 되풀이하지 않는다.
+// draftSignedPost는 POST /send/drafts/{id}/signed다(규격 6.7.8절).
+// 넣은 글, 거래 ID, 코어 문구는 로그에 남기지 않는다.
 func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseAccountID(r.PathValue("id"))
 	if !ok {
@@ -172,10 +173,55 @@ func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch err := store.SaveSignedDraft(ctx, s.opts.DB, id, rawHex, tx.TxID); {
+	acc, err := cl.TestMempoolAccept(rctx, rawHex)
+	if err != nil {
+		s.draftRPCFail(w, ctx, d, err, false)
+		return
+	}
+	redirect := func() {
+		http.Redirect(w, r, "/send/drafts/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+	}
+	if !acc.Allowed {
+		if acc.RejectReason == "txn-already-in-mempool" || acc.RejectReason == "txn-already-known" {
+			sctx, scancel := context.WithTimeout(context.WithoutCancel(ctx), broadcastSaveTimeout)
+			defer scancel()
+			err := store.MarkDraftBroadcast(sctx, s.opts.DB, id, rawHex, tx.TxID)
+			if errors.Is(err, store.ErrDraftBroadcast) {
+				redirect()
+				return
+			}
+			if s.draftSaveFail(w, r, id, err, "초안을 전파함으로 바꾸지 못했다") {
+				return
+			}
+			s.bcast.put(id, bcastInfo{txid: tx.TxID, already: true})
+			s.sync.Request(d.AccountID, "broadcast")
+			redirect()
+			return
+		}
+		msg := msgMempoolReject
+		if acc.RejectReason != "" {
+			msg += ": " + acc.RejectReason
+		}
+		s.renderDraft(w, ctx, http.StatusBadRequest, d, msg)
+		return
+	}
+
+	err = store.SaveSignedDraft(ctx, s.opts.DB, id, rawHex, tx.TxID)
+	if s.draftSaveFail(w, r, id, err, "서명본을 저장하지 못했다") {
+		return
+	}
+	s.bcast.put(id, bcastInfo{txid: tx.TxID, vsize: acc.Vsize, fee: acc.FeeSats})
+	redirect()
+}
+
+// draftSaveFail은 SaveSignedDraft와 MarkDraftBroadcast의 오류를 응답으로 바꾼다. 오류가 없으면 거짓이고, 응답을 썼으면 참이다.
+func (s *server) draftSaveFail(w http.ResponseWriter, r *http.Request, id int64, err error, logMsg string) bool {
+	ctx := r.Context()
+	switch {
+	case err == nil:
+		return false
 	case errors.Is(err, store.ErrDraftNotFound):
 		http.NotFound(w, r)
-		return
 	case errors.Is(err, store.ErrDraftBroadcast), errors.Is(err, store.ErrDraftNoPSBT):
 		// 그사이 상태가 바뀌었다. 다시 읽은 초안으로 그려야 화면이 실제 상태를 보인다.
 		msg := msgSignedBroadcast
@@ -185,17 +231,15 @@ func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 		nd, gerr := store.GetDraft(ctx, s.opts.DB, id)
 		if errors.Is(gerr, store.ErrDraftNotFound) {
 			http.NotFound(w, r)
-			return
+			return true
 		}
 		if gerr != nil {
 			s.serverError(w, "초안을 읽지 못했다", gerr)
-			return
+			return true
 		}
 		s.renderDraft(w, ctx, http.StatusConflict, nd, msg)
-		return
-	case err != nil:
-		s.serverError(w, "서명본을 저장하지 못했다", err)
-		return
+	default:
+		s.serverError(w, logMsg, err)
 	}
-	http.Redirect(w, r, "/send/drafts/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+	return true
 }

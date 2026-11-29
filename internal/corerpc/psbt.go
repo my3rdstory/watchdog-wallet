@@ -331,3 +331,74 @@ func (c *Client) DecodePSBT(ctx context.Context, psbt string) (*DecodedPSBT, err
 	}
 	return d, nil
 }
+
+// MempoolAccept는 testmempoolaccept 결과의 첫 항목이다. Vsize와 FeeSats는 Allowed일 때만 뜻이 있다.
+type MempoolAccept struct {
+	TxID         string
+	Allowed      bool
+	Vsize        int64
+	FeeSats      int64
+	RejectReason string
+}
+
+// TestMempoolAccept는 `testmempoolaccept ["<hex>"]`를 부른다. maxfeerate 인자는 넘기지 않는다(규격 6.7.8절).
+// 오류 값에 hex를 넣지 않는다.
+func (c *Client) TestMempoolAccept(ctx context.Context, rawHex string) (*MempoolAccept, error) {
+	var r []struct {
+		TxID    string       `json:"txid"`
+		Allowed *bool        `json:"allowed"`
+		Vsize   *json.Number `json:"vsize"`
+		Fees    *struct {
+			Base json.Number `json:"base"`
+		} `json:"fees"`
+		RejectReason string `json:"reject-reason"`
+	}
+	if err := c.Call(ctx, "testmempoolaccept", []any{[]string{rawHex}}, &r); err != nil {
+		return nil, err
+	}
+	bad := func(msg string) error {
+		return &Error{Method: "testmempoolaccept", Kind: KindBadResponse, Err: errors.New(msg)}
+	}
+	if len(r) == 0 {
+		return nil, bad("결과 배열이 비었다")
+	}
+	x := r[0]
+	if x.Allowed == nil {
+		return nil, bad("allowed가 없다")
+	}
+	out := &MempoolAccept{TxID: x.TxID, Allowed: *x.Allowed, RejectReason: x.RejectReason}
+	if *x.Allowed {
+		if x.Vsize == nil || x.Fees == nil {
+			return nil, bad("vsize나 fees가 없다")
+		}
+		v, err := x.Vsize.Int64()
+		if err != nil {
+			return nil, bad("vsize 꼴이 맞지 않는다")
+		}
+		fee, err := ParseBTC(x.Fees.Base)
+		if err != nil {
+			return nil, bad("fees.base 꼴이 맞지 않는다")
+		}
+		out.Vsize, out.FeeSats = v, fee
+	}
+	return out, nil
+}
+
+// SendRawTransaction은 `sendrawtransaction <hex>`를 부른다. maxfeerate와 maxburnamount 인자는 넘기지 않는다.
+// 결과가 64자 16진수 문자열이 아니면 KindBadResponse다. 오류 값에 hex를 넣지 않는다.
+func (c *Client) SendRawTransaction(ctx context.Context, rawHex string) (string, error) {
+	var txid string
+	if err := c.Call(ctx, "sendrawtransaction", []any{rawHex}, &txid); err != nil {
+		return "", err
+	}
+	if len(txid) != 64 {
+		return "", &Error{Method: "sendrawtransaction", Kind: KindBadResponse, Err: errors.New("거래 ID 꼴이 맞지 않는다")}
+	}
+	for i := 0; i < len(txid); i++ {
+		ch := txid[i]
+		if !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f' || ch >= 'A' && ch <= 'F') {
+			return "", &Error{Method: "sendrawtransaction", Kind: KindBadResponse, Err: errors.New("거래 ID 꼴이 맞지 않는다")}
+		}
+	}
+	return txid, nil
+}

@@ -87,6 +87,8 @@ type server struct {
 	sendSem    chan struct{} // 버퍼 1짜리 세마포어. 잔돈 주소를 고르고 초안을 저장하는 구간(6.7.4절 1~7단계)을 한 번에 한 요청만 지나게 한다
 	deleteWait time.Duration // 6.4.7절 2단계의 기다리는 시간. 테스트에서 바꾼다
 
+	bcast bcastStore // 초안 ID별 testmempoolaccept 결과(메모리만, 프로세스를 다시 시작하면 사라진다)
+
 	afterPendingSaved func() // 테스트용: 주소 넓히기에서 pending_keep을 저장한 직후, 동기화를 요청하기 전에 부른다
 }
 
@@ -237,6 +239,7 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /send/drafts/{id}/qr.png", page(s.protect(s.draftQRGet)))
 	mux.Handle("GET /send/drafts/{id}/bbqr/{file}", page(s.protect(s.draftBBQrGet)))
 	mux.Handle("POST /send/drafts/{id}/signed", cop.Handler(page(s.protect(s.draftSignedPost))))
+	mux.Handle("POST /send/drafts/{id}/broadcast", cop.Handler(page(s.protect(s.draftBroadcast))))
 	mux.Handle("POST /send/drafts/{id}/delete", cop.Handler(page(s.protect(s.draftDelete))))
 	mux.Handle("GET /api/fee-rate", page(s.protect(s.apiFeeRate)))
 	mux.Handle("GET /api/drafts/{id}", page(s.protect(s.apiDraftGet)))
