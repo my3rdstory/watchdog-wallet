@@ -75,7 +75,7 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 | 코어 배포본을 받는 곳 | `~/watchdog-install/core/<판>/` |
 | 코어 | 실행 파일 `/usr/local/bin/bitcoind`, `bitcoin-cli`, 서비스 계정 `bitcoin`, 서비스 파일 `/etc/systemd/system/bitcoind.service`, 설정 파일 `/etc/bitcoin/bitcoin.conf`(0640 root:bitcoin), 데이터 폴더 `/var/lib/bitcoind`, RPC `127.0.0.1:8332` |
 | 코어 설정 | `server=1`, `prune=0`, `blockfilterindex=1`, `txindex=0`, `rpcbind=127.0.0.1`, `rpcallowip=127.0.0.1`, `rpcport=8332`, `rpccookieperms=group`, `rpcauth=watchdog:…` |
-| 작업 계정의 `bitcoin-cli` | 작업 계정을 `bitcoin` 그룹에 넣고, `~/.bitcoin/bitcoin.conf`에 `rpccookiefile=/var/lib/bitcoind/.cookie` 한 줄을 둔다. 쿠키 파일은 640 bitcoin:bitcoin. 다시 로그인한 뒤부터 인자 없는 `bitcoin-cli`가 메인넷 노드에 닿는다 |
+| 작업 계정의 `bitcoin-cli` | 작업 계정을 `bitcoin` 그룹에 넣고, `~/.bitcoin/bitcoin.conf`에 `rpccookiefile=/var/lib/bitcoind/.cookie` 한 줄을 둔다. 쿠키 파일은 640 bitcoin:bitcoin. 다시 로그인한 뒤부터 인자 없는 `bitcoin-cli`가 메인넷 노드에 연결된다 |
 | 와치독 월렛용 RPC | 사용자 `watchdog`, 비밀번호 파일 `~/.config/watchdog-wallet/rpc-mainnet.pass` (0600, 작업 계정 소유) |
 | 와치독 월렛 | 실행 파일 `/opt/watchdog-wallet/bin/watchdog-wallet`, 서비스 파일 `/etc/systemd/system/watchdog-wallet@.service`, 서비스 `watchdog-wallet@mainnet`, 앱 포트 `127.0.0.1:8780`, HTTPS 443(`tailscale serve`) |
 | 와치독 월렛 데이터 폴더 | `~/.local/share/watchdog-wallet/mainnet` (0700) |
@@ -312,7 +312,7 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
   2. I05의 2처럼 배포 빌드를 하고 `version`을 보인다.
   3. `plan wallet mainnet ~/watchdog-install/watchdog-wallet/bin/watchdog-wallet`의 출력을 보이고, 실행할 명령 `sudo ~/watchdog-install/setup.sh wallet mainnet ~/watchdog-install/watchdog-wallet/bin/watchdog-wallet`을 보인 뒤 멈춘다.
   - 직접 만든 빌드로 바꿀 때는 1, 2를 건너뛰고 사람이 말한 실행 파일 경로를 쓴다.
-- **사람이 멈추는 곳**: 다른 터미널 창에서 위 명령을 실행하고 `yes`를 입력한다. 바꾼 뒤 브라우저로 로그인, 잔액, 거래를 본다. 안 되면 옛 실행 파일로 같은 하위 명령을 다시 실행해 되돌린다. `setup.sh`는 바꾸기 전 실행 파일의 사본을 `/var/backups/watchdog-install/watchdog-wallet.<시각>`에 둔다. 에이전트는 그 경로를 `ls -t /var/backups/watchdog-install/`에서 찾아 되돌리는 명령을 보인다.
+- **사람이 멈추는 곳**: 다른 터미널 창에서 위 명령을 실행하고 `yes`를 입력한다. 바꾼 뒤 브라우저로 로그인, 잔액, 거래를 본다. 안 되면 옛 실행 파일로 같은 하위 명령을 다시 실행해 되돌린다. `setup.sh`는 바꾸기 전 실행 파일의 사본을 `/var/backups/watchdog-install/watchdog-wallet.<시각>`에 둔다. 에이전트는 그 경로를 가장 새 `setup-wallet-*.log`의 `기존 파일의 사본:` 줄에서 찾아 되돌리는 명령을 보인다.
 - **끝 확인**: 결과 줄이 `결과: 완료 (…)`, `/opt/watchdog-wallet/bin/watchdog-wallet version`이 새 판, `systemctl is-active watchdog-wallet@mainnet`이 `active`, `/healthz`가 `200`.
 
 ## O5 Tor

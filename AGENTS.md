@@ -91,7 +91,7 @@
 
 - `~/watchdog-dev` 안에서만 일한다: 작업 저장소 `watchdog-wallet/`, regtest 데이터 `regtest/`, 개발 인스턴스 데이터 `data/`, 수용 테스트 실행 폴더 `acceptance-runs/`.
 - 읽지도 고치지도 않는다: `~/watchdog-install`, `~/.local/share/watchdog-wallet`, `/var/lib/bitcoind`, `/opt/watchdog-wallet`, `/etc/systemd/system`, 서비스 `bitcoind`와 `watchdog-wallet@mainnet`. 포트 8332, 8780에 연결하지 않는다.
-- `bitcoin-cli`는 늘 `-regtest -datadir=$HOME/watchdog-dev/regtest`를 붙여 부른다. 붙이지 않으면 메인넷 노드에 닿는다.
+- `bitcoin-cli`는 늘 `-regtest -datadir=$HOME/watchdog-dev/regtest`를 붙여 부른다. 붙이지 않으면 메인넷 노드에 연결된다.
 - 포트: regtest RPC 18443, P2P 18444, 수용 테스트 인스턴스 18781, 개발 인스턴스 18791.
 
 ### 역할
