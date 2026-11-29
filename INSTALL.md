@@ -40,7 +40,7 @@
 ### setup.sh를 쓰는 법
 
 - 사람이 sudo로 실행하는 명령은 `sudo ~/watchdog-install/setup.sh <하위 명령> [인자]`뿐이다. 하위 명령은 `base`, `tailscale`, `core`, `wallet`, `tor`다. 예외는 사람이 직접 하는 재부팅 하나다.
-- **할 일 보이기**: 에이전트는 `~/watchdog-install/setup.sh plan <하위 명령> [인자]`를 sudo 없이 실행하고 그 출력을 그대로 보인다. `plan`은 시스템을 바꾸지 않는다. 출력은 할 일 목록과 «이 서버에서 … 가 할 일» 아래 단계마다의 판정(이미 돼 있다, 할 일, 건너뛴다, 확인하지 못함)이다. 에이전트가 스크립트를 읽어 따로 정리하지 않는다. `plan`이 `멈춤:` 줄로 끝나면 실행 명령을 보이지 않고 그 줄을 보이며 멈춘다. `주의:` 줄은 빠뜨리지 않고 보인다.
+- **할 일 보이기**: 에이전트는 `~/watchdog-install/setup.sh plan <하위 명령> [인자]`를 sudo 없이 실행하고 그 출력을 그대로 보인다. `plan`은 시스템을 바꾸지 않는다. 출력은 할 일 목록과 «이 서버에서 … 가 할 일» 아래 단계마다의 판정(이미 돼 있다, 할 일, 건너뛴다, 확인하지 못함)이다. 에이전트가 스크립트를 읽어 따로 정리하지 않는다. 출력의 마지막 줄(사람이 실행할 명령)에는 `~`가 펼친 경로로 찍힌다(`sudo /home/<계정>/watchdog-install/setup.sh base`). 이 파일의 `sudo ~/watchdog-install/setup.sh base`와 같은 명령이다. `plan`이 `멈춤:` 줄로 끝나면 실행 명령을 보이지 않고 그 줄을 보이며 멈춘다. `주의:` 줄은 빠뜨리지 않고 보인다.
 - **실행**: 사람은 에이전트와 다른 터미널 창에서 명령을 실행한다. `setup.sh`는 같은 목록을 다시 보이고 `위 일을 실행할까? 실행하려면 yes를 입력한다:`를 출력하고 입력을 기다린다. 사람이 목록을 읽고 `yes`를 입력해야 실행된다. 이 파일의 절차에서는 `--yes`를 붙이지 않는다.
 - **기록**: 실행할 때마다 `~/watchdog-install/logs/setup-<하위 명령>-<YYYYmmdd-HHMMSS>.log`(작업 계정 소유, 0600)가 생긴다. 화면의 줄과 하위 명령마다 정한 확인 값이 들어 있다. 비밀번호, `rpcauth` 줄, Tailscale 로그인 주소, onion 주소는 들어 있지 않다.
 - **결과 줄을 먼저 본다**: 사람이 끝났다고 하면 에이전트는 가장 새 기록의 결과 줄부터 본다.
@@ -73,6 +73,7 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 | Go | `/usr/local/go`(`setup.sh`에 적은 판과 해시), 경로 설정 `/etc/profile.d/watchdog-go.sh`(새 로그인부터) |
 | 코어 판 | bitcoincore.org의 가장 새 릴리스(`rc` 제외). 최소 판은 코어 29. 이미 돌고 있는 코어는 판을 바꾸지 않는다 |
 | 코어 배포본을 받는 곳 | `~/watchdog-install/core/<판>/` |
+| 서명자 공개 키 저장소(guix.sigs)를 받는 곳 | `~/watchdog-install/core/guix.sigs` |
 | 코어 | 실행 파일 `/usr/local/bin/bitcoind`, `bitcoin-cli`, 서비스 계정 `bitcoin`, 서비스 파일 `/etc/systemd/system/bitcoind.service`, 설정 파일 `/etc/bitcoin/bitcoin.conf`(0640 root:bitcoin), 데이터 폴더 `/var/lib/bitcoind`, RPC `127.0.0.1:8332` |
 | 코어 설정 | `server=1`, `prune=0`, `blockfilterindex=1`, `txindex=0`, `rpcbind=127.0.0.1`, `rpcallowip=127.0.0.1`, `rpcport=8332`, `rpccookieperms=group`, `rpcauth=watchdog:…` |
 | 작업 계정의 `bitcoin-cli` | 작업 계정을 `bitcoin` 그룹에 넣고, `~/.bitcoin/bitcoin.conf`에 `rpccookiefile=/var/lib/bitcoind/.cookie` 한 줄을 둔다. 쿠키 파일은 640 bitcoin:bitcoin. 다시 로그인한 뒤부터 인자 없는 `bitcoin-cli`가 메인넷 노드에 연결된다 |
@@ -160,7 +161,7 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 - **에이전트가 할 일**:
   1. 가장 새 판을 쓴다. 사람에게 고르게 하지 않는다. `https://bitcoincore.org/bin/`에서 가장 새 릴리스를 찾는다. 릴리스 후보(`rc`가 붙은 판)는 쓰지 않는다. 그 판이 무엇인지와, 와치독 월렛이 요구하는 최소 판(코어 29. 클론한 저장소나 스타터 키트의 `prd/01` 3.9절)을 채우는지를 사람에게 알리고 바로 2로 간다.
   2. `~/watchdog-install/core/<판>/`에 내 장비의 아키텍처에 맞는 `bitcoin-<판>-<아키텍처>-linux-gnu.tar.gz`, `SHA256SUMS`, `SHA256SUMS.asc`를 `https://bitcoincore.org/bin/bitcoin-core-<판>/`에서 받는다.
-  3. `SHA256SUMS.asc`에 서명한 키와 `https://github.com/bitcoin-core/guix.sigs`의 `builder-keys/`를 견줘 서명자 후보(이름과 키 지문)를 보이고 멈춘다.
+  3. `https://github.com/bitcoin-core/guix.sigs`를 `~/watchdog-install/core/guix.sigs`에 받고, `SHA256SUMS.asc`에 서명한 키와 그 `builder-keys/`를 견줘 서명자 후보(이름과 키 지문)를 보이고 멈춘다.
   4. 사람이 고른 서명자의 키만 들여와 `gpg --verify SHA256SUMS.asc SHA256SUMS`를 실행하고, `sha256sum --ignore-missing --check SHA256SUMS`를 실행한다. 두 출력에서 판정할 줄을 그대로 보이고 멈춘다.
 - **사람이 멈추는 곳**: 판은 고르지 않는다. 들여올 서명자를 고른다. 고른 서명자마다 `Good signature` 줄과 키 지문, 내 파일의 `OK` 줄을 직접 읽고 판정한다. 키가 신뢰 표시가 없다는 gpg 경고는 판정에 쓰지 않는다.
 - **끝 확인**: 고른 서명자 모두 `Good signature`, 받은 tar.gz의 줄이 `OK`, 사람이 통과라고 말함.
@@ -286,7 +287,7 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 - **목표**: 서비스 상태, 최근 로그, 디스크, 동기화를 보고, 필요하면 사람이 재부팅한다.
 - **사전 조건**: I04 `done`.
 - **에이전트가 할 일**:
-  1. `systemctl is-active bitcoind watchdog-wallet@mainnet tailscaled`, `journalctl -u watchdog-wallet@mainnet -n 50 --no-pager`, `df -h / /var/lib/bitcoind`, `free -h`, `uptime`, `bitcoin-cli getblockchaininfo | jq '{chain, blocks, headers, initialblockdownload}'`.
+  1. `systemctl is-active bitcoind watchdog-wallet@mainnet tailscaled`, `journalctl -u watchdog-wallet@mainnet -n 50 --no-pager` (읽히지 않으면 가장 새 `setup-wallet-*.log`의 저널 줄), `df -h / /var/lib/bitcoind`, `free -h`, `uptime`, `bitcoin-cli getblockchaininfo | jq '{chain, blocks, headers, initialblockdownload}'`.
   2. `test -f /var/run/reboot-required && echo 재부팅 필요`의 출력을 보인다.
   3. `ss -ltnH 'sport = :18443'`에 줄이 있으면 직접 만들기 갈래의 regtest 노드가 돌고 있는 것이다. 멈추지 않고, 사람이 실행할 명령 `bitcoin-cli -regtest -datadir=$HOME/watchdog-dev/regtest stop`을 보인다.
 - **사람이 멈추는 곳**: 재부팅이 필요하면 사람이 `sudo reboot`을 실행하고, 다시 접속해 «재부팅했어»라고 말한다. regtest 노드는 서비스가 아니라 재부팅 뒤 꺼져 있다.

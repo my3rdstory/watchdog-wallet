@@ -262,7 +262,7 @@ grep -c -a -F -f <(sed -n "s/^RPC_PASS='\(.*\)'\$/\1/p" acceptance/regtest.env) 
 - **사전 조건**: 공통 P1~P4. 그리고 `ls web/static/icons/`에 스타터 키트의 아이콘 PNG가 있다.
 - **읽을 PRD**: `PRD.md`, `prd/13`(6.9.1~6.9.4, 6.11), `prd/02`(4.2의 `tor_settings`), `prd/03`(설정 화면의 접속 안내와 Tor 칸, PWA 경로), `prd/04`(`/api/status`의 `tor`), `prd/01`(3.1의 `deploy/tor/`와 `web/static/`).
 - **만들 것**: `prd/13` 6.9.1~6.9.4의 앱 쪽 동작, 6.11.1~6.11.3. 아이콘은 스타터 키트의 `web/static/icons/`의 PNG(`prd/13` 6.11.1절이 정한 `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`와 apple-touch 180)을 그대로 쓴다. 새로 그리거나 바꾸지 않는다. 미리 캐시 목록에는 이 단계까지 있는 파일만 넣는다. `deploy/tor/watchdog-wallet.torrc.example`.
-- **만들지 않는 것**: `prd/13`의 상시 regtest 인스턴스(6.9.5절이 남아 있어도 만들지 않는다), `tailscale serve` 실행, Tor 설치(사람이 설치본에서 한다), QR 파일의 미리 캐시(S09), 아이콘 그리기.
+- **만들지 않는 것**: 상시 regtest 인스턴스(지금 PRD에 없다), `tailscale serve` 실행, Tor 설치(사람이 설치본에서 한다), QR 파일의 미리 캐시(S09), 아이콘 그리기.
 - **단계 끝 확인**:
   - Host 허용 목록, `.onion` 검사, manifest와 서비스 워커 응답의 단위 테스트가 통과한다.
   - `ss -ltnH 'sport = :18791'`이 `127.0.0.1:18791` 한 줄이다.
