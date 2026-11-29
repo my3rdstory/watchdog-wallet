@@ -255,7 +255,7 @@ func (c *sendCore) serve3(w http.ResponseWriter, r *http.Request) {
 			out(`{"result":[{"txid":"x","allowed":false,"reject-reason":%s}],"error":null,"id":1}`, b)
 			break
 		}
-		out(`{"result":[{"txid":"x","allowed":true,"vsize":141,"fees":{"base":0.00000353}}],"error":null,"id":1}`)
+		out(`{"result":[{"txid":"x","allowed":true,"vsize_bip141":141,"vsize":999,"fees":{"base":0.00000353}}],"error":null,"id":1}`)
 	case q.Method == "validateaddress":
 		ok := strings.HasPrefix(strings.ToLower(arg), "fake")
 		norm := strings.ToLower(arg) // 코어는 대문자 bech32를 소문자 주소로 돌려준다

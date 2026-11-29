@@ -57,7 +57,7 @@ func TestSendCreatePSBTFailureHidesAddress(t *testing.T) {
 	}
 }
 
-// 잠금을 잡은 요청이 있으면 다른 요청은 RPC 기한 안에 연결 실패 502로 끝나고, 잠금이 풀리면 다시 된다.
+// 잠금을 잡은 요청이 있으면 다른 요청은 RPC 기한 안에 503과 «다른 초안을 만드는 중이다…»로 같은 화면을 다시 그리고, 잠금이 풀리면 다시 된다(PRD 5.2절, 6.7.4절 1단계).
 func TestSendLockWaitHonorsDeadline(t *testing.T) {
 	e := newSendEnv(t)
 	e.utxo(t, e.native, 1, 0, 100000000, 10)
@@ -65,8 +65,11 @@ func TestSendLockWaitHonorsDeadline(t *testing.T) {
 	e.s.sendSem <- struct{}{}
 	start := time.Now()
 	r, body := e.postDraft(e.form(e.native, "30000000", "2.5"))
-	wantStatus(t, "잠금 대기", r, 502)
-	wantErrDiv(t, "잠금 대기", body, "연결 실패")
+	wantStatus(t, "잠금 대기", r, 503)
+	wantErrDiv(t, "잠금 대기", body, "다른 초안을 만드는 중이다. 잠시 뒤 다시 시도한다")
+	if strings.Contains(body, "연결 실패") {
+		t.Fatal("연결 실패 문구가 있다")
+	}
 	if time.Since(start) > 5*time.Second {
 		t.Fatal("기한이 듣지 않았다")
 	}

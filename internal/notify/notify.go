@@ -273,7 +273,8 @@ type outcome struct {
 func (n *Notifier) attempt(token, chatID, text string) outcome {
 	ctx, cancel := context.WithTimeout(context.Background(), n.timeout)
 	defer cancel()
-	form := url.Values{"chat_id": {chatID}, "text": {text}, "disable_web_page_preview": {"true"}}
+	// PRD 6.10.2절: 링크 미리보기는 link_preview_options로 끈다.
+	form := url.Values{"chat_id": {chatID}, "text": {text}, "link_preview_options": {`{"is_disabled":true}`}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.base+"/bot"+token+"/sendMessage", strings.NewReader(form.Encode()))
 	if err != nil {
 		return outcome{errKind: ErrNetwork, retry: true}

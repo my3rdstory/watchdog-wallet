@@ -2,10 +2,12 @@ package syncer
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
 
+	"watchdog-wallet/internal/corerpc"
 	"watchdog-wallet/internal/store"
 )
 
@@ -437,5 +439,94 @@ func TestAutoRequestAfterCancelDropped(t *testing.T) {
 	runs, _ := store.ListRuns(context.Background(), e.st.DB(), &e.id, 0)
 	if len(runs) != 1 || runs[0].Result == nil || *runs[0].Result != "cancelled" {
 		t.Fatalf("runs %+v", runs)
+	}
+}
+
+// PRD 6.5.8절: 5초(여기서는 AbortGrace)는 취소를 본 순간부터 흐르고 abort 호출과 함께 흐른다.
+// abort에 늦게 답해도 start 호출은 취소 뒤 AbortGrace 안에 끊긴다(abort 뒤에 grace를 이어 붙이면 둘의 합이 된다).
+func TestCancelGraceStartsAtCancel(t *testing.T) {
+	f := newFake(9)
+	in := make(chan struct{}, 1)
+	cut := make(chan time.Time, 1)
+	f.scanHook = func(ctx context.Context) {
+		in <- struct{}{}
+		<-ctx.Done()
+		cut <- time.Now()
+	}
+	f.onAbort = func(f *fakeNode) bool { time.Sleep(400 * time.Millisecond); return true }
+	e := newEnv(t, f, 5)
+	e.o.AbortGrace = 200 * time.Millisecond
+	w := New(e.o)
+	w.Start(context.Background())
+	defer w.Stop()
+	w.Request(e.id, "manual")
+	<-in
+	t0 := time.Now()
+	w.Cancel(e.id)
+	select {
+	case at := <-cut:
+		d := at.Sub(t0)
+		if d < 150*time.Millisecond || d > 350*time.Millisecond {
+			t.Fatalf("start 호출이 취소 %v 뒤에 끊겼다, 기대 약 200ms", d)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("start 호출이 끊기지 않았다")
+	}
+	waitFor(t, "end", func() bool { return w.Status().Running == nil && lastRun(t, e).FinishedAt != nil })
+	r := lastRun(t, e)
+	if r.Result == nil || *r.Result != "cancelled" || r.Error != nil {
+		t.Fatalf("실행 행 %+v", r)
+	}
+}
+
+// PRD 6.5.8절: 취소를 본 뒤에는 새 start를 보내지 않는다. 이미 취소된 ctx로 startScan을 부르면 노드에 아무것도 가지 않는다.
+func TestStartScanAlreadyCancelledSendsNothing(t *testing.T) {
+	f := newFake(9)
+	e := newEnv(t, f, 5)
+	r := &run{o: &e.o, node: f}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := r.startScan(ctx, nil, 0, 4); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
+	f.mu.Lock()
+	sc, ab := len(f.scans), f.aborts
+	f.mu.Unlock()
+	if sc != 0 || ab != 0 {
+		t.Fatalf("scan %d, abort %d", sc, ab)
+	}
+}
+
+// PRD 6.5.8절: «다른 scanblocks가 도는 중» 오류로 돌아온 start 뒤 ScanBusyRetry를 기다리는 동안 취소하면 두 번째 start도 abort도 나가지 않는다.
+// 기다림이 끝나 다시 부르기 직전의 확인(scan의 ctx.Err())만 걸리는 경우는 타이머와 취소가 같은 순간이어야 해서
+// 결정적으로 만들 수 없다. 그 확인 뒤의 startScan 머리 확인은 TestStartScanAlreadyCancelledSendsNothing이 따로 본다.
+func TestCancelDuringBusyRetryWaitSendsNoSecondStart(t *testing.T) {
+	f := newFake(9)
+	f.scanErrs = []error{&corerpc.Error{Method: "scanblocks", Kind: corerpc.KindRPC, Code: -8, Message: scanBusyMarker}}
+	first := make(chan struct{}, 4)
+	f.onScan = func(*fakeNode) { first <- struct{}{} }
+	e := newEnv(t, f, 5)
+	e.o.ScanBusyRetry = 300 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { e.o.runAccount(ctx, e.id, "manual", hooks{}); close(done) }()
+	<-first // 첫 start가 busy 오류로 돌아왔다(기다림이 시작된다)
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("실행이 끝나지 않았다")
+	}
+	time.Sleep(400 * time.Millisecond) // 기다림이 끝났을 시각을 지난 뒤에도 start가 나가지 않는지 본다
+	f.mu.Lock()
+	sc, ab := len(f.scans), f.aborts
+	f.mu.Unlock()
+	if sc != 1 || ab != 0 {
+		t.Fatalf("scan %d, abort %d, 기대 1, 0", sc, ab)
+	}
+	if r := lastRun(t, e); r.Result == nil || *r.Result != "cancelled" {
+		t.Fatalf("실행 행 %+v", r)
 	}
 }

@@ -44,11 +44,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return serve(stderr)
 	case "reset-secrets":
 		return resetSecrets(stdout, stderr)
+	case "backup":
+		return backup(args[1:], stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return 0
 	default:
-		fmt.Fprintf(stderr, "알 수 없는 하위 명령이다: %s\n쓸 수 있는 명령: serve, reset-secrets, version\n", cmd)
+		fmt.Fprintf(stderr, "알 수 없는 하위 명령이다: %s\n쓸 수 있는 명령: serve, backup, reset-secrets, version\n", cmd)
 		return 2
 	}
 }

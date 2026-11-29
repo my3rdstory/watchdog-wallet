@@ -382,3 +382,11 @@ func FindAddress(ctx context.Context, db *sql.DB, accountID int64, address strin
 	}
 	return info, true, nil
 }
+
+// VacuumInto는 DB의 일관된 사본을 dest에 만든다(PRD 6.12.2절). dest는 없는 파일이어야 한다.
+func VacuumInto(ctx context.Context, db *sql.DB, dest string) error {
+	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, dest); err != nil {
+		return fmt.Errorf("DB 사본을 만들지 못했다: %w", err)
+	}
+	return nil
+}

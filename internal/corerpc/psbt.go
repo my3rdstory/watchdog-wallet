@@ -347,7 +347,7 @@ func (c *Client) TestMempoolAccept(ctx context.Context, rawHex string) (*Mempool
 	var r []struct {
 		TxID    string       `json:"txid"`
 		Allowed *bool        `json:"allowed"`
-		Vsize   *json.Number `json:"vsize"`
+		Vsize   *json.Number `json:"vsize_bip141"`
 		Fees    *struct {
 			Base json.Number `json:"base"`
 		} `json:"fees"`
@@ -369,11 +369,11 @@ func (c *Client) TestMempoolAccept(ctx context.Context, rawHex string) (*Mempool
 	out := &MempoolAccept{TxID: x.TxID, Allowed: *x.Allowed, RejectReason: x.RejectReason}
 	if *x.Allowed {
 		if x.Vsize == nil || x.Fees == nil {
-			return nil, bad("vsize나 fees가 없다")
+			return nil, bad("vsize_bip141이나 fees가 없다")
 		}
 		v, err := x.Vsize.Int64()
 		if err != nil {
-			return nil, bad("vsize 꼴이 맞지 않는다")
+			return nil, bad("vsize_bip141 꼴이 맞지 않는다")
 		}
 		fee, err := ParseBTC(x.Fees.Base)
 		if err != nil {

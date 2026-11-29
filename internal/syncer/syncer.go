@@ -47,7 +47,7 @@ type Options struct {
 	BatchPause    time.Duration // WATCHDOG_SCAN_BATCH_PAUSE_MS
 	Node          NodeFactory
 	ScanBusyRetry time.Duration // 기본 30초
-	AbortGrace    time.Duration // scanblocks abort를 보낸 뒤 start가 돌아오기를 기다리는 시간. 기본 5초. 넘으면 start 호출도 끊는다
+	AbortGrace    time.Duration // 취소를 본 순간부터 start 호출을 끊기까지의 시간(abort 호출과 함께 흐른다, PRD 6.5.8절). 기본 5초
 	SyncInterval  time.Duration // WATCHDOG_SYNC_INTERVAL. 0이면 자동 주기를 돌리지 않는다
 }
 

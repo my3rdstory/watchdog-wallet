@@ -68,7 +68,7 @@
 <p><span id="bbqr-counter">1 / {{.BBQrCount}}</span> <button type="button" id="bbqr-toggle">일시정지</button></p>
 </div>
 </section>
-{{if .Signed}}<p id="draft-signed-note">검증을 마쳤다. 전파하기 전에 받는 주소와 금액을 다시 확인한다{{if .HasAccept}}</p>
+{{if .Signed}}<p id="draft-signed-note">검증을 마쳤다. 전파하기 전에 {{if .Compare.Recipients}}받는{{else}}출력{{end}} 주소와 금액을 다시 확인한다{{if .HasAccept}}</p>
 <p id="draft-accept">가상 크기 {{.AcceptVsize}} vB, 수수료 {{template "amount" .AcceptFee}}{{end}}</p>{{end}}
 {{if .CanImport}}<section id="import">
 <h2>서명본 들여오기</h2>
@@ -93,7 +93,7 @@
 {{end}}
 {{if .CanBroadcast}}<section id="broadcast">
 <h2>전파</h2>
-<form method="post" action="/send/drafts/{{.ID}}/broadcast" data-confirm="서명한 거래를 내 노드로 전파한다. 전파한 거래는 되돌릴 수 없다. 받는 주소와 금액을 다시 확인했는가?">
+<form method="post" action="/send/drafts/{{.ID}}/broadcast" data-confirm="서명한 거래를 내 노드로 전파한다. 전파한 거래는 되돌릴 수 없다. {{if .Compare.Recipients}}받는{{else}}출력{{end}} 주소와 금액을 다시 확인했는가?">
 <button type="submit">전파</button>
 </form>
 </section>

@@ -1,4 +1,4 @@
-// 서명본 QR 읽기(규격 6.7.7절). 그림과 읽은 글자는 브라우저 안에서만 다루고 서버로 보내지 않는다.
+// 서명본 QR 읽기(PRD 6.7.7절). 그림과 읽은 글자는 브라우저 안에서만 다루고 서버로 보내지 않는다.
 // 읽은 글자와 PSBT는 console, localStorage, sessionStorage, IndexedDB에 남기지 않는다.
 (function () {
   "use strict";

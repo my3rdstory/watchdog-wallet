@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,7 @@ func TestFormatErrors(t *testing.T) {
 		{"WATCHDOG_COOKIE_SECURE", "2"},
 		{"WATCHDOG_TRUSTED_ORIGINS", origin("ftp", "a.b", "")}, {"WATCHDOG_TRUSTED_ORIGINS", origin("https", "a.b", "/path")},
 		{"WATCHDOG_TRUSTED_ORIGINS", origin("https", "a.b", "") + ",node"}, {"WATCHDOG_TRUSTED_ORIGINS", origin("https", "a.b", "") + "?x=1"},
+		{"WATCHDOG_TRUSTED_ORIGINS", origin("https", "[::ffff:192.0.2.1]", "")}, {"WATCHDOG_TRUSTED_ORIGINS", origin("https", "[fe80::1%eth0]", "")},
 		{"WATCHDOG_SYNC_INTERVAL", "9"}, {"WATCHDOG_SYNC_INTERVAL", "x"}, {"WATCHDOG_SYNC_INTERVAL", "9223372036854775"},
 		{"WATCHDOG_SYNC_INTERVAL", "9223372036854775807"}, {"WATCHDOG_SYNC_INTERVAL", "99999999999999999999"},
 		{"WATCHDOG_PORT", "99999999999999999999"}, {"WATCHDOG_SCAN_BATCH_BLOCKS", "99999999999999999999"},
@@ -294,5 +296,24 @@ func TestDataDirSymlinkIntoRepo(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(repo, "sub", "new")); err == nil {
 		t.Error("저장소 안에 폴더를 만들었다")
+	}
+}
+
+func TestTrustedOriginsHostRejected(t *testing.T) {
+	// url.URL.String()은 Host의 %를 %25로 인코딩한다. 존 붙은 출처의 글자가 PRD 3.6절의 예와 같은지 본다.
+	zoned := origin("https", "[fe80::1%eth0]", "")
+	if !strings.HasSuffix(zoned, "[fe80::1%25eth0]") {
+		t.Fatalf("존 붙은 출처의 글자가 다르다: %q", zoned)
+	}
+	for _, o := range []string{origin("https", "[::ffff:192.0.2.1]", ""), zoned, origin("https", "[::ffff:192.0.2.1]:8443", "")} {
+		_, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest", "WATCHDOG_TRUSTED_ORIGINS": origin("https", "a.b", "") + "," + o}))
+		if err == nil || !strings.HasPrefix(err.Error(), "WATCHDOG_TRUSTED_ORIGINS의 항목") || !strings.HasSuffix(err.Error(), ": "+strconv.Quote(o)) {
+			t.Errorf("%s: %v", o, err)
+		}
+	}
+	c, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest",
+		"WATCHDOG_TRUSTED_ORIGINS": origin("https", "[2001:db8::1]:8443", "") + "," + origin("http", "abcdefghij.onion", "")}))
+	if err != nil || len(c.TrustedOrigins) != 2 {
+		t.Errorf("%v %v", c, err)
 	}
 }

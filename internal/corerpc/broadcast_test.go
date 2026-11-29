@@ -11,7 +11,7 @@ const txidFixture = "00112233445566778899aabbccddeeff00112233445566778899aabbccd
 func TestTestMempoolAccept(t *testing.T) {
 	var resp, raw string
 	c := rawServer(t, &resp, &raw)
-	resp = `{"result":[{"txid":"` + txidFixture + `","wtxid":"w","allowed":true,"vsize":141,"fees":{"base":0.00000353,"effective-feerate":0.00002,"effective-includes":["w"]}}],"error":null,"id":1}`
+	resp = `{"result":[{"txid":"` + txidFixture + `","wtxid":"w","allowed":true,"vsize_bip141":141,"vsize":999,"fees":{"base":0.00000353,"effective-feerate":0.00002,"effective-includes":["w"]}}],"error":null,"id":1}`
 	got, err := c.TestMempoolAccept(context.Background(), "0200aa")
 	if err != nil {
 		t.Fatal(err)
@@ -38,8 +38,9 @@ func TestTestMempoolAcceptBad(t *testing.T) {
 		`{"result":{"allowed":true},"error":null,"id":1}`,
 		`{"result":[{"txid":"a"}],"error":null,"id":1}`,
 		`{"result":[{"txid":"a","allowed":true}],"error":null,"id":1}`,
-		`{"result":[{"txid":"a","allowed":true,"vsize":1.5,"fees":{"base":0.00000001}}],"error":null,"id":1}`,
-		`{"result":[{"txid":"a","allowed":true,"vsize":1,"fees":{"base":"x"}}],"error":null,"id":1}`,
+		`{"result":[{"txid":"a","allowed":true,"vsize_bip141":1.5,"fees":{"base":0.00000001}}],"error":null,"id":1}`,
+		`{"result":[{"txid":"a","allowed":true,"vsize_bip141":1,"fees":{"base":"x"}}],"error":null,"id":1}`,
+		`{"result":[{"txid":"a","allowed":true,"vsize":141,"fees":{"base":0.00000353}}],"error":null,"id":1}`,
 	} {
 		resp = r
 		_, err := c.TestMempoolAccept(context.Background(), "0200aa")

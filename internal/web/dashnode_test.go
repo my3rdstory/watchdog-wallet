@@ -98,3 +98,38 @@ func TestDashboardNodeChainChanged(t *testing.T) {
 		}
 	}
 }
+
+// 노드 요약의 세 갈래(설정 없음, 닿지 못함, 닿음) 모두 /node 링크를 둔다(PRD 5.4절).
+// 내비게이션에도 같은 링크가 있어 쪽 전체가 아니라 노드 요약 조각 안에서만 찾는다.
+func TestNodeSummaryNodeLinkInAllThreeBranches(t *testing.T) {
+	const link = `<a href="/node">노드 상태</a>`
+	summary := func(page string) string {
+		i := strings.Index(page, `id="node-summary"`)
+		if i < 0 {
+			t.Fatalf("노드 요약이 없다: %s", page)
+		}
+		j := strings.Index(page[i:], "</section>")
+		if j < 0 {
+			t.Fatalf("노드 요약이 닫히지 않았다: %s", page)
+		}
+		return page[i : i+j]
+	}
+	check := func(name string, want string, e *rpcEnv) {
+		t.Helper()
+		_, page := e.get("/")
+		_, frag := e.get("/fragments/node")
+		for _, part := range []string{summary(page), frag} {
+			if !strings.Contains(part, want) || !strings.Contains(part, link) {
+				t.Fatalf("%s: 노드 요약에 %q 또는 /node 링크가 없다: %s", name, want, part)
+			}
+		}
+	}
+	e := newRPCEnv(t)
+	check("설정 없음", "RPC 설정이 없다", e)
+	f := newFakeCore(t)
+	wantLocation(t, "저장", e.post(rpcValues("127.0.0.1", f.port(), fakeUser, fakePass)), 303, "/settings")
+	check("닿음", `data-node-blocks="250"`, e)
+	f.srv.Close()
+	e.now = e.now.Add(16 * time.Second)
+	check("닿지 못함", "data-node-error", e)
+}

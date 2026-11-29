@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func (e *sendEnv) splitForm(acct int64, utxos []string, unit, count, rate string) url.Values {
@@ -370,5 +371,92 @@ func TestMergeTooManyMessage(t *testing.T) {
 	wantErrDiv(t, "201개", body, "합치기는 UTXO를 200개까지 고른다")
 	if strings.Contains(body, "먼저 UTXO 합치기로") {
 		t.Fatal("send 문구가 나왔다")
+	}
+}
+
+// 나누기와 합치기도 잠금을 잡은 요청이 있으면 RPC 기한 안에 503과 «다른 초안을 만드는 중이다…»로 끝난다(PRD 5.2절, 6.7.4절 1단계).
+func TestSplitMergeLockWaitHonorsDeadline(t *testing.T) {
+	e := newSendEnv(t)
+	a := e.utxo(t, e.native, 1, 0, 100000000, 10)
+	b := e.utxo(t, e.native, 2, 0, 2000000, 10)
+	c := e.utxo(t, e.native, 3, 0, 3000000, 10)
+	e.s.rpcCheck = 300 * time.Millisecond
+	e.s.sendSem <- struct{}{}
+	for name, tc := range map[string]struct {
+		path string
+		form url.Values
+	}{
+		"나누기": {"/send/split", e.splitForm(e.native, []string{a}, "1000000", "5", "2")},
+		"합치기": {"/send/merge", e.mergeForm(e.native, []string{b, c}, "2")},
+	} {
+		start := time.Now()
+		code, _, body := e.postTo(tc.path, tc.form)
+		if code != 503 || !strings.Contains(body, "다른 초안을 만드는 중이다. 잠시 뒤 다시 시도한다") || strings.Contains(body, "연결 실패") {
+			t.Fatalf("%s: %d %s", name, code, body)
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatalf("%s: 기한이 듣지 않았다", name)
+		}
+		if e.draftCount(t) != 0 {
+			t.Fatalf("%s: 초안이 생겼다", name)
+		}
+	}
+	<-e.s.sendSem
+	e.s.rpcCheck = 10 * time.Second
+	mustSplit(t, e, e.splitForm(e.native, []string{a}, "1000000", "5", "2"))
+}
+
+// 합치기와 나누기 화면의 조사(PRD 5.4절 UTXO 목록 화면)와 초안 목록의 상태 글자(PRD 5.4절 초안의 종류와 상태 글자).
+func TestSplitMergeJosaAndDraftListStatusText(t *testing.T) {
+	e := newSendEnv(t)
+	acct := strconv.FormatInt(e.native, 10)
+	_, body := e.getp("/send/merge?account=" + acct)
+	if !strings.Contains(body, "둘 이상을 골라 다시 연다") || strings.Contains(body, "이상를") {
+		t.Fatalf("합치기 조사: %s", body)
+	}
+	_, body = e.getp("/send/split?account=" + acct)
+	if !strings.Contains(body, "하나를 골라 다시 연다") {
+		t.Fatalf("나누기 조사: %s", body)
+	}
+	id, _ := e.newDraft(t)
+	for _, c := range []struct{ status, text string }{{"draft", "서명 전"}, {"signed", "서명함"}, {"broadcast", "전파함"}} {
+		e.setDraft(t, id, "status = ?", c.status)
+		_, list := e.getp("/send?account=" + acct)
+		want := `data-draft-status="` + c.status + `"><td>` + strconv.FormatInt(id, 10) + `</td><td>전송</td><td>` + c.text + `</td>`
+		if !strings.Contains(list, want) {
+			t.Fatalf("%s 목록 행: %s", c.status, list)
+		}
+	}
+}
+
+// 받는 출력이 없는 초안(나누기, 합치기)은 «출력 주소와 금액», 전송 초안은 «받는 주소와 금액»을 쓴다(PRD 6.7.8절 6단계, 6.7.9절).
+func TestDraftSignedNoteWording(t *testing.T) {
+	e := newSendEnv(t)
+	a := e.utxo(t, e.native, 21, 0, 1000000, 10)
+	b := e.utxo(t, e.native, 22, 0, 2000000, 10)
+	_, loc, body := e.postTo("/send/merge", e.mergeForm(e.native, []string{a, b}, "2"))
+	if draftLocRe.FindStringSubmatch(loc) == nil {
+		t.Fatalf("합치기 %s", body)
+	}
+	c := e.utxo(t, e.native, 23, 0, 100000000, 10)
+	_, loc2, body := e.postTo("/send/split", e.splitForm(e.native, []string{c}, "1000000", "2", "2"))
+	if draftLocRe.FindStringSubmatch(loc2) == nil {
+		t.Fatalf("나누기 %s", body)
+	}
+	sendID, _ := e.newDraft(t)
+	for _, loc := range []string{loc, loc2} {
+		id, _ := strconv.ParseInt(draftLocRe.FindStringSubmatch(loc)[1], 10, 64)
+		e.setDraft(t, id, "status = 'signed'")
+		_, page := e.getp(loc)
+		if !strings.Contains(page, "검증을 마쳤다. 전파하기 전에 출력 주소와 금액을 다시 확인한다") ||
+			!strings.Contains(page, "되돌릴 수 없다. 출력 주소와 금액을 다시 확인했는가?") || strings.Contains(page, "받는 주소와 금액") {
+			t.Fatalf("나누기/합치기 문구: %s", page)
+		}
+	}
+	e.setDraft(t, sendID, "status = 'signed'")
+	_, page := e.getp(draftPath(sendID, ""))
+	if !strings.Contains(page, "검증을 마쳤다. 전파하기 전에 받는 주소와 금액을 다시 확인한다") ||
+		!strings.Contains(page, "되돌릴 수 없다. 받는 주소와 금액을 다시 확인했는가?") || strings.Contains(page, "출력 주소와 금액을 다시") {
+		t.Fatalf("전송 문구: %s", page)
 	}
 }

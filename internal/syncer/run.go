@@ -337,7 +337,9 @@ func (r *run) applyPendingKeep(ctx context.Context, st store.SyncState) error {
 			}
 		}
 	}
-	newWindow, wide, err := r.growWindow(ctx, newKeep, r.cursor)
+	// PRD 6.5.3절 3단계: keep_end가 늘어난 갈래만 넓히기를 판단한다. 나머지는 남은 되짚기의 마지막 묶음이 판단한다.
+	grown := [2]bool{newKeep[0] > r.keep[0], newKeep[1] > r.keep[1]}
+	newWindow, wide, err := r.growWindowBranches(ctx, newKeep, r.cursor, grown)
 	if err != nil {
 		return err
 	}
@@ -396,9 +398,8 @@ func (r *run) applyMempool(ctx context.Context) (int, error) {
 			return mpDone, err
 		}
 		began := time.Now()
-		if r.tip < r.cursor {
-			r.tip = r.cursor
-		}
+		// PRD 6.5.9절: 멤풀 단계에 들어설 때는 늘 팁을 커서에 맞춘다(재조직으로 팁이 낮아진 경우에도 100%).
+		r.tip = r.cursor
 		r.progress()
 		r.mempoolActive(true)
 
@@ -516,11 +517,16 @@ func (r *run) growKeep(ctx context.Context, newLast [2]int) ([2]int, []store.New
 // growWindow는 keep_end가 window_end - 500을 넘은 갈래의 탐색 창을 넓히고 되짚기 상태를 돌려준다(6.5.5절).
 // 넓힐 것이 없으면 되짚기 상태는 nil이다. 되짚기의 목표 높이는 target이다.
 func (r *run) growWindow(ctx context.Context, newKeep [2]int, target int64) ([2]int, *store.Backfill, error) {
+	return r.growWindowBranches(ctx, newKeep, target, [2]bool{true, true})
+}
+
+// growWindowBranches는 judge가 참인 갈래만 넓히기를 판단한다. PRD 6.5.3절 3단계는 keep_end가 늘어난 갈래만 판단한다.
+func (r *run) growWindowBranches(ctx context.Context, newKeep [2]int, target int64, judge [2]bool) ([2]int, *store.Backfill, error) {
 	newWindow := r.window
 	wide := &store.Backfill{CursorHeight: -1, TargetHeight: target}
 	widened := false
 	for b := 0; b < 2; b++ {
-		if newKeep[b] > newWindow[b]-windowMargin {
+		if judge[b] && newKeep[b] > newWindow[b]-windowMargin {
 			from, to := newWindow[b]+1, newKeep[b]+windowExtra
 			wide.From[b], wide.To[b] = &from, &to
 			newWindow[b] = to
@@ -752,6 +758,10 @@ func (r *run) scan(ctx context.Context, objs []corerpc.ScanObject, start, end in
 				t.Stop()
 				return nil, ctx.Err()
 			}
+			// PRD 6.5.8절: 다시 부르기 직전에도 취소를 확인한다.
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, cerr
+			}
 			res, err = r.startScan(ctx, objs, start, end)
 		}
 	}
@@ -768,14 +778,18 @@ func (r *run) scan(ctx context.Context, objs []corerpc.ScanObject, start, end in
 	return res, nil
 }
 
-// startScan은 scanblocks "start" 한 번을 부른다(규격 6.5.8절).
+// startScan은 scanblocks "start" 한 번을 부른다(PRD 6.5.8절).
 //
 // start 호출의 ctx는 실행 ctx의 취소에 바로 끊기지 않게 WithoutCancel에서 파생한다. 호출 동안만 도는 감시 고루틴이
 // 실행 ctx가 취소되면 scanblocks "abort"를 한 번 보낸다. start가 아직 노드에 걸려 있는 동안에만 보내므로
 // (start가 돌아온 뒤에는 stop이 닫혀 보내지 않고, 돌아오기 전에는 우리 start가 노드의 스캔 자리를 쥐고 있다)
-// 다른 계정의 스캔을 멈추지 않는다. abort를 보낸 뒤 AbortGrace가 지나도 start가 돌아오지 않으면 start 호출의
+// 다른 계정의 스캔을 멈추지 않는다. 취소를 본 순간부터 AbortGrace가 지나도 start가 돌아오지 않으면 start 호출의
 // ctx도 취소한다(종료 30초 상한). 이 함수는 감시 고루틴이 끝난 뒤에 돌아온다.
 func (r *run) startScan(ctx context.Context, objs []corerpc.ScanObject, start, end int64) (*corerpc.ScanBlocksResult, error) {
+	// PRD 6.5.8절: 취소를 본 뒤에는 새 start를 보내지 않는다.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	base := context.WithoutCancel(ctx)
 	callCtx, cancelCall := context.WithCancel(base)
 	defer cancelCall()
@@ -794,16 +808,22 @@ func (r *run) startScan(ctx context.Context, objs []corerpc.ScanObject, start, e
 			return
 		default:
 		}
-		actx, cancelAbort := context.WithTimeout(base, abortTimeout)
-		ok, aerr := r.node.ScanBlocksAbort(actx)
-		cancelAbort()
-		if aerr != nil {
-			r.o.Log.Warn("scanblocks abort를 보내지 못했다", "account", r.acct.ID, "run", r.runID, "error_kind", errKind(aerr))
-		} else {
-			r.o.Log.Info("scanblocks abort를 보냈다", "account", r.acct.ID, "run", r.runID, "aborted", ok)
-		}
+		// PRD 6.5.8절: 취소를 본 순간부터 AbortGrace(5초)가 흐른다. abort 호출과 함께 흐르므로 따로 이어 붙이지 않는다.
 		t := time.NewTimer(r.o.AbortGrace)
 		defer t.Stop()
+		abortDone := make(chan struct{})
+		go func() {
+			defer close(abortDone)
+			actx, cancelAbort := context.WithTimeout(base, min(abortTimeout, r.o.AbortGrace))
+			defer cancelAbort()
+			ok, aerr := r.node.ScanBlocksAbort(actx)
+			if aerr != nil {
+				r.o.Log.Warn("scanblocks abort를 보내지 못했다", "account", r.acct.ID, "run", r.runID, "error_kind", errKind(aerr))
+			} else {
+				r.o.Log.Info("scanblocks abort를 보냈다", "account", r.acct.ID, "run", r.runID, "aborted", ok)
+			}
+		}()
+		defer func() { <-abortDone }()
 		select {
 		case <-stop:
 		case <-t.C:

@@ -145,6 +145,12 @@ func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 	if sg.Kind == send.SignedPSBT {
 		hex, complete, err := cl.FinalizePSBT(rctx, sg.Data)
 		if err != nil {
+			// 앞 5바이트만 맞고 속이 깨진 PSBT에 코어가 RPC 오류 -22를 돌려주면 사람이 넣은 글의 잘못이다(PRD 6.7.8절 3단계).
+			var ce *corerpc.Error
+			if errors.As(err, &ce) && ce.Kind == corerpc.KindRPC && ce.Code == -22 {
+				s.renderDraft(w, ctx, http.StatusBadRequest, d, send.MsgSignedFormat)
+				return
+			}
 			s.draftRPCFail(w, ctx, d, err, true)
 			return
 		}

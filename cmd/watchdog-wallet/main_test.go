@@ -27,7 +27,7 @@ func TestVersion(t *testing.T) {
 }
 
 func TestUnknownCommand(t *testing.T) {
-	for _, name := range []string{"nope", "backup"} {
+	for _, name := range []string{"nope", "restore"} {
 		var out, errb bytes.Buffer
 		if code := run([]string{name}, &out, &errb); code != 2 {
 			t.Fatalf("%s: code %d", name, code)

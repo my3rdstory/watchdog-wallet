@@ -11,7 +11,6 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -256,32 +255,8 @@ func newServer(o Options) (*server, error) {
 	return s, nil
 }
 
-// normHost는 Host(포트 포함 가능)에서 비교용 호스트를 뽑는다. 괄호로 싼 Host는 괄호 안이
-// IPv6 리터럴일 때만 받고, 괄호 없는 Host에 콜론이 남으면 거부한다.
-func normHost(hostport string) (string, bool) {
-	h := hostport
-	if strings.HasPrefix(h, "[") {
-		end := strings.Index(h, "]")
-		if end < 0 {
-			return "", false
-		}
-		if rest := h[end+1:]; rest != "" && rest[0] != ':' {
-			return "", false
-		}
-		ip := net.ParseIP(h[1:end])
-		if ip == nil || ip.To4() != nil {
-			return "", false
-		}
-		return ip.String(), true
-	}
-	if i := strings.LastIndex(h, ":"); i >= 0 {
-		h = h[:i]
-	}
-	if strings.ContainsAny(h, ":[]") {
-		return "", false
-	}
-	return strings.ToLower(h), true
-}
+// normHost는 config.NormHost와 같은 판정을 쓴다(PRD 3.6절, 6.9.4절).
+func normHost(hostport string) (string, bool) { return config.NormHost(hostport) }
 
 // hostAllowed는 요청의 Host(포트 제외)가 허용 목록에 드는지 본다(6.9.4절).
 // .onion으로 끝나는 Host는 목록에 없다. hostGuard가 먼저 torHostCheck(6.9.3절)로 보낸다.

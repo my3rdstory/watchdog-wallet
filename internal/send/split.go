@@ -69,22 +69,21 @@ func PlanSplit(scriptType string, utxoSats, unitSats int64, count int, rateX10 i
 		return nil, ErrBadCount
 	}
 	if count == 0 {
-		_, fee2, err := feeFor(scriptType, 1, 2, rateX10)
-		if err != nil {
-			return nil, err
+		// n × unit_sats + 출력 n개짜리 수수료 ≤ UTXO 금액을 만족하는 가장 큰 n을 100까지에서 쓴다(PRD 6.8.2절 1단계).
+		// 수수료는 n에 따라 늘기만 하므로 위에서부터 처음 맞는 n이 가장 크다. n × unit_sats는 100 × 2.1e15라 넘치지 않는다.
+		for n := int64(MaxSplit); n >= MinSplit; n-- {
+			_, feeN, err := feeFor(scriptType, 1, int(n), rateX10)
+			if err != nil {
+				return nil, err
+			}
+			if n*unitSats+feeN <= utxoSats {
+				count = int(n)
+				break
+			}
 		}
-		avail := utxoSats - fee2
-		if avail < 0 {
+		if count == 0 {
 			return nil, ErrNoTwoPieces
 		}
-		n := avail / unitSats
-		if n > MaxSplit {
-			n = MaxSplit
-		}
-		if n < MinSplit {
-			return nil, ErrNoTwoPieces
-		}
-		count = int(n)
 	}
 	pieces := int64(count) * unitSats // count <= 100, unit <= 2.1e15라 넘치지 않는다
 	vRest, feeRest, err := feeFor(scriptType, 1, count+1, rateX10)

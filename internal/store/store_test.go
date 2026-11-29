@@ -92,8 +92,12 @@ func TestBadSchemaVersion(t *testing.T) {
 	s := open(t, dir, "regtest")
 	s.DB().Exec(`UPDATE meta SET value='2' WHERE key='schema_version'`)
 	s.Close()
-	if _, err := Open(filepath.Join(dir, DBFileName), "regtest"); err == nil {
+	_, err := Open(filepath.Join(dir, DBFileName), "regtest")
+	if err == nil {
 		t.Fatal("schema_version 2를 받았다")
+	}
+	if want := `DB의 schema_version이 "2"이다. 이 판은 "1"만 안다`; err.Error() != want {
+		t.Fatalf("err = %q", err)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -374,11 +375,16 @@ func TestSignedRPCFailure502HidesCore(t *testing.T) {
 	e := newSendEnv(t)
 	id, psbt := e.newDraft(t)
 	payload := signedB64(t, psbt, nil)
-	for _, m := range []string{"finalizepsbt", "decoderawtransaction"} {
-		e.sc.set(func(c *sendCore) { c.failMethod, c.failCode = m, -22 })
+	// finalizepsbt의 -22는 400이므로(PRD 6.7.8절 3단계) 다른 코드로 502를 본다.
+	for _, tc := range []struct {
+		m    string
+		code int
+	}{{"finalizepsbt", -26}, {"decoderawtransaction", -22}} {
+		m := tc.m
+		e.sc.set(func(c *sendCore) { c.failMethod, c.failCode = m, tc.code })
 		r, body := e.postSigned(id, payload)
 		wantStatus(t, m, r, 502)
-		wantErrDiv(t, m, body, fmt.Sprintf("%s: RPC 오류(코드 -22)", m))
+		wantErrDiv(t, m, body, fmt.Sprintf("%s: RPC 오류(코드 %d)", m, tc.code))
 		if strings.Contains(body, "fake core failure") || strings.Contains(e.logs.String(), "fake core failure") {
 			t.Fatalf("%s: 코어 문구가 남았다", m)
 		}
@@ -407,4 +413,33 @@ func TestSignedNoRPCSettings(t *testing.T) {
 	r, body := e.postSigned(id, signedB64(t, psbt, nil))
 	wantStatus(t, "RPC 설정 없음", r, 400)
 	wantErrDiv(t, "RPC 설정 없음", body, msgNoRPC)
+}
+
+// finalizepsbt가 RPC 오류 -22면 400 «PSBT나 원시 거래 형식이 아니다», 다른 오류 코드면 502다(PRD 6.7.8절 3단계).
+func TestSignedFinalizeRPCErrorCodes(t *testing.T) {
+	for _, tc := range []struct {
+		code   int
+		status int
+	}{{-22, 400}, {-26, 502}, {-5, 502}} {
+		e := newSendEnv(t)
+		id, psbt := e.newDraft(t)
+		e.sc.set(func(c *sendCore) { c.failMethod, c.failCode = "finalizepsbt", tc.code })
+		r, body := e.postSigned(id, signedB64(t, psbt, nil))
+		wantStatus(t, "finalizepsbt 오류 "+strconv.Itoa(tc.code), r, tc.status)
+		if tc.status == 400 {
+			wantErrDiv(t, "-22", body, "PSBT나 원시 거래 형식이 아니다")
+		} else if strings.Contains(body, "PSBT나 원시 거래 형식이 아니다") {
+			t.Fatalf("코드 %d: 형식 문구가 있다", tc.code)
+		}
+		if strings.Contains(body, "fake core failure") {
+			t.Fatalf("코드 %d: 코어 문구가 본문에 있다", tc.code)
+		}
+		if e.countCalls("decoderawtransaction") != 0 || e.countCalls("testmempoolaccept") != 0 {
+			t.Fatalf("코드 %d: 뒤 단계를 불렀다 %v", tc.code, e.rpcCalls())
+		}
+		d, _ := e.apiDraft(t, id)
+		if d.Status != "draft" {
+			t.Fatalf("코드 %d: 상태 %s", tc.code, d.Status)
+		}
+	}
 }

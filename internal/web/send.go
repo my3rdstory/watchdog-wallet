@@ -45,11 +45,12 @@ type sendView struct {
 
 // draftRow는 전송 화면의 초안 목록 한 줄이다.
 type draftRow struct {
-	ID      int64
-	Kind    string
-	Status  string
-	Fee     amount
-	Created string
+	ID         int64
+	Kind       string
+	Status     string
+	StatusText string
+	Fee        amount
+	Created    string
 }
 
 // draftView는 초안 화면의 값이다.
@@ -208,7 +209,7 @@ func (s *server) sendDrafts(ctx context.Context, accountID int64) ([]draftRow, e
 	}
 	rows := make([]draftRow, 0, len(list))
 	for _, d := range list {
-		rows = append(rows, draftRow{ID: d.ID, Kind: kindText(d.Kind), Status: d.Status,
+		rows = append(rows, draftRow{ID: d.ID, Kind: kindText(d.Kind), Status: d.Status, StatusText: statusText(d.Status),
 			Fee: btcAndSats(d.FeeSats), Created: localTime(&d.CreatedAt)})
 	}
 	return rows, nil
@@ -489,14 +490,12 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 	recipient := store.DraftOutput{Address: to, ValueSats: res.AmountSats, Role: store.RoleRecipient}
 
 	// 6. 잔돈 주소 고르기부터 저장까지는 한 번에 한 요청만 한다(6.7.4절 1, 2, 7단계).
-	// 줄 서서 기다리는 시간도 RPC 기한에 든다(6.1.2절). 기한이 끝나면 연결 실패로 보고 502로 끝낸다.
-	select {
-	case s.sendSem <- struct{}{}:
-		defer func() { <-s.sendSem }()
-	case <-rctx.Done():
-		fail(&corerpc.Error{Method: "초안 만들기", Kind: corerpc.KindConnect, Err: rctx.Err()}, false)
+	// 줄 서서 기다리는 시간도 RPC 기한에 든다(PRD 6.1.2절). 기한이 끝나면 503과 msgDraftBusy로 같은 화면을 다시 그린다(PRD 5.2절, 6.7.4절 1단계).
+	release, ok := q.acquire()
+	if !ok {
 		return
 	}
+	defer release()
 	outs := []store.DraftOutput{recipient}
 	if res.HasChange {
 		pick, err := store.FindChangeAddress(ctx, s.opts.DB, a.ID)

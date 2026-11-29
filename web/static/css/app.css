@@ -7,7 +7,7 @@ main.container {
   padding-top: 1rem;
 }
 
-/* 좁은 화면(규격 5.1절): 폭 360px에서도 쪽이 가로로 넘치지 않는다 */
+/* 좁은 화면(PRD 5.1절): 폭 360px에서도 쪽이 가로로 넘치지 않는다 */
 /* 긴 글자(주소, 거래 ID, xpub, descriptor, 해시)는 칸 안에서 접는다. 표 밖의 일반 글자는 Pico의 break-word에 맡긴다 */
 main code {
   max-width: 100%;
@@ -54,7 +54,7 @@ header nav ul {
   flex-wrap: wrap;
 }
 
-/* 초안 화면: 하드월렛 대조 항목, 내보내기, 서명본 들여오기(규격 6.7.5~6.7.8절) */
+/* 초안 화면: 하드월렛 대조 항목, 내보내기, 서명본 들여오기(PRD 6.7.5~6.7.8절) */
 .spaced-address {
   overflow-wrap: anywhere;
   word-spacing: 0.15em;

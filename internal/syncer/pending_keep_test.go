@@ -302,3 +302,36 @@ func TestPendingKeepInternalBranch(t *testing.T) {
 }
 
 var corerpcErr = corerpc.Error{Method: "scanblocks", Kind: corerpc.KindRPC, Code: -1, Message: "boom"}
+
+// PRD 6.5.3절 3단계: keep_end가 늘지 않은 갈래는 되짚기 도중 끝난 실행이 남긴 keep_end > window_end - 500 상태여도
+// 이 단계에서 넓히지 않는다. 남은 되짚기를 마칠 때 넓힌다.
+func TestPendingKeepDoesNotWidenUnchangedBranch(t *testing.T) {
+	f := newFake(20)
+	f.recv(5, 0, 995, "tx-1", 0, 1000)  // 본 훑기가 창을 1995로 넓힌다(되짚기 목표 7)
+	f.recv(2, 0, 1500, "tx-2", 0, 2000) // 되짚기 첫 묶음이 keep_end_0을 1510으로 올린다(> 1995 - 500)
+	e := newEnv(t, f, 4)
+	// scanblocks: 본 훑기 0~3, 본 훑기 4~7, 되짚기 0~3, 되짚기 4~7(넷째 = 실패)
+	f.scanErrs = []error{nil, nil, nil, &corerpcErr}
+	mustErr(t, e, e.run(t), "boom")
+	st := e.state(t)
+	if st.Backfill == nil || st.Backfill.CursorHeight != 3 || st.KeepEnd[0] != 1510 || st.WindowEnd[0] != 1995 {
+		t.Fatalf("중간 상태 %+v bf %+v", st, st.Backfill)
+	}
+	setPending(t, e, 1, 1200)
+	// 3단계 뒤 첫 scanblocks를 실패시켜 3단계가 저장한 상태를 본다.
+	f.scanErrs = []error{&corerpcErr}
+	mustErr(t, e, e.run(t), "boom")
+	st = e.state(t)
+	if st.KeepEnd != [2]int{1510, 1200} || st.WindowEnd != [2]int{1995, 2190} || st.PendingKeep[1] != nil {
+		t.Fatalf("keep_end가 늘지 않은 갈래를 넓혔다: 상태 %+v", st)
+	}
+	if st.Backfill == nil || st.Backfill.From[0] == nil || *st.Backfill.To[0] != 1995 || st.Backfill.To[1] == nil || *st.Backfill.To[1] != 2190 {
+		t.Fatalf("되짚기 범위 %+v", st.Backfill)
+	}
+	// 남은 되짚기를 마칠 때 갈래 0이 넓어진다.
+	mustOK(t, e.run(t))
+	st = e.state(t)
+	if st.Backfill != nil || st.WindowEnd[0] != 2500 || st.WindowEnd[1] != 2190 {
+		t.Fatalf("끝 상태 %+v", st)
+	}
+}

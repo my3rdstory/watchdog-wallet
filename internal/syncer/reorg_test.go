@@ -427,3 +427,41 @@ func TestBatchErrMapping(t *testing.T) {
 		t.Fatalf("getblockheader 로그:\n%s", out)
 	}
 }
+
+// PRD 6.5.9절: 팁이 체크포인트보다 높게 남은 채 멤풀 단계에 들어서도 진행률은 100%다.
+// 한 실행 안에서 높은 팁(9)까지 훑다가 체인이 기준점 높이(7)에서 끝나게 줄면, 되돌린 뒤 sweep이 바로 돌아와 r.tip이 9로 남는다.
+func TestMempoolProgressTipAboveCursor(t *testing.T) {
+	f := newFake(9)
+	f.recv(2, 0, 0, "tx-a", 0, 1)
+	e := newEnv(t, f, 4) // 기준점 3, 7, 9
+	f.beforeHashCall(9, 1, func(f *fakeNode) { f.hashes = f.hashes[:8] })
+	var last [2]int64
+	var enter *[2]int64
+	var atMempool [][2]int64
+	active := false
+	hk := hooks{
+		height: func(c, t int64) {
+			last = [2]int64{c, t}
+			if active {
+				atMempool = append(atMempool, last)
+			}
+		},
+		mempool: func(a bool) {
+			if a && !active {
+				v := last // 진입 progress()가 mempool(true)보다 먼저 온다
+				enter = &v
+			}
+			active = a
+		},
+	}
+	r := e.runCtx2(t, hk)
+	mustOK(t, r)
+	if enter == nil {
+		t.Fatal("멤풀 단계에 들어서지 않았다")
+	}
+	for _, p := range append([][2]int64{*enter}, atMempool...) {
+		if p[0] != p[1] {
+			t.Fatalf("멤풀 단계 cursor %d, tip %d", p[0], p[1])
+		}
+	}
+}

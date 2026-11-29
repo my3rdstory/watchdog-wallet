@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"fmt"
 	"math"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -214,6 +215,34 @@ func Load(getenv func(string) string) (*Config, error) {
 	return c, nil
 }
 
+// NormHost는 Host(포트 포함 가능)에서 비교용 호스트를 뽑는다. 괄호로 싼 Host는 괄호 안이
+// IPv6 리터럴일 때만 받고, 괄호 없는 Host에 콜론이 남으면 거부한다. IPv4 매핑 IPv6와
+// 존이 붙은 IPv6도 거부한다. Host 허용 목록(PRD 6.9.4절)과 신뢰할 출처(PRD 3.6절)가 같이 쓴다.
+func NormHost(hostport string) (string, bool) {
+	h := hostport
+	if strings.HasPrefix(h, "[") {
+		end := strings.Index(h, "]")
+		if end < 0 {
+			return "", false
+		}
+		if rest := h[end+1:]; rest != "" && rest[0] != ':' {
+			return "", false
+		}
+		ip := net.ParseIP(h[1:end])
+		if ip == nil || ip.To4() != nil {
+			return "", false
+		}
+		return ip.String(), true
+	}
+	if i := strings.LastIndex(h, ":"); i >= 0 {
+		h = h[:i]
+	}
+	if strings.ContainsAny(h, ":[]") {
+		return "", false
+	}
+	return strings.ToLower(h), true
+}
+
 func checkOrigin(o string) error {
 	u, err := url.Parse(o)
 	if err != nil {
@@ -230,6 +259,9 @@ func checkOrigin(o string) error {
 	}
 	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || strings.ContainsAny(o, "?#") {
 		return fmt.Errorf("path, query, fragment가 있다")
+	}
+	if _, ok := NormHost(u.Host); !ok {
+		return fmt.Errorf("호스트를 Host 허용 목록에 넣지 못한다")
 	}
 	return nil
 }

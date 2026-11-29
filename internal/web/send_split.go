@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	msgDraftBusy    = "다른 초안을 만드는 중이다. 잠시 뒤 다시 시도한다"
 	msgLegacySplit  = "레거시 계정은 나누기를 지원하지 않는다"
 	msgLegacyMerge  = "레거시 계정은 합치기를 지원하지 않는다"
 	msgMergeTooMany = "합치기는 UTXO를 200개까지 고른다"
@@ -59,13 +60,13 @@ func (q *draftReq) fail(err error, hideCore bool) {
 }
 
 // acquire는 잔돈이나 입금 주소를 고르고 저장하기까지의 구간을 한 번에 한 요청만 지나게 한다(6.7.4절 1, 2, 7단계).
-// 줄 서는 시간도 RPC 기한에 든다. 기한이 끝나면 502로 끝내고 ok가 거짓이다.
+// 줄 서는 시간도 RPC 기한에 든다. 기한이 끝나면 노드 요청 실패가 아니므로 503과 msgDraftBusy로 같은 화면을 다시 그리고 ok가 거짓이다(PRD 5.2절).
 func (q *draftReq) acquire() (release func(), ok bool) {
 	select {
 	case q.s.sendSem <- struct{}{}:
 		return func() { <-q.s.sendSem }, true
 	case <-q.rctx.Done():
-		q.fail(&corerpc.Error{Method: "초안 만들기", Kind: corerpc.KindConnect, Err: q.rctx.Err()}, false)
+		q.render(http.StatusServiceUnavailable, msgDraftBusy)
 		return nil, false
 	}
 }

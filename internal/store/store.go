@@ -139,10 +139,15 @@ func (s *Store) check(ctx context.Context, conn *sql.Conn, network string) error
 		return fmt.Errorf("이 DB는 %s용이다. WATCHDOG_NETWORK(%s)와 다르다. 데이터 폴더를 확인한다", got, network)
 	}
 	if got := meta["schema_version"]; got != schemaVersion {
-		return fmt.Errorf("DB의 schema_version이 %q이다. 이 판은 %q만 안다", got, schemaVersion)
+		return schemaVersionError(got)
 	}
 	s.version = meta["schema_version"]
 	return nil
+}
+
+// schemaVersionError는 판이 다른 DB의 오류 문구를 만든다(PRD 4.1절). 서버용 Open과 읽기 전용 열기가 같이 쓴다.
+func schemaVersionError(got string) error {
+	return fmt.Errorf("DB의 schema_version이 %q이다. 이 판은 %q만 안다", got, schemaVersion)
 }
 
 func (s *Store) create(ctx context.Context, conn *sql.Conn, network string) error {

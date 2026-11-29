@@ -127,7 +127,8 @@ func TestSentFirstAttempt(t *testing.T) {
 	if !strings.HasPrefix(req.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		t.Fatal(req.Header.Get("Content-Type"))
 	}
-	if f.Get("chat_id") != testChat || f.Get("disable_web_page_preview") != "true" {
+	if len(f) != 3 || !f.Has("chat_id") || !f.Has("text") || !f.Has("link_preview_options") ||
+		f.Get("chat_id") != testChat || f.Get("link_preview_options") != `{"is_disabled":true}` {
 		t.Fatalf("%v", f)
 	}
 	lines := strings.Split(f.Get("text"), "\n")

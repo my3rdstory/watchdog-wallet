@@ -1,4 +1,4 @@
-// BBQr 재생기(규격 6.7.6절). 조각 그림을 모두 미리 받은 뒤 frame_ms마다 넘긴다.
+// BBQr 재생기(PRD 6.7.6절). 조각 그림을 모두 미리 받은 뒤 frame_ms마다 넘긴다.
 (function () {
   "use strict";
   var box = document.getElementById("bbqr-player");

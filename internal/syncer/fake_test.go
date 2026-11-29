@@ -449,6 +449,16 @@ func (e *env) runCtx(t *testing.T, ctx context.Context, id int64) store.Run {
 	return runs[0]
 }
 
+func (e *env) runCtx2(t *testing.T, hk hooks) store.Run {
+	t.Helper()
+	e.o.runAccount(context.Background(), e.id, "manual", hk)
+	runs, err := store.ListRuns(context.Background(), e.st.DB(), &e.id, 1)
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("실행 기록이 없다: %v", err)
+	}
+	return runs[0]
+}
+
 func (e *env) n(t *testing.T, q string, args ...any) int {
 	t.Helper()
 	var n int

@@ -1,7 +1,7 @@
 {{define "node_fragment"}}<section id="node-summary" hx-get="/fragments/node" hx-trigger="every 30s" hx-swap="outerHTML">
 <h2>노드</h2>
 {{if not .Configured}}
-<p data-node-blocks="">RPC 설정이 없다. <a href="/settings">설정</a>에서 RPC 접속 정보를 저장한다.</p>
+<p data-node-blocks="">RPC 설정이 없다. <a href="/settings">설정</a>에서 RPC 접속 정보를 저장한다. <a href="/node">노드 상태</a></p>
 {{else if not .Reachable}}
 <p data-node-error="{{.Error}}" data-node-blocks=""><strong>{{.Error}}</strong></p>
 <p>마지막 시도: <time datetime="{{.AttemptedAt}}">{{.AttemptedLocal}}</time> <a href="/node">노드 상태</a></p>

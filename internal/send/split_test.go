@@ -55,22 +55,29 @@ func TestPlanSplitStep3Boundary(t *testing.T) {
 	}
 }
 
+// count가 비었으면 n × unit + 출력 n개짜리 수수료 <= U인 가장 큰 n(100까지)이다(PRD 6.8.2절 1단계).
+// 손셈(1 sat/vB): 출력 n개 수수료 79+31n. n=2 141, n=3 172, n=4 203.
 func TestPlanSplitAuto(t *testing.T) {
-	// 비움: floor((U-141)/10000). U=30141 -> 3조각. 나머지 30141-30000-203<0, 3단계 출력 3개 수수료 172 > 141 -> 오류(규격대로)
-	if _, err := PlanSplit(wpkh, 30141, 10000, 0, 10); !errors.Is(err, ErrSplitTooBig) {
-		t.Fatal(err)
-	}
-	// U=30172 -> 3조각, 3단계 남는 0, 수수료 172
+	// 딱 맞는 n: U=30172 = 30000 + 172 -> 3조각. 나머지 음수, 3단계 남는 0, 수수료 172.
 	p, err := PlanSplit(wpkh, 30172, 10000, 0, 10)
-	if err != nil || p.Count != 3 || p.HasRest || p.FeeSats != 172 {
+	if err != nil || p.Count != 3 || p.HasRest || p.FeeSats != 172 || p.VsizeEst != 172 {
 		t.Fatalf("%+v %v", p, err)
 	}
-	// U=20141 -> 2조각. 출력 3개 수수료 172 -> 나머지 141-172<0, 3단계 출력 2개 141, 남는 141>=0
+	// 1 sat 모자라면 n-1: U=30171 -> 2조각. 나머지 = 30171-20000-172 = 9999 >= 546.
+	p, err = PlanSplit(wpkh, 30171, 10000, 0, 10)
+	if err != nil || p.Count != 2 || !p.HasRest || len(p.Outputs) != 3 || p.Outputs[2] != 9999 || p.FeeSats != 172 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	// 예전 셈(출력 2개 수수료)이면 3조각이 되어 3단계에서 400이 나던 U=30141도 2조각이다.
+	p, err = PlanSplit(wpkh, 30141, 10000, 0, 10)
+	if err != nil || p.Count != 2 || p.Outputs[0] != 10000 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	// 하한: U=20141 = 20000 + 141 -> 2조각, 수수료 141. U=20140은 두 조각도 안 된다.
 	p, err = PlanSplit(wpkh, 20141, 10000, 0, 10)
-	if err != nil || p.Count != 2 || p.FeeSats != 141 || p.VsizeEst != 141 {
+	if err != nil || p.Count != 2 || p.HasRest || p.FeeSats != 141 || p.VsizeEst != 141 {
 		t.Fatalf("%+v %v", p, err)
 	}
-	// U=20140 -> floor(19999/10000)=1 -> 오류
 	if _, err := PlanSplit(wpkh, 20140, 10000, 0, 10); !errors.Is(err, ErrNoTwoPieces) {
 		t.Fatal(err)
 	}
@@ -78,11 +85,32 @@ func TestPlanSplitAuto(t *testing.T) {
 	if _, err := PlanSplit(wpkh, 100, 10000, 0, 10); !errors.Is(err, ErrNoTwoPieces) {
 		t.Fatal(err)
 	}
+	// 100 상한 경계: 출력 100개 수수료 79+3100=3179. U=1,003,179면 100조각, 1 sat 모자라면 99조각.
+	p, err = PlanSplit(wpkh, 1_003_179, 10000, 0, 10)
+	if err != nil || p.Count != 100 || p.HasRest || p.FeeSats != 3179 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	p, err = PlanSplit(wpkh, 1_003_178, 10000, 0, 10)
+	if err != nil || p.Count != 99 || !p.HasRest || p.FeeSats != 79+31*100 {
+		t.Fatalf("%+v %v", p, err)
+	}
 	// 100 상한: U가 커도 100. 출력 101개 수수료 79+31*101=3210, 나머지 = U-1,000,000-3210
 	p, err = PlanSplit(wpkh, 5_000_000, 10000, 0, 10)
 	if err != nil || p.Count != 100 || !p.HasRest || len(p.Outputs) != 101 ||
 		p.Outputs[100] != 5_000_000-1_000_000-3210 || p.FeeSats != 3210 || p.VsizeEst != 3210 {
 		t.Fatalf("%+v %v", p, err)
+	}
+	// 비움으로 얻은 n은 3단계를 늘 통과한다: 여러 U와 수수료율에서 오류가 없다.
+	for u := int64(20_000); u < 120_000; u += 37 {
+		for _, rate := range []int64{10, 25, 333} {
+			p, err := PlanSplit(wpkh, u, 10000, 0, rate)
+			if errors.Is(err, ErrNoTwoPieces) {
+				continue
+			}
+			if err != nil || p.Count < 2 {
+				t.Fatalf("u=%d rate=%d: %+v %v", u, rate, p, err)
+			}
+		}
 	}
 }
 
