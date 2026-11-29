@@ -45,6 +45,7 @@ func spendableSet(t *testing.T, s *Store, acct int64) map[Outpoint]bool {
 func sendDraft(acct int64, ins ...DraftInput) NewDraft {
 	b, i := 1, 0
 	return NewDraft{AccountID: acct, Kind: DraftKindSend, FeeRateX10: 25, VsizeEstimate: 141, FeeSats: 353,
+		UnsignedPSBT: "cHNidP8BAAA=", SingleQR: true,
 		Inputs: ins,
 		Outputs: []DraftOutput{
 			{N: 0, Address: "dest", ValueSats: 1000, Role: RoleRecipient},
@@ -457,7 +458,7 @@ func TestGetListDeleteDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.AccountID != acct || d.Kind != "send" || d.Status != "draft" || d.FeeRateX10 != 25 || d.VsizeEstimate != 141 ||
-		d.FeeSats != 353 || d.UnsignedPSBT != nil || d.SingleQR || d.TxID != nil || d.BroadcastAt != nil || d.SignedTxHex != nil {
+		d.FeeSats != 353 || d.UnsignedPSBT == nil || *d.UnsignedPSBT != "cHNidP8BAAA=" || !d.SingleQR || d.TxID != nil || d.BroadcastAt != nil || d.SignedTxHex != nil {
 		t.Fatalf("%+v", d)
 	}
 	if len(d.CreatedAt) != len("2006-01-02T15:04:05Z") || d.CreatedAt != d.UpdatedAt {
@@ -477,7 +478,7 @@ func TestGetListDeleteDrafts(t *testing.T) {
 	// 입력 저장 순서(PK 순서가 아니다).
 	addUTXO(t, s, acct, "z", 0, 10, h(1))
 	addUTXO(t, s, acct, "y", 0, 10, h(1))
-	n, err := CreateDraft(ctx, s.DB(), NewDraft{AccountID: acct, Kind: DraftKindMerge, Inputs: []DraftInput{din("z", 0, 10), din("y", 0, 10)},
+	n, err := CreateDraft(ctx, s.DB(), NewDraft{AccountID: acct, Kind: DraftKindMerge, UnsignedPSBT: "cHNidP8BAAA=", Inputs: []DraftInput{din("z", 0, 10), din("y", 0, 10)},
 		Outputs: []DraftOutput{{N: 0, Address: "e-1", ValueSats: 5, Role: RoleOwn, Branch: new(int), Index: ip(1)}}})
 	if err != nil {
 		t.Fatal(err)
@@ -529,5 +530,47 @@ func TestDeleteDraft(t *testing.T) {
 	}
 	if _, err := DeleteDraft(ctx, s.DB(), id); !errors.Is(err, ErrDraftNotFound) {
 		t.Fatal(err)
+	}
+}
+
+func TestCreateDraftStoresPSBTAndSingleQR(t *testing.T) {
+	s, acct := draftFixture(t)
+	ctx := context.Background()
+	addUTXO(t, s, acct, "p1", 0, 1000, h(5))
+	addUTXO(t, s, acct, "p2", 0, 1000, h(5))
+	d := sendDraft(acct, din("p1", 0, 1000))
+	d.SingleQR = false
+	id, err := CreateDraft(ctx, s.DB(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := GetDraft(ctx, s.DB(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UnsignedPSBT == nil || *got.UnsignedPSBT != d.UnsignedPSBT || got.SingleQR {
+		t.Fatalf("저장값이 다르다: %v %v", got.UnsignedPSBT, got.SingleQR)
+	}
+	d2 := sendDraft(acct, din("p2", 0, 1000))
+	id2, err := CreateDraft(ctx, s.DB(), d2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got2, _ := GetDraft(ctx, s.DB(), id2)
+	if !got2.SingleQR {
+		t.Fatal("single_qr가 저장되지 않았다")
+	}
+}
+
+func TestCreateDraftRejectsEmptyPSBT(t *testing.T) {
+	s, acct := draftFixture(t)
+	d := sendDraft(acct, din("e1", 0, 1000))
+	d.UnsignedPSBT = ""
+	if _, err := CreateDraft(context.Background(), s.DB(), d); err == nil {
+		t.Fatal("빈 PSBT를 받았다")
+	}
+	var n int
+	if err := s.DB().QueryRow(`SELECT count(*) FROM drafts`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("초안이 저장됐다 %d %v", n, err)
 	}
 }

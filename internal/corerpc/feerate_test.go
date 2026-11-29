@@ -17,7 +17,7 @@ func TestEstimateSmartFeeAndMinFee(t *testing.T) {
 		case strings.Contains(string(b[:n]), "getmempoolinfo"):
 			w.Write([]byte(`{"result":{"mempoolminfee":0.00000100},"error":null,"id":1}`))
 		default:
-			w.Write([]byte(`{"result":{"isvalid":true,"scriptPubKey":"0014aabb"},"error":null,"id":1}`))
+			w.Write([]byte(`{"result":{"isvalid":true,"address":"x","scriptPubKey":"0014aabb"},"error":null,"id":1}`))
 		}
 	}, "u", "p")
 	sf, err := c.EstimateSmartFee(context.Background(), 3)
@@ -28,9 +28,9 @@ func TestEstimateSmartFeeAndMinFee(t *testing.T) {
 	if err != nil || m != 1 {
 		t.Fatalf("%d %v", m, err)
 	}
-	ok, spk, err := c.ValidateAddressSPK(context.Background(), "x")
-	if err != nil || !ok || spk != "0014aabb" {
-		t.Fatalf("%v %q %v", ok, spk, err)
+	ok, norm, spk, err := c.ValidateAddressSPK(context.Background(), "X")
+	if err != nil || !ok || spk != "0014aabb" || norm != "x" {
+		t.Fatalf("%v %q %q %v", ok, norm, spk, err)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"watchdog-wallet/internal/account"
 	"watchdog-wallet/internal/corerpc"
+	"watchdog-wallet/internal/psbtcheck"
 	"watchdog-wallet/internal/send"
 	"watchdog-wallet/internal/store"
 )
@@ -65,6 +66,7 @@ type draftView struct {
 	Outputs     []draftOutRow
 	TxID        string
 	BroadcastAt string
+	NoPSBT      bool // unsigned_psbt가 NULL인 초안(규격 6.7.5절)
 }
 
 type draftInRow struct {
@@ -376,7 +378,7 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	fail := func(err error, hideCore bool) { s.sendRPCFail(w, ctx, &a, utxos, err, hideCore) }
 
-	valid, spkHex, err := cl.ValidateAddressSPK(rctx, to)
+	valid, norm, spkHex, err := cl.ValidateAddressSPK(rctx, to)
 	if err != nil {
 		fail(err, true)
 		return
@@ -385,6 +387,11 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 		bad(msgNotMyNetwork, utxos)
 		return
 	}
+	if norm == "" { // 코어가 정규화한 주소가 없으면 그대로 쓸 수 없다
+		fail(&corerpc.Error{Method: "validateaddress", Kind: corerpc.KindBadResponse, Err: errors.New("address가 없다")}, true)
+		return
+	}
+	to = norm // 이후 createpsbt, 저장, PSBT 대조는 코어가 정규화한 주소로 한다
 	spkLen, err := send.SPKLenFromHex(spkHex)
 	if err != nil {
 		fail(&corerpc.Error{Method: "validateaddress", Kind: corerpc.KindBadResponse, Err: err}, true)
@@ -465,8 +472,14 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 	recipient := store.DraftOutput{Address: to, ValueSats: res.AmountSats, Role: store.RoleRecipient}
 
 	// 6. 잔돈 주소 고르기부터 저장까지는 한 번에 한 요청만 한다(6.7.4절 1, 2, 7단계).
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
+	// 줄 서서 기다리는 시간도 RPC 기한에 든다(6.1.2절). 기한이 끝나면 연결 실패로 보고 502로 끝낸다.
+	select {
+	case s.sendSem <- struct{}{}:
+		defer func() { <-s.sendSem }()
+	case <-rctx.Done():
+		fail(&corerpc.Error{Method: "초안 만들기", Kind: corerpc.KindConnect, Err: rctx.Err()}, false)
+		return
+	}
 	outs := []store.DraftOutput{recipient}
 	if res.HasChange {
 		pick, err := store.FindChangeAddress(ctx, s.opts.DB, a.ID)
@@ -517,6 +530,26 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 		outs[i].N = i
 	}
 	nd.Outputs = outs
+
+	// 서명 전 PSBT(6.7.4절 3~6단계). 같은 RPC 기한 안에서 만들고 대조한다.
+	addrs := make(map[store.Outpoint]string, len(pool))
+	for _, u := range pool {
+		addrs[store.Outpoint{TxID: u.TxID, Vout: u.Vout}] = u.Address
+	}
+	psbt, err := buildUnsignedPSBT(rctx, cl, a, nd.Inputs, addrs, outs, spkHex, res.FeeSats)
+	switch {
+	case errors.Is(err, psbtcheck.ErrMismatch):
+		s.log.Warn("서명 전 PSBT 대조가 어긋났다")
+		s.renderSend(w, ctx, http.StatusBadGateway, &a, utxos, nil, msgPSBTMismatch)
+		return
+	case err != nil:
+		// createpsbt는 사람이 넣은 받는 주소를 인자로 받으므로 코어 문구를 싣지 않는다(5.2절).
+		var ce *corerpc.Error
+		fail(err, errors.As(err, &ce) && ce.Method == "createpsbt")
+		return
+	}
+	nd.UnsignedPSBT = psbt
+	nd.SingleQR = fitsSingleQR(psbt)
 	did, err := store.CreateDraft(ctx, s.opts.DB, nd)
 	switch {
 	case errors.Is(err, store.ErrDraftConflict), errors.Is(err, store.ErrUTXONotSpendable):
@@ -546,6 +579,7 @@ func (s *server) buildDraftView(ctx context.Context, d store.Draft) (*draftView,
 	for _, o := range d.Outputs {
 		v.Outputs = append(v.Outputs, draftOutRow{N: o.N, Addr: o.Address, Amount: btcAndSats(o.ValueSats), Role: roleText(o.Role)})
 	}
+	v.NoPSBT = d.UnsignedPSBT == nil
 	if d.TxID != nil {
 		v.TxID = *d.TxID
 	}

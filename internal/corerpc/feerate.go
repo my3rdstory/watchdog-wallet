@@ -54,19 +54,21 @@ func (c *Client) GetMempoolMinFee(ctx context.Context) (int64, error) {
 	return v, nil
 }
 
-// ValidateAddressSPK는 validateaddress의 isvalid와 scriptPubKey(16진수)를 돌려준다.
+// ValidateAddressSPK는 validateaddress의 isvalid, 코어가 정규화한 address, scriptPubKey(16진수)를 돌려준다.
+// 대문자 bech32는 코어가 소문자 주소로 돌려준다. 응답에 address가 없으면 normalized는 빈 문자열이다.
 // 주소는 사용자 값이라 호출자는 오류 문구를 화면에 싣지 않고 RPC 이름과 실패 종류만 쓴다(규격 5.2절).
 // 이 메서드는 로그를 남기지 않는다. isvalid가 거짓이면 spkHex는 빈 문자열이다.
-func (c *Client) ValidateAddressSPK(ctx context.Context, address string) (valid bool, spkHex string, err error) {
+func (c *Client) ValidateAddressSPK(ctx context.Context, address string) (valid bool, normalized, spkHex string, err error) {
 	var r struct {
 		IsValid      bool   `json:"isvalid"`
+		Address      string `json:"address"`
 		ScriptPubKey string `json:"scriptPubKey"`
 	}
 	if err := c.Call(ctx, "validateaddress", []any{address}, &r); err != nil {
-		return false, "", err
+		return false, "", "", err
 	}
 	if !r.IsValid {
-		return false, "", nil
+		return false, "", "", nil
 	}
-	return true, r.ScriptPubKey, nil
+	return true, r.Address, r.ScriptPubKey, nil
 }

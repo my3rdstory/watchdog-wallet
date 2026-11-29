@@ -260,9 +260,14 @@ type NewDraft struct {
 	FeeSats       int64
 	Inputs        []DraftInput
 	Outputs       []DraftOutput
+	// UnsignedPSBT는 검증을 마친 서명 전 PSBT(base64)다. 34장부터 새 초안은 늘 비어 있지 않아야 한다.
+	UnsignedPSBT string
+	// SingleQR는 PSBT를 단일 QR(오류 정정 Medium)에 담을 수 있으면 참이다(규격 6.7.4절 6단계).
+	SingleQR bool
 }
 
-// Draft는 초안 객체(규격 5.5절)를 만드는 데 필요한 값이다. 33장의 초안은 UnsignedPSBT가 nil이고 SingleQR가 거짓이다.
+// Draft는 초안 객체(규격 5.5절)를 만드는 데 필요한 값이다. 34장 앞(33장 구현)이 남긴 초안은
+// UnsignedPSBT가 nil이고 SingleQR가 거짓이다. 그 값은 뒤늦게 채우지 않는다(규격 6.7.5절).
 type Draft struct {
 	ID            int64
 	AccountID     int64
@@ -290,6 +295,9 @@ func validateNewDraft(d NewDraft) error {
 	}
 	if len(d.Inputs) == 0 || len(d.Outputs) == 0 {
 		return errors.New("초안에 입력과 출력이 있어야 한다")
+	}
+	if d.UnsignedPSBT == "" {
+		return errors.New("서명 전 PSBT가 비어 있다")
 	}
 	seenIn := map[Outpoint]bool{}
 	for _, in := range d.Inputs {
@@ -324,7 +332,7 @@ func validateNewDraft(d NewDraft) error {
 	return nil
 }
 
-// CreateDraft는 한 트랜잭션으로 drafts(status = draft, unsigned_psbt = NULL, single_qr = 0),
+// CreateDraft는 한 트랜잭션으로 drafts(status = draft, unsigned_psbt, single_qr),
 // draft_inputs(active = 1), draft_outputs를 저장하고 새 초안 번호를 돌려준다(규격 6.7.4절 7단계).
 //
 // 계정이 없거나 지우는 중이면 ErrNotFound다. 다른 초안이 같은 UTXO를 잡아 고유 색인
@@ -347,8 +355,8 @@ func CreateDraft(ctx context.Context, db *sql.DB, d NewDraft) (int64, error) {
 	}
 	now := nowUTC()
 	res, err := tx.ExecContext(ctx, `INSERT INTO drafts(account_id, kind, status, fee_rate_x10, vsize_estimate, fee_sats,
-  unsigned_psbt, single_qr, created_at, updated_at) VALUES(?, ?, 'draft', ?, ?, ?, NULL, 0, ?, ?)`,
-		d.AccountID, d.Kind, d.FeeRateX10, d.VsizeEstimate, d.FeeSats, now, now)
+  unsigned_psbt, single_qr, created_at, updated_at) VALUES(?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`,
+		d.AccountID, d.Kind, d.FeeRateX10, d.VsizeEstimate, d.FeeSats, d.UnsignedPSBT, boolInt(d.SingleQR), now, now)
 	if err != nil {
 		return 0, wrap(err)
 	}
@@ -549,4 +557,11 @@ WHERE d.id = ?`, id).Scan(&accountID, &status)
 		return 0, wrap(err)
 	}
 	return accountID, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

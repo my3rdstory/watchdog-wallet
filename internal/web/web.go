@@ -17,7 +17,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -85,7 +84,7 @@ type server struct {
 	rpcCheck   time.Duration    // POST /settings/rpc의 확인 호출 상한. 서버 WriteTimeout(60초)보다 짧아야 한다
 	nodeCache  nodeCache
 	sync       *syncer.Worker
-	sendMu     sync.Mutex    // 잔돈 주소를 고르고 초안을 저장하는 구간(6.7.4절 1~7단계)을 한 번에 한 요청만 지나게 한다
+	sendSem    chan struct{} // 버퍼 1짜리 세마포어. 잔돈 주소를 고르고 초안을 저장하는 구간(6.7.4절 1~7단계)을 한 번에 한 요청만 지나게 한다
 	deleteWait time.Duration // 6.4.7절 2단계의 기다리는 시간. 테스트에서 바꾼다
 
 	afterPendingSaved func() // 테스트용: 주소 넓히기에서 pending_keep을 저장한 직후, 동기화를 요청하기 전에 부른다
@@ -117,6 +116,7 @@ func newServer(o Options) (*server, error) {
 		hosts:     map[string]bool{},
 		now:       time.Now,
 		rpcCheck:  nodeQueryTimeout,
+		sendSem:   make(chan struct{}, 1),
 		opts:      o,
 		log:       o.Log,
 		pages:     map[string]*template.Template{},

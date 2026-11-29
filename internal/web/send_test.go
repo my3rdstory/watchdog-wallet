@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"watchdog-wallet/internal/corerpc"
 	"watchdog-wallet/internal/store"
 )
 
@@ -28,6 +31,145 @@ type sendCore struct {
 	minFee     string // mempoolminfee(BTC/kvB)
 	feerate    string // 비어 있지 않으면 estimatesmartfee가 이 feerate를 돌려준다
 	onDerive   func() // deriveaddresses를 받을 때 부른다
+
+	db        *sql.DB // 가짜 decodepsbt가 키 출처를 채울 때 읽는다
+	psbtMode  string  // "noderivs"면 decodepsbt가 bip32_derivs를 빼고, "badfee"면 수수료를 틀리게 한다
+	psbtCalls []string
+	updParams []json.RawMessage // utxoupdatepsbt가 받은 마지막 인자
+}
+
+type fakePSBT struct {
+	Version int `json:"version"` // 0이면 PSBT 버전 0, 2이면 인자를 빠뜨려 코어 기본값이 된 버전 2
+	Ins     []struct {
+		TxID string
+		Vout int
+	} `json:"ins"`
+	Outs []struct {
+		Addr string
+		Sats int64
+	} `json:"outs"`
+}
+
+// psbtReply는 createpsbt, utxoupdatepsbt, decodepsbt를 흉내 낸다. «PSBT»는 입력과 출력을 담은 JSON의 base64다.
+func (c *sendCore) psbtReply(method string, params []json.RawMessage, mode string) (any, bool) {
+	c.mu3.Lock()
+	c.psbtCalls = append(c.psbtCalls, method)
+	c.mu3.Unlock()
+	switch method {
+	case "createpsbt":
+		// 코어 32.1의 기본은 PSBT 버전 2다. 와치독 월렛은 `0 true 2 0`을 꼭 넘겨야 한다.
+		var ins []struct {
+			TxID string `json:"txid"`
+			Vout int    `json:"vout"`
+		}
+		var outs []map[string]json.Number
+		_ = json.Unmarshal(params[0], &ins)
+		_ = json.Unmarshal(params[1], &outs)
+		var f fakePSBT
+		if !createPSBTArgsOK(params) {
+			f.Version = 2
+		}
+		for _, i := range ins {
+			f.Ins = append(f.Ins, struct {
+				TxID string
+				Vout int
+			}{i.TxID, i.Vout})
+		}
+		for _, o := range outs {
+			for k, v := range o {
+				n, _ := corerpc.ParseBTC(v)
+				f.Outs = append(f.Outs, struct {
+					Addr string
+					Sats int64
+				}{k, n})
+			}
+		}
+		b, _ := json.Marshal(f)
+		return base64.StdEncoding.EncodeToString(b), true
+	case "utxoupdatepsbt":
+		c.mu3.Lock()
+		c.updParams = params
+		c.mu3.Unlock()
+		var s string
+		_ = json.Unmarshal(params[0], &s)
+		return s, true
+	case "decodepsbt":
+		var s string
+		_ = json.Unmarshal(params[0], &s)
+		raw, _ := base64.StdEncoding.DecodeString(s)
+		var f fakePSBT
+		_ = json.Unmarshal(raw, &f)
+		return c.decoded(f, mode), true
+	}
+	return nil, false
+}
+
+func createPSBTArgsOK(params []json.RawMessage) bool {
+	return len(params) == 6 && string(params[2]) == "0" && string(params[3]) == "true" &&
+		string(params[4]) == "2" && string(params[5]) == "0"
+}
+
+func (c *sendCore) decoded(f fakePSBT, mode string) map[string]any {
+	if f.Version == 2 {
+		// 버전 2 꼴: 최상위 tx가 없다.
+		return map[string]any{"psbt_version": 2, "tx_version": 2, "fallback_locktime": 0,
+			"input_count": len(f.Ins), "output_count": len(f.Outs), "inputs": []any{}, "outputs": []any{}}
+	}
+	type spk = map[string]any
+	deriv := func(fp, path string) []any {
+		if mode == "noderivs" {
+			return nil
+		}
+		return []any{map[string]any{"pubkey": "02" + strings.Repeat("11", 32), "master_fingerprint": fp, "path": path}}
+	}
+	var vin, vout, inputs, outputs []any
+	var sum int64
+	nested := false
+	for _, i := range f.Ins {
+		var sats int64
+		var addr, st, fp, ap string
+		var br, ix int
+		err := c.db.QueryRow(`SELECT u.value_sats, u.address, u.branch, u.idx, a.script_type, a.master_fingerprint, a.account_path
+FROM utxos u JOIN accounts a ON a.id = u.account_id WHERE u.txid = ? AND u.vout = ?`, i.TxID, i.Vout).Scan(&sats, &addr, &br, &ix, &st, &fp, &ap)
+		if err != nil {
+			continue
+		}
+		nested = st == "nested_segwit"
+		sum += sats
+		vin = append(vin, map[string]any{"txid": i.TxID, "vout": i.Vout})
+		in := map[string]any{"witness_utxo": map[string]any{"amount": json.Number(corerpc.FormatBTC(sats)),
+			"scriptPubKey": spk{"hex": "0014" + strings.Repeat("ab", 20), "address": addr}},
+			"bip32_derivs": deriv(fp, fmt.Sprintf("m/%s/%d/%d", ap, br, ix))}
+		if nested {
+			in["redeem_script"] = spk{"hex": "0014" + strings.Repeat("cd", 20)}
+		}
+		inputs = append(inputs, in)
+	}
+	var out int64
+	for n, o := range f.Outs {
+		out += o.Sats
+		vout = append(vout, map[string]any{"value": json.Number(corerpc.FormatBTC(o.Sats)), "n": n,
+			"scriptPubKey": spk{"hex": "0014" + strings.Repeat("ab", 20), "address": o.Addr}})
+		po := map[string]any{}
+		var br, ix int
+		var fp, ap string
+		if err := c.db.QueryRow(`SELECT d.branch, d.idx, a.master_fingerprint, a.account_path FROM addresses d JOIN accounts a ON a.id = d.account_id
+WHERE d.address = ?`, o.Addr).Scan(&br, &ix, &fp, &ap); err == nil {
+			if dv := deriv(fp, fmt.Sprintf("m/%s/%d/%d", ap, br, ix)); dv != nil {
+				po["bip32_derivs"] = dv
+			}
+			if nested {
+				po["redeem_script"] = spk{"hex": "0014" + strings.Repeat("cd", 20)}
+			}
+		}
+		outputs = append(outputs, po)
+	}
+	fee := sum - out
+	if mode == "badfee" {
+		fee++
+	}
+	return map[string]any{"psbt_version": 0, "tx": map[string]any{"vin": vin, "vout": vout}, "inputs": inputs, "outputs": outputs,
+		"fee": json.Number(corerpc.FormatBTC(fee))}
 }
 
 func newSendCore(t *testing.T, base *acctCore) *sendCore {
@@ -55,7 +197,7 @@ func (c *sendCore) serve3(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(q.Params[0], &arg)
 	}
 	c.mu3.Lock()
-	failM, code, minFee, feerate, hook := c.failMethod, c.failCode, c.minFee, c.feerate, c.onDerive
+	failM, code, minFee, feerate, hook, mode := c.failMethod, c.failCode, c.minFee, c.feerate, c.onDerive, c.psbtMode
 	c.mu3.Unlock()
 	out := func(format string, a ...any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -65,15 +207,20 @@ func (c *sendCore) serve3(w http.ResponseWriter, r *http.Request) {
 	case q.Method == failM:
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
-		msg, _ := json.Marshal("fake core failure: " + arg)
+		msg, _ := json.Marshal("fake core failure: " + arg + string(body))
 		_, _ = fmt.Fprintf(w, `{"result":null,"error":{"code":%d,"message":%s},"id":1}`, code, msg)
+	case q.Method == "createpsbt" || q.Method == "utxoupdatepsbt" || q.Method == "decodepsbt":
+		res, _ := c.psbtReply(q.Method, q.Params, mode)
+		b, _ := json.Marshal(res)
+		out(`{"result":%s,"error":null,"id":1}`, b)
 	case q.Method == "validateaddress":
-		ok := strings.HasPrefix(arg, "fake")
+		ok := strings.HasPrefix(strings.ToLower(arg), "fake")
+		norm := strings.ToLower(arg) // 코어는 대문자 bech32를 소문자 주소로 돌려준다
 		spk := ""
 		if ok {
 			spk = `,"scriptPubKey":"0014` + strings.Repeat("ab", 20) + `"`
 		}
-		out(`{"result":{"isvalid":%t,"address":%q%s},"error":null,"id":1}`, ok, arg, spk)
+		out(`{"result":{"isvalid":%t,"address":%q%s},"error":null,"id":1}`, ok, norm, spk)
 	case q.Method == "estimatesmartfee":
 		if feerate != "" {
 			out(`{"result":{"feerate":%s,"blocks":3},"error":null,"id":1}`, feerate)
@@ -118,6 +265,7 @@ func newSendEnv(t *testing.T) *sendEnv {
 	r := e.post(rpcValues("127.0.0.1", sc.port2(), fakeUser, fakePass))
 	wantLocation(t, "RPC 저장", r, 303, "/settings")
 	se := &sendEnv{acctEnv: e, sc: sc, dest: "fakedestination00"}
+	sc.db = e.s.opts.DB
 	se.native = syncAcct(t, e, 0)
 	se.nested = syncAcct(t, e, 1)
 	se.legacy = syncAcct(t, e, 2)
@@ -481,8 +629,8 @@ func TestSendDraftCreated(t *testing.T) {
 	e.utxo(t, e.native, 1, 0, 100000000, 10)
 	id := e.mustCreate(t, e.form(e.native, "30000000", "2.5"))
 	d, body := e.apiDraft(t, id)
-	if !strings.Contains(body, `"fee_rate_sat_vb":2.5`) || !strings.Contains(body, `"single_qr":false`) ||
-		!strings.Contains(body, `"unsigned_psbt":null`) || !strings.Contains(body, `"bbqr":null`) ||
+	if !strings.Contains(body, `"fee_rate_sat_vb":2.5`) || !strings.Contains(body, `"single_qr":true`) ||
+		d.UnsignedPSBT == nil || *d.UnsignedPSBT == "" || !strings.Contains(body, `"bbqr":null`) ||
 		!strings.Contains(body, `"txid":null`) || !strings.Contains(body, `"broadcast_at":null`) {
 		t.Fatalf("초안 객체 %s", body)
 	}
@@ -658,7 +806,7 @@ func TestSendSameUTXOConflict(t *testing.T) {
 			c.mu3.Unlock()
 			b, i := 1, 0
 			_, err := store.CreateDraft(t.Context(), e2.s.opts.DB, store.NewDraft{AccountID: e2.native, Kind: store.DraftKindSend,
-				FeeRateX10: 25, VsizeEstimate: 110, FeeSats: 275,
+				FeeRateX10: 25, VsizeEstimate: 110, FeeSats: 275, UnsignedPSBT: "cHNidP8BAAA=",
 				Inputs:  []store.DraftInput{{TxID: tx64(1), Vout: 0, ValueSats: 100000000}},
 				Outputs: []store.DraftOutput{{N: 0, Address: "other", ValueSats: 1000, Role: store.RoleRecipient}, {N: 1, Address: "c", ValueSats: 99000000, Role: store.RoleChange, Branch: &b, Index: &i}}})
 			if err != nil {
@@ -744,5 +892,111 @@ func TestSendRoutesNeedLoginAndOrigin(t *testing.T) {
 	for _, p := range []string{"/send/drafts/1/psbt", "/send/drafts/1/qr.png", "/send/split", "/send/merge"} {
 		r := e.do(req{method: "GET", path: p, token: e.tok})
 		wantStatus(t, p, r, 404)
+	}
+}
+
+func TestSendPSBTBuiltAndStored(t *testing.T) {
+	e := newSendEnv(t)
+	e.utxo(t, e.native, 1, 0, 100000000, 10)
+	id := e.mustCreate(t, e.form(e.native, "30000000", "2.5"))
+	d, _ := e.apiDraft(t, id)
+	raw, err := base64.StdEncoding.DecodeString(*d.UnsignedPSBT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f fakePSBT
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Outs) != len(d.Outputs) {
+		t.Fatalf("출력 수 %d %d", len(f.Outs), len(d.Outputs))
+	}
+	for i, o := range d.Outputs {
+		if f.Outs[i].Addr != o.Address || f.Outs[i].Sats != o.ValueSats {
+			t.Fatalf("PSBT 출력 순서가 초안과 다르다: %d", i)
+		}
+	}
+	var scan []struct {
+		Desc  string `json:"desc"`
+		Range [2]int `json:"range"`
+	}
+	e.sc.mu3.Lock()
+	params := e.sc.updParams
+	e.sc.mu3.Unlock()
+	if len(params) != 2 {
+		t.Fatalf("utxoupdatepsbt 인자 %d", len(params))
+	}
+	if err := json.Unmarshal(params[1], &scan); err != nil || len(scan) != 2 || scan[0].Range[0] != 0 || scan[1].Range[0] != 0 ||
+		scan[0].Range[1] < 0 || scan[1].Range[1] < 0 || scan[0].Desc == scan[1].Desc {
+		t.Fatalf("범위 %s %v", params[1], err)
+	}
+	// 지우면 같은 UTXO로 다시 만들 수 있다.
+	r, _ := e.postDraftDelete(id)
+	wantStatus(t, "지우기", r, 303)
+	e.mustCreate(t, e.form(e.native, "30000000", "2.5"))
+}
+
+func TestSendPSBTMismatch502NoDraft(t *testing.T) {
+	for _, mode := range []string{"noderivs", "badfee"} {
+		e := newSendEnv(t)
+		e.utxo(t, e.native, 1, 0, 100000000, 10)
+		e.sc.set(func(c *sendCore) { c.psbtMode = mode })
+		r, body := e.postDraft(e.form(e.native, "30000000", "2.5"))
+		wantStatus(t, mode, r, 502)
+		wantErrDiv(t, mode, body, msgPSBTMismatch)
+		if n := e.draftCount(t); n != 0 {
+			t.Fatalf("%s: 초안 %d개가 저장됐다", mode, n)
+		}
+		if strings.Contains(e.logs.String(), tx64(1)) || strings.Contains(e.logs.String(), e.dest) {
+			t.Fatal("로그에 거래 ID나 주소가 있다")
+		}
+	}
+}
+
+func TestSendPSBTRPCFailure502(t *testing.T) {
+	for _, m := range []string{"createpsbt", "utxoupdatepsbt", "decodepsbt"} {
+		e := newSendEnv(t)
+		e.utxo(t, e.native, 1, 0, 100000000, 10)
+		e.sc.set(func(c *sendCore) { c.failMethod = m })
+		r, body := e.postDraft(e.form(e.native, "30000000", "2.5"))
+		wantStatus(t, m, r, 502)
+		wantErrDiv(t, m, body, m)
+		if n := e.draftCount(t); n != 0 {
+			t.Fatalf("%s: 초안이 저장됐다", m)
+		}
+	}
+}
+
+func TestSendNestedPSBT(t *testing.T) {
+	e := newSendEnv(t)
+	e.utxo(t, e.nested, 1, 0, 100000000, 10)
+	id := e.mustCreate(t, e.form(e.nested, "30000000", "2.5"))
+	if d, _ := e.apiDraft(t, id); d.UnsignedPSBT == nil {
+		t.Fatal("PSBT가 없다")
+	}
+}
+
+func TestDraftNullPSBTScreen(t *testing.T) {
+	e := newSendEnv(t)
+	e.utxo(t, e.native, 1, 0, 100000000, 10)
+	id := e.mustCreate(t, e.form(e.native, "30000000", "2.5"))
+	if _, err := e.s.opts.DB.Exec(`UPDATE drafts SET unsigned_psbt = NULL, single_qr = 0 WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	r, body := e.getp("/send/drafts/" + strconv.FormatInt(id, 10))
+	wantStatus(t, "화면", r, 200)
+	if !strings.Contains(body, "서명 전 PSBT가 없는 초안이다. 지우고 다시 만든다") || !strings.Contains(body, e.dest) {
+		t.Fatalf("문구나 내역이 없다")
+	}
+	d, js := e.apiDraft(t, id)
+	if d.UnsignedPSBT != nil || !strings.Contains(js, `"unsigned_psbt":null`) || !strings.Contains(js, `"bbqr":null`) || !strings.Contains(js, `"single_qr":false`) {
+		t.Fatalf("API %s", js)
+	}
+	// PSBT가 있는 초안 화면에는 그 문구가 없다.
+	e.postDraftDelete(id)
+	id2 := e.mustCreate(t, e.form(e.native, "30000000", "2.5"))
+	_, body = e.getp("/send/drafts/" + strconv.FormatInt(id2, 10))
+	if strings.Contains(body, "서명 전 PSBT가 없는 초안이다") {
+		t.Fatal("PSBT가 있는 초안에 문구가 나왔다")
 	}
 }
