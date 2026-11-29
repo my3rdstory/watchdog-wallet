@@ -932,7 +932,7 @@ func TestSendRoutesNeedLoginAndOrigin(t *testing.T) {
 		header: map[string]string{"Sec-Fetch-Site": "cross-site"}})
 	wantStatus(t, "교차 출처", r, 403)
 	// 만들지 않은 경로
-	for _, p := range []string{"/send/drafts/1/psbt", "/send/drafts/1/qr.png", "/send/split", "/send/merge"} {
+	for _, p := range []string{"/send/drafts/1/psbt", "/send/drafts/1/qr.png"} {
 		r := e.do(req{method: "GET", path: p, token: e.tok})
 		wantStatus(t, p, r, 404)
 	}

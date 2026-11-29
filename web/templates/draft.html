@@ -42,15 +42,15 @@
 <tbody>
 {{range .Compare.Recipients}}<tr><th scope="row">받는 주소</th><td><code class="spaced-address">{{.Spaced}}</code></td></tr>
 <tr><th scope="row">보낼 금액</th><td>{{template "amount" .Amount}}</td></tr>
-{{end}}{{range .Compare.Own}}<tr><th scope="row">{{.Role}} 주소</th><td><code class="spaced-address">{{.Spaced}}</code></td></tr>
-<tr><th scope="row">{{.Role}} 금액</th><td>{{template "amount" .Amount}}</td></tr>
-<tr><th scope="row">{{.Role}} 경로</th><td><code>{{.Path}}</code></td></tr>
+{{end}}{{range .Compare.Own}}{{$r := .Role}}{{if eq $r "내 주소"}}{{$r = "출력"}}{{end}}<tr><th scope="row">{{$r}} 주소</th><td><code class="spaced-address">{{.Spaced}}</code></td></tr>
+<tr><th scope="row">{{$r}} 금액</th><td>{{template "amount" .Amount}}</td></tr>
+<tr><th scope="row">{{$r}} 경로</th><td><code>{{.Path}}</code></td></tr>
 {{end}}{{if not .Compare.Own}}<tr><th scope="row">잔돈 주소</th><td>없음</td></tr>
 {{end}}<tr><th scope="row">수수료</th><td>{{template "amount" .Compare.Fee}}</td></tr>
 </tbody>
 </table>
 </div>
-<p>하드월렛 화면의 받는 주소와 금액을 이 목록과 글자 하나까지 견준 뒤에만 서명한다</p>
+<p>하드월렛 화면의 {{if .Compare.Recipients}}받는 주소와 금액을{{else}}출력 주소와 금액, 경로를{{end}} 이 목록과 글자 하나까지 견준 뒤에만 서명한다</p>
 </section>
 <section id="export"{{if not .SingleQR}} data-single-qr="false"{{end}}>
 <h2>내보내기</h2>

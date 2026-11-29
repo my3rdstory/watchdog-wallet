@@ -136,7 +136,7 @@ func newServer(o Options) (*server, error) {
 			BatchBlocks: o.ScanBatchBlocks, BatchPause: time.Duration(o.ScanBatchPauseMs) * time.Millisecond,
 			Node: SyncNodeFactory(o.DB, o.Secrets)})
 	}
-	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync", "addresses", "address_search", "utxos", "utxo_check", "transactions", "send", "draft"} {
+	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync", "addresses", "address_search", "utxos", "utxo_check", "transactions", "send", "sendop", "draft"} {
 		files := []string{"templates/layout.html", "templates/" + name + ".html"}
 		if name == "dashboard" {
 			files = append(files, "templates/sync_fragment.html", "templates/node_fragment.html")
@@ -233,6 +233,10 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /api/accounts/{id}", page(s.protect(s.apiAccountGet)))
 	mux.Handle("GET /api/accounts/{id}/addresses", page(s.protect(s.apiAddresses)))
 	mux.Handle("GET /send", page(s.protect(s.sendGet)))
+	mux.Handle("GET /send/split", page(s.protect(s.splitGet)))
+	mux.Handle("POST /send/split", cop.Handler(page(s.protect(s.splitPost))))
+	mux.Handle("GET /send/merge", page(s.protect(s.mergeGet)))
+	mux.Handle("POST /send/merge", cop.Handler(page(s.protect(s.mergePost))))
 	mux.Handle("POST /send/drafts", cop.Handler(page(s.protect(s.draftPost))))
 	mux.Handle("GET /send/drafts/{id}", page(s.protect(s.draftGet)))
 	mux.Handle("GET /send/drafts/{id}/psbt", page(s.protect(s.draftPSBTGet)))
@@ -430,6 +434,7 @@ type pageData struct {
 	Search   *searchView
 	Utxo     *utxoPage
 	Send     *sendView
+	SendOp   *sendOpView
 	Draft    *draftView
 	Tx       *txPage
 }

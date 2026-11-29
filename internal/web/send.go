@@ -13,7 +13,6 @@ import (
 
 	"watchdog-wallet/internal/account"
 	"watchdog-wallet/internal/corerpc"
-	"watchdog-wallet/internal/psbtcheck"
 	"watchdog-wallet/internal/send"
 	"watchdog-wallet/internal/store"
 )
@@ -241,22 +240,6 @@ func (s *server) renderSend(w http.ResponseWriter, ctx context.Context, status i
 	s.render(w, status, "send", pageData{LoggedIn: true, Error: msg, Send: v})
 }
 
-// sendRPCFail은 전송 화면의 RPC 실패를 502 문구로 그린다. hideCore이면 코어 문구를 싣지 않는다(5.2절 예외).
-// 코어 문구는 로그에도 남기지 않는다.
-func (s *server) sendRPCFail(w http.ResponseWriter, ctx context.Context, a *store.Account, utxos []store.Outpoint, err error, hideCore bool) {
-	var ce *corerpc.Error
-	if !errors.As(err, &ce) {
-		s.serverError(w, "전송 화면의 RPC가 실패했다", err)
-		return
-	}
-	s.log.Warn("전송 화면의 RPC가 실패했다", "method", ce.Method, "kind", ce.Kind.String(), "code", ce.Code)
-	text := ce.Error()
-	if hideCore {
-		text = rpcFailText(ce)
-	}
-	s.renderSend(w, ctx, http.StatusBadGateway, a, utxos, nil, text)
-}
-
 // suggest는 수수료율 제안을 구한다. RPC 설정이 없거나 설정을 쓸 수 없으면 none이다.
 // 한 번의 호출 묶음이 기한 하나를 함께 쓴다(6.1.2절).
 func (s *server) suggest(ctx context.Context) (send.Suggestion, error) {
@@ -407,7 +390,10 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 	}
 	rctx, cancel := context.WithTimeout(ctx, s.rpcCheck)
 	defer cancel()
-	fail := func(err error, hideCore bool) { s.sendRPCFail(w, ctx, &a, utxos, err, hideCore) }
+	q := s.newDraftReq(w, r, ctx, rctx, a, utxos, cl, func(status int, msg string) {
+		s.renderSend(w, ctx, status, &a, utxos, nil, msg)
+	})
+	fail := q.fail
 
 	valid, norm, spkHex, err := cl.ValidateAddressSPK(rctx, to)
 	if err != nil {
@@ -560,48 +546,7 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 	for i := range outs {
 		outs[i].N = i
 	}
-	nd.Outputs = outs
-
-	// 서명 전 PSBT(6.7.4절 3~6단계). 같은 RPC 기한 안에서 만들고 대조한다.
-	addrs := make(map[store.Outpoint]string, len(pool))
-	for _, u := range pool {
-		addrs[store.Outpoint{TxID: u.TxID, Vout: u.Vout}] = u.Address
-	}
-	psbt, err := buildUnsignedPSBT(rctx, cl, a, nd.Inputs, addrs, outs, spkHex, res.FeeSats)
-	switch {
-	case errors.Is(err, psbtcheck.ErrMismatch):
-		s.log.Warn("서명 전 PSBT 대조가 어긋났다")
-		s.renderSend(w, ctx, http.StatusBadGateway, &a, utxos, nil, msgPSBTMismatch)
-		return
-	case err != nil:
-		// createpsbt는 사람이 넣은 받는 주소를 인자로 받으므로 코어 문구를 싣지 않는다(5.2절).
-		var ce *corerpc.Error
-		fail(err, errors.As(err, &ce) && ce.Method == "createpsbt")
-		return
-	}
-	// 여러 장 QR(BBQr)로 나눌 수 없을 만큼 크면 저장하지 않는다(6.7.6절).
-	if raw, derr := base64.StdEncoding.DecodeString(psbt); derr != nil {
-		s.serverError(w, "서명 전 PSBT를 읽지 못했다", errors.New("base64가 아니다"))
-		return
-	} else if _, cerr := send.BBQrPartCount(len(raw)); errors.Is(cerr, send.ErrBBQrTooBig) {
-		bad(msgPSBTTooBig, utxos)
-		return
-	}
-	nd.UnsignedPSBT = psbt
-	nd.SingleQR = fitsSingleQR(psbt)
-	did, err := store.CreateDraft(ctx, s.opts.DB, nd)
-	switch {
-	case errors.Is(err, store.ErrDraftConflict), errors.Is(err, store.ErrUTXONotSpendable):
-		s.renderSend(w, ctx, http.StatusConflict, &a, utxos, nil, msgDraftConflict)
-		return
-	case errors.Is(err, store.ErrNotFound):
-		http.NotFound(w, r)
-		return
-	case err != nil:
-		s.serverError(w, "초안을 저장하지 못했다", err)
-		return
-	}
-	http.Redirect(w, r, "/send/drafts/"+strconv.FormatInt(did, 10), http.StatusSeeOther)
+	q.finish(nd, pool, outs, spkHex)
 }
 
 func (s *server) buildDraftView(ctx context.Context, d store.Draft) (*draftView, error) {

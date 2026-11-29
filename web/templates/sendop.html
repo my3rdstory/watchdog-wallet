@@ -1,0 +1,43 @@
+{{define "content"}}
+{{with .SendOp}}
+<h1>UTXO {{if .Split}}나누기{{else}}합치기{{end}}</h1>
+{{end}}
+{{if .Error}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
+{{with .SendOp}}
+{{if .NoAccount}}
+<p><a href="/">대시보드</a></p>
+{{else}}
+<p><a href="/accounts/{{.AccountID}}">{{.Label}}</a> · <a href="/accounts/{{.AccountID}}/utxos">UTXO 목록</a></p>
+{{if not .Legacy}}
+<p id="split-merge-why">{{.Why}}</p>
+<form method="post" action="{{if .Split}}/send/split{{else}}/send/merge{{end}}" autocomplete="off">
+<input type="hidden" name="account_id" value="{{.AccountID}}">
+{{range .UTXOs}}<input type="hidden" name="utxo" value="{{.}}">
+{{end}}
+{{if .UTXOs}}<h2>고른 UTXO</h2>
+<div class="table-scroll">
+<table>
+<thead><tr><th>거래 ID:출력 번호</th></tr></thead>
+<tbody>
+{{range .UTXOs}}<tr data-outpoint="{{.}}"><td><code>{{.}}</code></td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}<p>고른 UTXO가 없다. UTXO 목록에서 {{if .Split}}하나{{else}}둘 이상{{end}}를 골라 다시 연다.</p>{{end}}
+{{if .Split}}<label>조각 금액(sats, 10,000 이상)
+<input type="text" name="unit_sats" value="" inputmode="numeric" autocomplete="off" required>
+</label>
+<label>조각 수(2~100, 비우면 가능한 최대)
+<input type="text" name="count" value="" inputmode="numeric" autocomplete="off">
+</label>
+{{end}}<label>수수료율(sat/vB)
+<input type="text" name="fee_rate_sat_vb" value="{{.Rate}}" inputmode="decimal" autocomplete="off">
+</label>
+<p id="fee-source" data-fee-source="{{.Source}}">{{.Message}}</p>
+<p>초안 화면이 미리보기를 겸한다. 마음에 들지 않으면 초안을 지운다.</p>
+<button type="submit">초안 만들기</button>
+</form>
+{{end}}
+{{end}}
+{{end}}
+{{end}}
