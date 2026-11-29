@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// TorSettings는 tor_settings 표의 한 행이다(규격 4.2절). OnionHost가 비면 NULL이다.
+// TorSettings는 tor_settings 표의 한 행이다(PRD 4.2절). OnionHost가 비면 NULL이다.
 type TorSettings struct {
 	Enabled   bool
 	OnionHost string

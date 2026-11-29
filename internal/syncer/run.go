@@ -93,7 +93,7 @@ func errCode(err error) (string, int) {
 	return "", 0
 }
 
-// runAccount는 계정 하나를 한 번 돌린다(규격 6.5.3절). 지웠거나 지우는 중이면 실행 행 없이 돌아온다.
+// runAccount는 계정 하나를 한 번 돌린다(PRD 6.5.3절). 지웠거나 지우는 중이면 실행 행 없이 돌아온다.
 func (o *Options) runAccount(ctx context.Context, accountID int64, trigger string, hk hooks) {
 	// 1단계(계정과 상태 읽기, 실행 행 만들기)는 취소에 끊기지 않게 한다. 막 시작한 실행에 취소가 와도
 	// 실행 행이 생기고, execute의 첫 확인이 cancelled로 닫는다(6.5.8절).
@@ -391,7 +391,7 @@ func (r *run) mempoolActive(active bool) {
 	}
 }
 
-// applyMempool은 6.5.3절의 9단계(규격 6.5.11절)다.
+// applyMempool은 6.5.3절의 9단계(PRD 6.5.11절)다.
 func (r *run) applyMempool(ctx context.Context) (int, error) {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -573,7 +573,7 @@ func (r *run) sweep(ctx context.Context) error {
 	}
 }
 
-// rollback은 맞는 기준점까지 되돌린다(규격 6.5.6절).
+// rollback은 맞는 기준점까지 되돌린다(PRD 6.5.6절).
 func (r *run) rollback(ctx context.Context) error {
 	r.backfillProgress(false, 0, 0)
 	anchors, err := store.ListAnchors(ctx, r.o.DB, r.acct.ID)
@@ -859,7 +859,7 @@ func errKind(err error) string {
 	return "other"
 }
 
-// batch는 묶음 하나를 처리한다(규격 6.5.4절). 본 훑기와 되짚기가 같다.
+// batch는 묶음 하나를 처리한다(PRD 6.5.4절). 본 훑기와 되짚기가 같다.
 func (r *run) batch(ctx context.Context, backfill bool, start, end int64) error {
 	if err := r.pause(ctx); err != nil {
 		return err

@@ -13,7 +13,7 @@ import (
 
 const msgPSBTMismatch = "서명 전 PSBT에 키 출처를 넣지 못했다"
 
-// buildUnsignedPSBT는 규격 6.7.4절 3~5단계다. 입력은 고른 UTXO 순서, 출력은 outs 순서 그대로
+// buildUnsignedPSBT는 PRD 6.7.4절 3~5단계다. 입력은 고른 UTXO 순서, 출력은 outs 순서 그대로
 // createpsbt에 넘기고, utxoupdatepsbt로 witness_utxo와 키 출처를 채우고, decodepsbt 결과를 초안과 대조한다.
 // RPC가 실패하면 그 오류를, 대조가 어긋나면 psbtcheck.ErrMismatch를 감싼 오류를 돌려준다.
 // 받는 출력의 주소는 validateaddress가 정규화해 돌려준 값이고, recipientSPK는 그 scriptPubKey 16진수다.
@@ -63,7 +63,7 @@ func buildUnsignedPSBT(ctx context.Context, cl *corerpc.Client, a store.Account,
 	return updated, nil
 }
 
-// fitsSingleQR는 base64 PSBT가 단일 QR(오류 정정 Medium)에 담기는지 본다(규격 6.7.4절 6단계).
+// fitsSingleQR는 base64 PSBT가 단일 QR(오류 정정 Medium)에 담기는지 본다(PRD 6.7.4절 6단계).
 // 담지 못하거나 라이브러리가 패닉을 일으키면 거짓이다. 그림은 만들지 않는다.
 func fitsSingleQR(psbt string) (ok bool) {
 	defer func() {

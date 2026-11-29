@@ -1,4 +1,4 @@
-// Package syncer는 동기화(규격 6.5절)를 돌린다. 한 번의 실행(run.go)과 대기 줄 일꾼(worker.go)이 있다.
+// Package syncer는 동기화(PRD 6.5절)를 돌린다. 한 번의 실행(run.go)과 대기 줄 일꾼(worker.go)이 있다.
 package syncer
 
 import (
@@ -24,9 +24,9 @@ type Node interface {
 	ScanBlocksStart(ctx context.Context, objs []corerpc.ScanObject, start, end int64) (*corerpc.ScanBlocksResult, error)
 	ScanBlocksAbort(ctx context.Context) (bool, error)
 	GetDescriptorActivity(ctx context.Context, hashes []string, objs []corerpc.ScanObject, includeMempool bool) ([]corerpc.ActivityEvent, error)
-	// GetRawTransactionFee는 확정 거래의 수수료(sats)다. fee 필드가 없으면 found가 거짓이다(규격 6.6.1절).
+	// GetRawTransactionFee는 확정 거래의 수수료(sats)다. fee 필드가 없으면 found가 거짓이다(PRD 6.6.1절).
 	GetRawTransactionFee(ctx context.Context, txid, blockHash string) (sats int64, found bool, err error)
-	// GetMempoolEntryFee는 미확인 거래의 fees.base(sats)다(규격 6.6.2절).
+	// GetMempoolEntryFee는 미확인 거래의 fees.base(sats)다(PRD 6.6.2절).
 	GetMempoolEntryFee(ctx context.Context, txid string) (int64, error)
 }
 

@@ -59,7 +59,7 @@ type Worker struct {
 	running *Running
 	// runCancel은 돌고 있는 실행의 context를 취소한다. running과 함께 정하고 지운다.
 	runCancel context.CancelFunc
-	// cancelled는 대기 줄에서 취소돼 실행 행 없이 `cancelled`로 보이는 계정이다(규격 6.5.8절).
+	// cancelled는 대기 줄에서 취소돼 실행 행 없이 `cancelled`로 보이는 계정이다(PRD 6.5.8절).
 	// 그 계정이 다시 요청되거나 실행이 시작되면 지운다.
 	cancelled map[int64]bool
 	nextAuto  time.Time     // 다음 자동 실행 시각. 시작 전이면 zero
@@ -95,7 +95,7 @@ func (w *Worker) notify() {
 	w.changed = make(chan struct{})
 }
 
-// Request는 동기화를 요청한다. 잠금만 잡고 바로 돌아온다(규격 6.5.7절).
+// Request는 동기화를 요청한다. 잠금만 잡고 바로 돌아온다(PRD 6.5.7절).
 func (w *Worker) Request(accountID int64, trigger string) RequestResult {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -155,7 +155,7 @@ func (w *Worker) Remove(accountID int64) {
 	w.notify()
 }
 
-// Cancel은 그 계정의 동기화를 취소한다(규격 6.5.8절). 잠금만 잡고 바로 돌아온다.
+// Cancel은 그 계정의 동기화를 취소한다(PRD 6.5.8절). 잠금만 잡고 바로 돌아온다.
 //   - 대기 줄에 있으면 빼고 «끝난 뒤 한 번 더» 표시를 지우고 상태를 cancelled로 보이게 한다.
 //   - 돌고 있으면 «끝난 뒤 한 번 더» 표시를 지우고 그 실행의 context를 취소한다.
 //     scanblocks "abort"는 실행이 스스로 보낸다(run.startScan).
@@ -319,7 +319,7 @@ func (w *Worker) Start(ctx context.Context) {
 	}
 }
 
-// autoLoop는 자동 주기다(규격 6.5.7절). 틱마다 지우는 중이 아닌 모든 계정을 ID 순서로 auto 요청한다.
+// autoLoop는 자동 주기다(PRD 6.5.7절). 틱마다 지우는 중이 아닌 모든 계정을 ID 순서로 auto 요청한다.
 // Request만 부르고 동기화는 일꾼 고루틴이 돌린다. 수동 요청은 Ticker에 손대지 않는다.
 func (w *Worker) autoLoop(ctx context.Context, interval time.Duration, tk *time.Ticker) {
 	defer close(w.tickDone)

@@ -81,7 +81,7 @@ func (s *server) draftRPCFail(w http.ResponseWriter, ctx context.Context, d stor
 	s.renderDraft(w, ctx, http.StatusBadGateway, d, text)
 }
 
-// draftSignedPost는 POST /send/drafts/{id}/signed다(규격 6.7.8절).
+// draftSignedPost는 POST /send/drafts/{id}/signed다(PRD 6.7.8절).
 // 넣은 글, 거래 ID, 코어 문구는 로그에 남기지 않는다.
 func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseAccountID(r.PathValue("id"))

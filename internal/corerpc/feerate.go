@@ -9,7 +9,7 @@ import (
 // SmartFee는 estimatesmartfee의 응답이다. 추정값이 없으면 HasRate는 false다.
 type SmartFee struct {
 	HasRate bool
-	// RateX10은 sat/vB의 0.1 단위 정수다(규격 6.1.1절). HasRate일 때만 뜻이 있다.
+	// RateX10은 sat/vB의 0.1 단위 정수다(PRD 6.1.1절). HasRate일 때만 뜻이 있다.
 	RateX10 int64
 	Errors  []string
 }
@@ -56,7 +56,7 @@ func (c *Client) GetMempoolMinFee(ctx context.Context) (int64, error) {
 
 // ValidateAddressSPK는 validateaddress의 isvalid, 코어가 정규화한 address, scriptPubKey(16진수)를 돌려준다.
 // 대문자 bech32는 코어가 소문자 주소로 돌려준다. 응답에 address가 없으면 normalized는 빈 문자열이다.
-// 주소는 사용자 값이라 호출자는 오류 문구를 화면에 싣지 않고 RPC 이름과 실패 종류만 쓴다(규격 5.2절).
+// 주소는 사용자 값이라 호출자는 오류 문구를 화면에 싣지 않고 RPC 이름과 실패 종류만 쓴다(PRD 5.2절).
 // 이 메서드는 로그를 남기지 않는다. isvalid가 거짓이면 spkHex는 빈 문자열이다.
 func (c *Client) ValidateAddressSPK(ctx context.Context, address string) (valid bool, normalized, spkHex string, err error) {
 	var r struct {

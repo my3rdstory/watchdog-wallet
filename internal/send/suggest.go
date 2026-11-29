@@ -10,7 +10,7 @@ import (
 // ConfTarget은 estimatesmartfee에 넘기는 확인 블록 수다.
 const ConfTarget = 3
 
-// Suggestion은 전송 수수료율 제안이다(규격 6.6.3절). RateX10이 nil이면 값이 없다.
+// Suggestion은 전송 수수료율 제안이다(PRD 6.6.3절). RateX10이 nil이면 값이 없다.
 type Suggestion struct {
 	RateX10    *int64
 	Source     string // estimatesmartfee, mempoolminfee, none

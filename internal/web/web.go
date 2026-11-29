@@ -809,7 +809,7 @@ func (s *server) serveStatic(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// 이 셋은 루트 경로로만 내보낸다(규격 3.1절, 5.1절의 no-store 예외는 /offline.html 하나).
+	// 이 셋은 루트 경로로만 내보낸다(PRD 3.1절, 5.1절의 no-store 예외는 /offline.html 하나).
 	switch name {
 	case "offline.html", "sw.js", "manifest.webmanifest":
 		http.NotFound(w, r)
@@ -834,7 +834,7 @@ func (s *server) serveStatic(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// serveRoot는 embed한 정적 파일 하나를 루트 경로로 내보낸다(규격 3.1절, 6.11절). 로그인 없이 열린다.
+// serveRoot는 embed한 정적 파일 하나를 루트 경로로 내보낸다(PRD 3.1절, 6.11절). 로그인 없이 열린다.
 func (s *server) serveRoot(name, contentType, cacheControl string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data, err := fs.ReadFile(s.static, name)

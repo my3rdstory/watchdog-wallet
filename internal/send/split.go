@@ -2,7 +2,7 @@ package send
 
 import "errors"
 
-// UTXO 나누기와 합치기의 순수 계산이다(규격 6.8.2, 6.8.3절). 모든 셈은 int64 정수다.
+// UTXO 나누기와 합치기의 순수 계산이다(PRD 6.8.2, 6.8.3절). 모든 셈은 int64 정수다.
 
 const (
 	MinUnitSats int64 = 10_000

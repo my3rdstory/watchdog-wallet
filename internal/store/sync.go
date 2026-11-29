@@ -28,10 +28,10 @@ func execOne(ctx context.Context, tx *sql.Tx, q string, args ...any) error {
 	return nil
 }
 
-// AnchorKeep은 계정마다 남기는 기준점 수다(규격 6.5.4절).
+// AnchorKeep은 계정마다 남기는 기준점 수다(PRD 6.5.4절).
 const AnchorKeep = 200
 
-// Backfill은 진행 중인 되짚기 상태다(규격 6.5.5절).
+// Backfill은 진행 중인 되짚기 상태다(PRD 6.5.5절).
 type Backfill struct {
 	From, To     [2]*int // 갈래마다 되짚기 번호 범위, 해당 없으면 nil
 	CursorHeight int64
@@ -97,7 +97,7 @@ func GetSyncState(ctx context.Context, db *sql.DB, accountID int64) (SyncState, 
 	return s, nil
 }
 
-// LastUsed는 갈래마다 마지막 사용 번호를 돌려준다(규격 6.5.2절). 없으면 nil.
+// LastUsed는 갈래마다 마지막 사용 번호를 돌려준다(PRD 6.5.2절). 없으면 nil.
 func LastUsed(ctx context.Context, db *sql.DB, accountID int64) ([2]*int, error) {
 	var out [2]*int
 	queries := []string{
@@ -165,7 +165,7 @@ type NewAddress struct {
 	Address string
 }
 
-// Pass는 실행 기록 passes의 항목이다(규격 6.5.9절).
+// Pass는 실행 기록 passes의 항목이다(PRD 6.5.9절).
 type Pass struct {
 	Kind       string // "scan" 또는 "backfill"
 	External   *[2]int
@@ -229,7 +229,7 @@ func AppendPass(passes []Pass, p Pass) []Pass {
 	return append(out, p)
 }
 
-// BatchResult는 묶음 하나의 결과다(규격 6.5.4절 6단계).
+// BatchResult는 묶음 하나의 결과다(PRD 6.5.4절 6단계).
 type BatchResult struct {
 	AccountID, RunID int64
 	Receives         []ReceiveEvent
@@ -401,7 +401,7 @@ VALUES(?, ?, ?, ?, 0, ?) ON CONFLICT(account_id, branch, idx) DO NOTHING`, accou
 	return nil
 }
 
-// MempoolResult는 멤풀 반영 한 번의 결과다(규격 6.5.11절).
+// MempoolResult는 멤풀 반영 한 번의 결과다(PRD 6.5.11절).
 // 이벤트의 BlockHeight와 BlockHash는 무시한다. 멤풀 행은 둘 다 NULL로 들어간다.
 type MempoolResult struct {
 	AccountID, RunID int64
@@ -513,7 +513,7 @@ WHERE account_id = ?`, m.AccountID); err != nil {
 	return nil
 }
 
-// RecomputeTx는 거래 ID 하나의 transactions 행을 utxos와 spends에서 다시 계산한다(규격 4.3절).
+// RecomputeTx는 거래 ID 하나의 transactions 행을 utxos와 spends에서 다시 계산한다(PRD 4.3절).
 // fee_sats, fee_attempts, first_seen_at은 건드리지 않는다.
 func RecomputeTx(ctx context.Context, tx *sql.Tx, accountID int64, txid string, blockTimes map[string]int64) error {
 	wrap := func(err error) error { return fmt.Errorf("거래를 다시 계산하지 못했다: %w", err) }
@@ -607,7 +607,7 @@ VALUES(?, ?, ?, ?, ?, '[]')`, accountID, trigger, nowNano(), startHeight, r)
 }
 
 // FinishRunOK는 실행을 성공으로 마친다.
-// errText가 비어 있지 않으면 실행 행의 error 칸에 적는다(규격 6.5.11절). 결과는 그래도 ok이고 last_error는 비운다.
+// errText가 비어 있지 않으면 실행 행의 error 칸에 적는다(PRD 6.5.11절). 결과는 그래도 ok이고 last_error는 비운다.
 func FinishRunOK(ctx context.Context, db *sql.DB, accountID, runID, endHeight int64, errText string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -661,7 +661,7 @@ func FinishRunFailed(ctx context.Context, db *sql.DB, accountID, runID int64, re
 	return tx.Commit()
 }
 
-// InterruptOpenRuns는 finished_at이 빈 실행 행을 모두 result = 'interrupted'로 고친다(규격 6.5.9절, 6.5.12절).
+// InterruptOpenRuns는 finished_at이 빈 실행 행을 모두 result = 'interrupted'로 고친다(PRD 6.5.9절, 6.5.12절).
 // end_height에는 그 계정의 지금 cursor_height를 적는다. 한 트랜잭션이고, 고친 행 수를 돌려준다.
 // 프로세스를 시작할 때 일꾼을 띄우기 전에 한 번 부른다.
 func InterruptOpenRuns(ctx context.Context, db *sql.DB) (int64, error) {
@@ -776,7 +776,7 @@ func LastRunResult(ctx context.Context, db *sql.DB, accountID int64) (*string, e
 	return &res.String, nil
 }
 
-// Recollecting은 재조직으로 r = -1이 돼 높이 0부터 다시 수집하는 중인지 돌려준다(규격 6.5.6절).
+// Recollecting은 재조직으로 r = -1이 돼 높이 0부터 다시 수집하는 중인지 돌려준다(PRD 6.5.6절).
 // first_synced_at이 있고, reorg_rollback_to = -1인 가장 최근 실행이 있고,
 // 그 실행의 id 이상인 실행 가운데 result = 'ok'인 것이 없으면 true다.
 func Recollecting(ctx context.Context, db *sql.DB, accountID int64) (bool, error) {
@@ -806,7 +806,7 @@ type UTXO struct {
 	LockedByDraftID    *int64 // draft_inputs의 active = 1 행이 있으면 그 초안 번호
 }
 
-// ListUTXOs는 아직 쓰지 않은 출력과 멤풀이 쓰는 중인 출력을 돌려준다(규격 5.4절 순서).
+// ListUTXOs는 아직 쓰지 않은 출력과 멤풀이 쓰는 중인 출력을 돌려준다(PRD 5.4절 순서).
 func ListUTXOs(ctx context.Context, db *sql.DB, accountID int64) ([]UTXO, error) {
 	return listUTXOs(ctx, db, accountID)
 }
@@ -993,7 +993,7 @@ type Anchor struct {
 	Hash   string
 }
 
-// ListAnchors는 계정의 기준점을 높이가 높은 것부터 돌려준다(규격 6.5.6절).
+// ListAnchors는 계정의 기준점을 높이가 높은 것부터 돌려준다(PRD 6.5.6절).
 func ListAnchors(ctx context.Context, db *sql.DB, accountID int64) ([]Anchor, error) {
 	rows, err := db.QueryContext(ctx, `SELECT height, block_hash FROM sync_anchors WHERE account_id = ? ORDER BY height DESC`, accountID)
 	if err != nil {
@@ -1014,7 +1014,7 @@ func ListAnchors(ctx context.Context, db *sql.DB, accountID int64) ([]Anchor, er
 	return out, nil
 }
 
-// Rollback은 재조직으로 높이 r까지 되돌린다(규격 6.5.6절). 한 트랜잭션이다.
+// Rollback은 재조직으로 높이 r까지 되돌린다(PRD 6.5.6절). 한 트랜잭션이다.
 // r이 -1이면 그 계정의 출력, 지출, 거래, 기준점을 모두 지우고 hash는 쓰지 않는다.
 // keep_end, window_end, pending_keep, first_synced_at은 건드리지 않는다.
 func Rollback(ctx context.Context, db *sql.DB, accountID, runID, r int64, hash string) error {
@@ -1111,7 +1111,7 @@ WHERE account_id = ? AND bf_target_height IS NOT NULL AND COALESCE(bf_cursor_hei
 	return nil
 }
 
-// RecentTx는 대시보드의 최근 거래 한 줄이다(규격 5.4절). 계정의 거래 묶음 하나가 한 줄이다.
+// RecentTx는 대시보드의 최근 거래 한 줄이다(PRD 5.4절). 계정의 거래 묶음 하나가 한 줄이다.
 type RecentTx struct {
 	AccountID    int64
 	AccountLabel string
@@ -1150,7 +1150,7 @@ LIMIT ?`, limit)
 	return out, nil
 }
 
-// SetPendingKeep은 pending_keep_b = max(COALESCE(pending_keep_b, -1), index)를 한 문장으로 저장한다(규격 6.5.10절).
+// SetPendingKeep은 pending_keep_b = max(COALESCE(pending_keep_b, -1), index)를 한 문장으로 저장한다(PRD 6.5.10절).
 // 갈래 b는 0 또는 1이다. 계정의 sync_state 행이 없으면 ErrNotFound.
 func SetPendingKeep(ctx context.Context, db *sql.DB, accountID int64, branch, index int) error {
 	var q string

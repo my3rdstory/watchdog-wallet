@@ -22,7 +22,7 @@ const (
 	bbqrQRSize   = 480
 )
 
-// groupBy4는 글자를 네 글자씩 띄어 쓴다(하드월렛 화면과 대조하기 쉽게, 규격 6.7.5절).
+// groupBy4는 글자를 네 글자씩 띄어 쓴다(하드월렛 화면과 대조하기 쉽게, PRD 6.7.5절).
 func groupBy4(s string) string {
 	r := []rune(s)
 	var sb strings.Builder
@@ -104,7 +104,7 @@ func (s *server) writePNG(w http.ResponseWriter, content string, level qrcode.Re
 	_, _ = w.Write(b)
 }
 
-// draftPSBTGet은 GET /send/drafts/{id}/psbt다(규격 6.7.6절).
+// draftPSBTGet은 GET /send/drafts/{id}/psbt다(PRD 6.7.6절).
 func (s *server) draftPSBTGet(w http.ResponseWriter, r *http.Request) {
 	d, raw, ok := s.exportDraft(w, r)
 	if !ok {

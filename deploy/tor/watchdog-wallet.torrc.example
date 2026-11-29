@@ -5,18 +5,20 @@
 # 이미 있는 다른 HiddenService 줄은 그대로 둔다.
 #
 # 다른 네트워크는 디렉터리 이름과 앱 포트를 바꾼다.
-#   regtest 상시 인스턴스: /var/lib/tor/watchdog-wallet-regtest/ 와 127.0.0.1:18780
 #   testnet4: 앱 포트 48780
 #
-# 설정을 다시 읽힌 뒤 HiddenServiceDir 안의 hostname 파일에 있는 onion 주소를
-# 설정 화면의 Tor 접속 칸에 넣고 켠다.
+# Tor를 다시 시작한 뒤(아래 참고) HiddenServiceDir 안의 hostname 파일에 있는
+# onion 주소를 설정 화면의 Tor 접속 칸에 넣고 켠다.
 # onion 주소, hostname, 키 파일은 저장소에 넣지 않는다.
 #
 # 히든 서비스에 v3 클라이언트 인증(HiddenServiceDir 안의 authorized_clients/)을
 # 걸기를 권한다.
 #
-# torrc 위치, 설정을 다시 읽히는 명령, Tor 패키지 이름은 배포판마다 달라
-# 규격이 정하지 않았다 (규격 10장 20번, 확인 필요).
+# Tor 설정의 사실. tor 매뉴얼은 설정 파일의 기본 위치를 /etc/tor/torrc로,
+# Tor Project의 설치 안내는 설정을 바꾼 뒤 sudo systemctl restart tor로
+# 다시 시작하라고 적는다. 시스템 Tor에서 systemctl reload tor로 새 히든
+# 서비스가 더해지는지와 torrc.d를 읽는지는 확인하지 않았다(prd/90의 확인 20번).
+# Sandbox를 켠 Tor에는 실행 중에 새 히든 서비스를 더하지 못한다고 tor 매뉴얼이 적는다.
 
 HiddenServiceDir /var/lib/tor/watchdog-wallet-mainnet/
 HiddenServicePort 80 127.0.0.1:8780

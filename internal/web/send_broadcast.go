@@ -66,7 +66,7 @@ func (b *bcastStore) drop(id int64) {
 	delete(b.m, id)
 }
 
-// draftBroadcast는 POST /send/drafts/{id}/broadcast다(규격 6.7.9절).
+// draftBroadcast는 POST /send/drafts/{id}/broadcast다(PRD 6.7.9절).
 // 로그에 거래 ID, 원시 거래, 금액, 코어 문구를 남기지 않는다.
 func (s *server) draftBroadcast(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseAccountID(r.PathValue("id"))

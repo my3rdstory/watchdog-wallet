@@ -40,7 +40,7 @@ type sendCore struct {
 	rpcLog    []string          // 받은 RPC 이름 전부
 	updParams []json.RawMessage // utxoupdatepsbt가 받은 마지막 인자
 
-	// 36장: testmempoolaccept와 sendrawtransaction
+	// testmempoolaccept와 sendrawtransaction
 	mpReject   string   // 비어 있지 않으면 testmempoolaccept가 allowed 거짓과 이 reject-reason을 돌려준다
 	mpParams   []string // testmempoolaccept가 받은 params 전체(JSON 글자)
 	sendParams []string // sendrawtransaction이 받은 params 전체
@@ -719,7 +719,7 @@ func TestSendDraftCreated(t *testing.T) {
 		}
 	}
 	if strings.Contains(page, "data-single-qr") {
-		t.Fatal("33장 초안 화면에 data-single-qr가 있다")
+		t.Fatal("단일 QR에 담기는 초안 화면에 data-single-qr가 있다(PRD 5.6절)")
 	}
 	// 전송 화면의 초안 목록
 	_, sp := e.getp("/send?account=" + strconv.FormatInt(e.native, 10))

@@ -1,4 +1,4 @@
-// Package send는 전송 화면의 순수 계산을 모은다(규격 6.6.3, 6.6.4, 6.7.1, 6.7.3절).
+// Package send는 전송 화면의 순수 계산을 모은다(PRD 6.6.3, 6.6.4, 6.7.1, 6.7.3절).
 // DB와 HTTP는 다루지 않는다. 모든 셈은 int64 정수다.
 package send
 
@@ -38,7 +38,7 @@ func ParseAmount(s string) (int64, error) {
 	return v, nil
 }
 
-// ParseFeeRate는 수수료율 글자(sat/vB)를 10배 정수로 바꾼다(규격 6.6.4절).
+// ParseFeeRate는 수수료율 글자(sat/vB)를 10배 정수로 바꾼다(PRD 6.6.4절).
 // 소수 첫째 자리까지만 받고, 0.1 이상 1,000 이하여야 한다.
 func ParseFeeRate(s string) (int64, error) {
 	ip, frac, hasDot := strings.Cut(s, ".")
@@ -131,7 +131,7 @@ func Vsize(scriptType string, nIn int, outSpkLens []int) (int64, error) {
 // Fee는 ceil(vsize × 수수료율)이다. 수수료율은 10배 정수다.
 func Fee(vsize, rateX10 int64) int64 { return (vsize*rateX10 + 9) / 10 }
 
-// UTXO는 코인 선택에 넘기는 쓸 수 있는 출력이다. 거르는 일은 호출자가 한다(규격 6.7.2절).
+// UTXO는 코인 선택에 넘기는 쓸 수 있는 출력이다. 거르는 일은 호출자가 한다(PRD 6.7.2절).
 type UTXO struct {
 	Txid        string
 	Vout        int
@@ -188,7 +188,7 @@ func sum(us []UTXO) int64 {
 	return t
 }
 
-// Select는 규격 6.7.3절의 코인 선택을 한다.
+// Select는 PRD 6.7.3절의 코인 선택을 한다.
 func Select(p Params) (*Result, error) {
 	if p.RateX10 < MinRateX10 || p.RateX10 > MaxRateX10 {
 		return nil, ErrBadFeeRate

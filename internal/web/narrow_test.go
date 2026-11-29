@@ -10,7 +10,7 @@ import (
 	appweb "watchdog-wallet/web"
 )
 
-// 좁은 화면(규격 5.1절): 모든 <table>은 table-scroll 상자 바로 안에 있고,
+// 좁은 화면(PRD 5.1절): 모든 <table>은 table-scroll 상자 바로 안에 있고,
 // 템플릿에는 인라인 스타일(style= 속성, <style> 요소)이 없다.
 func TestTablesInScrollBoxAndNoInlineStyle(t *testing.T) {
 	e := newUTXOEnv(t, 2)

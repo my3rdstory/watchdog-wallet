@@ -51,7 +51,7 @@ type ExtKey struct {
 	script     string
 }
 
-// ParseExtendedKey는 확장 공개 키를 풀어 검사하고 정규화한다(규격 6.4.3절).
+// ParseExtendedKey는 확장 공개 키를 풀어 검사하고 정규화한다(PRD 6.4.3절).
 func ParseExtendedKey(s, network string) (*ExtKey, error) {
 	if network != Regtest && network != Testnet4 && network != Mainnet {
 		return nil, fmt.Errorf("account: 알 수 없는 네트워크 %q", network)

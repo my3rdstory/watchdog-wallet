@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// HasEncryptedSecrets는 DB에 암호화한 비밀값이 있는지 돌려준다(규격 6.2.8절).
+// HasEncryptedSecrets는 DB에 암호화한 비밀값이 있는지 돌려준다(PRD 6.2.8절).
 func HasEncryptedSecrets(ctx context.Context, db *sql.DB) (bool, error) {
 	var n int
 	err := db.QueryRowContext(ctx, `SELECT
@@ -19,7 +19,7 @@ func HasEncryptedSecrets(ctx context.Context, db *sql.DB) (bool, error) {
 	return n > 0, nil
 }
 
-// ResetSecrets는 저장한 RPC 비밀번호와 텔레그램 토큰을 지우고 알림을 끈다(규격 6.12.1절).
+// ResetSecrets는 저장한 RPC 비밀번호와 텔레그램 토큰을 지우고 알림을 끈다(PRD 6.12.1절).
 func ResetSecrets(ctx context.Context, db *sql.DB) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	tx, err := db.BeginTx(ctx, nil)

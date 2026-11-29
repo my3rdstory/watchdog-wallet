@@ -264,7 +264,7 @@ func TestFirstRunRedirects(t *testing.T) {
 	for _, p := range []string{"/nope", "/accounts/1/nope", "/api/nope"} {
 		wantStatus(t, p, e.do(req{method: "GET", path: p}), 404)
 	}
-	// 21장에서 등록한 경로는 첫 실행 리디렉션을 거친다.
+	// 계정 화면의 경로(/accounts/...)도 등록한 경로라 첫 실행 리디렉션을 거친다(PRD 5.1절).
 	for _, p := range []string{"/accounts/new", "/accounts/1", "/accounts/1/utxos", "/accounts/1/utxos/check", "/accounts/1/transactions"} {
 		wantLocation(t, p, e.do(req{method: "GET", path: p}), 303, "/setup")
 	}

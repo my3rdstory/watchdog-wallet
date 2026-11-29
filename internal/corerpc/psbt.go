@@ -20,8 +20,8 @@ type PSBTOutput struct {
 
 // CreatePSBT는 `createpsbt <입력> <출력> 0 true 2 0`을 부른다(locktime 0, 교체 가능, 거래 버전 2, PSBT 버전 0).
 // 코어 32.1의 기본값은 PSBT 버전 2(BIP370)이고 그 decodepsbt 응답에는 최상위 tx가 없다.
-// 와치독 월렛은 PSBT 버전 0만 만들고 읽으므로 여섯째 인자 0을 꼭 넘긴다(규격 6.7.4절 3단계).
-// 출력 배열은 주어진 순서 그대로이고 객체마다 키가 하나다. 금액은 따옴표 없는 JSON 숫자 리터럴이다(규격 6.1.1절).
+// 와치독 월렛은 PSBT 버전 0만 만들고 읽으므로 여섯째 인자 0을 꼭 넘긴다(PRD 6.7.4절 3단계).
+// 출력 배열은 주어진 순서 그대로이고 객체마다 키가 하나다. 금액은 따옴표 없는 JSON 숫자 리터럴이다(PRD 6.1.1절).
 func (c *Client) CreatePSBT(ctx context.Context, inputs []PSBTInput, outputs []PSBTOutput) (string, error) {
 	if len(inputs) == 0 || len(outputs) == 0 {
 		return "", errors.New("createpsbt: 입력과 출력이 있어야 한다")
@@ -341,7 +341,7 @@ type MempoolAccept struct {
 	RejectReason string
 }
 
-// TestMempoolAccept는 `testmempoolaccept ["<hex>"]`를 부른다. maxfeerate 인자는 넘기지 않는다(규격 6.7.8절).
+// TestMempoolAccept는 `testmempoolaccept ["<hex>"]`를 부른다. maxfeerate 인자는 넘기지 않는다(PRD 6.7.8절).
 // 오류 값에 hex를 넣지 않는다.
 func (c *Client) TestMempoolAccept(ctx context.Context, rawHex string) (*MempoolAccept, error) {
 	var r []struct {

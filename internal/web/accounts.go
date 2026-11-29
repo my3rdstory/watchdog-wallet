@@ -746,7 +746,7 @@ func (s *server) apiAddresses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"branch": branch, "addresses": out})
 }
 
-// rpcFailText는 계정 등록의 RPC 실패를 #form-error에 쓸 문구로 만든다(규격 5.2절의 예외).
+// rpcFailText는 계정 등록의 RPC 실패를 #form-error에 쓸 문구로 만든다(PRD 5.2절의 예외).
 // 사용자가 넣은 값으로 만든 인자를 받는 RPC라서 코어 문구는 싣지 않는다.
 func rpcFailText(ce *corerpc.Error) string {
 	switch ce.Kind {

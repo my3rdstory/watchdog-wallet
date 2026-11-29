@@ -115,7 +115,7 @@ func SplitXpubField(field string) (origin *Origin, key string, err error) {
 
 var errOriginMismatch = "xpub 칸의 키 출처와 마스터 지문, 파생 경로 칸의 값이 다르다"
 
-// ResolveOrigin은 xpub 칸에서 읽은 키 출처(없으면 nil)와 fingerprint, path 칸을 합친다(규격 6.4.1절).
+// ResolveOrigin은 xpub 칸에서 읽은 키 출처(없으면 nil)와 fingerprint, path 칸을 합친다(PRD 6.4.1절).
 func ResolveOrigin(fromXpub *Origin, fingerprintField, pathField string) (*Origin, error) {
 	var fps, paths []string
 	var stepSets [][]uint32
@@ -179,7 +179,7 @@ func ResolveOrigin(fromXpub *Origin, fingerprintField, pathField string) (*Origi
 	return &Origin{Fingerprint: fps[0], Path: paths[0], Steps: stepSets[0]}, nil
 }
 
-// CheckOrigin은 해석한 키와 키 출처가 맞는지 본다(규격 6.4.5절).
+// CheckOrigin은 해석한 키와 키 출처가 맞는지 본다(PRD 6.4.5절).
 func CheckOrigin(k *ExtKey, o *Origin) error {
 	if k.Depth == 0 {
 		return inputErr("계정 단계의 xpub를 넣는다")
@@ -197,7 +197,7 @@ func CheckOrigin(k *ExtKey, o *Origin) error {
 	return nil
 }
 
-// Descriptors는 체크섬 없는 입금, 잔돈 descriptor를 만든다(규격 6.4.6절).
+// Descriptors는 체크섬 없는 입금, 잔돈 descriptor를 만든다(PRD 6.4.6절).
 func Descriptors(scriptType string, o *Origin, k *ExtKey) (external, internal string, err error) {
 	build := func(branch string) (string, error) {
 		inner := fmt.Sprintf("wpkh([%s/%s]%s/%s/*)", o.Fingerprint, o.Path, k.Normalized, branch)

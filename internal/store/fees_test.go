@@ -50,7 +50,7 @@ func TestFeeTargetsAndSetters(t *testing.T) {
 	}
 }
 
-// 멤풀에서 채운 수수료는 ApplyMempool 재반영 뒤에도, 블록에 들어가 묶음 저장으로 확정된 뒤에도 남는다(규격 4.3절, 6.6.2절).
+// 멤풀에서 채운 수수료는 ApplyMempool 재반영 뒤에도, 블록에 들어가 묶음 저장으로 확정된 뒤에도 남는다(PRD 4.3절, 6.6.2절).
 func TestMempoolFeeSurvivesReapplyAndConfirm(t *testing.T) {
 	s, id, run := syncFixture(t)
 	ctx := context.Background()

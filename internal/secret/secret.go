@@ -1,4 +1,4 @@
-// Package secret은 secret.key를 다루고 비밀값을 AES-256-GCM으로 암호화한다(규격 6.2.8절).
+// Package secret은 secret.key를 다루고 비밀값을 AES-256-GCM으로 암호화한다(PRD 6.2.8절).
 package secret
 
 import (
@@ -112,7 +112,7 @@ func Create(dataDir string) (*Box, error) {
 	return newBox(key)
 }
 
-// LoadOrCreate는 키 파일을 읽고, 없으면 규격 6.2.8절대로 처리한다.
+// LoadOrCreate는 키 파일을 읽고, 없으면 PRD 6.2.8절대로 처리한다.
 // hasEncrypted는 DB에 암호화한 값이 있는지다.
 func LoadOrCreate(dataDir string, hasEncrypted bool) (*Box, error) {
 	b, err := Load(dataDir)

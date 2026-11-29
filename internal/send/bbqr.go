@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// BBQr 인코딩(규격 6.7.6절). 인코딩 문자 2(압축 없는 base32), 파일 종류 문자 P(PSBT)다.
+// BBQr 인코딩(PRD 6.7.6절). 인코딩 문자 2(압축 없는 base32), 파일 종류 문자 P(PSBT)다.
 const (
 	// BBQrMaxBody는 조각 하나의 본문 최대 길이다(8의 배수).
 	BBQrMaxBody = 368

@@ -68,16 +68,16 @@ type draftView struct {
 	Outputs     []draftOutRow
 	TxID        string
 	BroadcastAt string
-	NoPSBT      bool // unsigned_psbt가 NULL인 초안(규격 6.7.5절)
+	NoPSBT      bool // unsigned_psbt가 NULL인 초안(PRD 6.7.5절)
 
-	// 내보내기와 서명본 들여오기(규격 6.7.5~6.7.8절). NoPSBT가 거짓일 때만 쓴다.
+	// 내보내기와 서명본 들여오기(PRD 6.7.5~6.7.8절). NoPSBT가 거짓일 때만 쓴다.
 	PSBTText  string
 	SingleQR  bool
 	BBQrCount int
 	FrameMS   int
 	Signed    bool // 상태가 signed
 	CanImport bool // 상태가 broadcast가 아니다
-	// 36장: testmempoolaccept의 가상 크기와 수수료(메모리에 있고 현재 txid와 맞을 때만), 이미 전파된 거래 표시
+	// testmempoolaccept의 가상 크기와 수수료(메모리에 있고 현재 txid와 맞을 때만), 이미 전파된 거래 표시
 	HasAccept    bool
 	AcceptVsize  int64
 	AcceptFee    amount
@@ -86,7 +86,7 @@ type draftView struct {
 	Compare      compareView
 }
 
-// compareView는 하드월렛 화면과 견줄 항목이다(규격 6.7.5절).
+// compareView는 하드월렛 화면과 견줄 항목이다(PRD 6.7.5절).
 type compareView struct {
 	Recipients []compareOut
 	Own        []compareOut // 잔돈과 내 주소로 가는 출력
@@ -256,7 +256,7 @@ func (s *server) suggest(ctx context.Context) (send.Suggestion, error) {
 	return send.SuggestFeeRate(rctx, cl), nil
 }
 
-// sendGet은 GET /send?account={id}&utxo=txid:vout...이다(규격 5.3, 6.7절).
+// sendGet은 GET /send?account={id}&utxo=txid:vout...이다(PRD 5.3, 6.7절).
 func (s *server) sendGet(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
@@ -291,7 +291,7 @@ func (s *server) sendGet(w http.ResponseWriter, r *http.Request) {
 	s.renderSend(w, ctx, http.StatusOK, &a, utxos, &sug, "")
 }
 
-// draftPost는 POST /send/drafts다(규격 6.7.1~6.7.4절의 33장 몫). 거부한 입력값은 응답과 로그에 되풀이하지 않는다.
+// draftPost는 POST /send/drafts다(PRD 6.7.1~6.7.4절). 거부한 입력값은 응답과 로그에 되풀이하지 않는다.
 func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !s.parseForm(w, r, defaultBodyLimit, "send", true) {
@@ -605,7 +605,7 @@ func (s *server) renderDraft(w http.ResponseWriter, ctx context.Context, status 
 	s.render(w, status, "draft", pageData{LoggedIn: true, Error: msg, Draft: v})
 }
 
-// draftGet은 GET /send/drafts/{id}다(규격 6.7.5절의 33장 몫).
+// draftGet은 GET /send/drafts/{id}다(PRD 6.7.5절).
 func (s *server) draftGet(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseAccountID(r.PathValue("id"))
 	if !ok {
@@ -668,7 +668,7 @@ func apiError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-// apiFeeRate는 GET /api/fee-rate?account={id}다(규격 6.6.3절). 전송 화면과 같은 함수로 계산한다.
+// apiFeeRate는 GET /api/fee-rate?account={id}다(PRD 6.6.3절). 전송 화면과 같은 함수로 계산한다.
 func (s *server) apiFeeRate(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseAccountID(r.URL.Query().Get("account"))
 	if !ok {
@@ -725,7 +725,7 @@ type apiDraft struct {
 	BroadcastAt   *string       `json:"broadcast_at"`
 }
 
-// apiBBQr는 초안 객체의 bbqr다(규격 5.5절). 조각은 저장하지 않고 요청마다 다시 만든다.
+// apiBBQr는 초안 객체의 bbqr다(PRD 5.5절). 조각은 저장하지 않고 요청마다 다시 만든다.
 type apiBBQr struct {
 	Parts   []string `json:"parts"`
 	FrameMS int      `json:"frame_ms"`

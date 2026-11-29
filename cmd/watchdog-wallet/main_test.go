@@ -244,7 +244,7 @@ func (r *recordRequester) Request(id int64, trigger string) syncer.RequestResult
 	return syncer.Queued
 }
 
-// 시작할 때 이어받기(규격 6.5.12절): 끝나지 않은 실행을 interrupted로 고친 뒤,
+// 시작할 때 이어받기(PRD 6.5.12절): 끝나지 않은 실행을 interrupted로 고친 뒤,
 // 지우는 중이 아닌 모든 계정을 ID 오름차순으로 trigger startup으로 요청한다.
 func TestRecoverThenRequestStartup(t *testing.T) {
 	ctx := context.Background()

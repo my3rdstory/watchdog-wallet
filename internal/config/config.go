@@ -1,4 +1,4 @@
-// Package config는 환경 변수와 watchdog.env를 읽고 데이터 폴더를 준비한다(규격 3.5, 3.6절).
+// Package config는 환경 변수와 watchdog.env를 읽고 데이터 폴더를 준비한다(PRD 3.5, 3.6절).
 // 바인딩 주소는 127.0.0.1로 고정이며 설정으로 바꾸지 않는다.
 package config
 

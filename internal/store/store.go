@@ -1,4 +1,4 @@
-// Package store는 SQLite DB를 열고 스키마를 만든다(규격 4장).
+// Package store는 SQLite DB를 열고 스키마를 만든다(PRD 4장).
 package store
 
 import (

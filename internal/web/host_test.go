@@ -10,7 +10,7 @@ import (
 	"watchdog-wallet/internal/store"
 )
 
-// originOf는 시험용 출처 문자열을 url.URL로 조립한다(규격 3.8절 6번).
+// originOf는 시험용 출처 문자열을 url.URL로 조립한다(PRD 3.8절의 저장소 검사 6번).
 func originOf(scheme, host string) string {
 	return (&url.URL{Scheme: scheme, Host: host}).String()
 }

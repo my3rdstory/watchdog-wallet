@@ -1,4 +1,4 @@
-// Package psbtcheck는 서명 전 PSBT를 decodepsbt 결과와 초안으로 대조한다(규격 6.7.4절 4~5단계).
+// Package psbtcheck는 서명 전 PSBT를 decodepsbt 결과와 초안으로 대조한다(PRD 6.7.4절 4~5단계).
 // 순수 함수만 둔다. RPC를 부르지 않고, 오류 문구에 주소, 거래 ID, 금액, PSBT를 넣지 않는다.
 package psbtcheck
 
@@ -74,7 +74,7 @@ func hasDeriv(ds []corerpc.PSBTDeriv, fp, accountPath string, branch, idx int) b
 	return true
 }
 
-// VerifyUnsignedPSBT는 규격 6.7.4절 5단계를 모두 검사한다. 입력 scriptPubKey는
+// VerifyUnsignedPSBT는 PRD 6.7.4절 5단계를 모두 검사한다. 입력 scriptPubKey는
 // 저장소에 scriptPubKey 16진수가 없어 decodepsbt가 돌려주는 witness_utxo.scriptPubKey.address를
 // UTXO 주소와 견주어 확인한다.
 func VerifyUnsignedPSBT(dec *corerpc.DecodedPSBT, exp Expect) error {
@@ -150,7 +150,7 @@ type Ref struct {
 }
 
 // ScanRanges는 utxoupdatepsbt의 범위 끝 R0, R1을 돌려준다.
-// R_b = max(window_end_b, 이 초안이 쓰는 그 갈래의 가장 큰 번호)(규격 6.7.4절 4단계).
+// R_b = max(window_end_b, 이 초안이 쓰는 그 갈래의 가장 큰 번호)(PRD 6.7.4절 4단계).
 // refs에는 입력과 내 주소로 가는 출력(change, own)의 갈래/번호를 모두 넣는다.
 func ScanRanges(windowEnd0, windowEnd1 int, refs []Ref) (r0, r1 int) {
 	r0, r1 = windowEnd0, windowEnd1

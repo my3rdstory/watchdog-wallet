@@ -17,7 +17,7 @@ func psbtBytes(n int) []byte {
 	return append(append([]byte{}, psbtMagic...), bytes.Repeat([]byte{7}, n)...)
 }
 
-// 확장 개인 키는 실행 중에 만든다. 저장소에 문자열을 두지 않는다(규격 6.4.4절).
+// 확장 개인 키는 실행 중에 만든다. 저장소에 문자열을 두지 않는다(PRD 6.4.4절).
 func b58check(payload []byte) string {
 	const alpha = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 	h := sha256.Sum256(payload)

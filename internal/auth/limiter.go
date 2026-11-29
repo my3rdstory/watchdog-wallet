@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// BusyWait는 argon2id 차례를 기다리는 최대 시간이다(규격 6.2.2절).
+// BusyWait는 argon2id 차례를 기다리는 최대 시간이다(PRD 6.2.2절).
 const BusyWait = 10 * time.Second
 
 // ErrBusy는 차례를 BusyWait 넘게 기다렸을 때 돌려준다. 503으로 바꿔 쓴다.

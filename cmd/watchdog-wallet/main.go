@@ -280,7 +280,7 @@ func serve(stderr io.Writer) int {
 	return 0
 }
 
-// recoverRuns는 끝나지 않은 실행 행을 interrupted로 고친다(규격 6.5.12절). 고친 행 수만 로그에 남긴다.
+// recoverRuns는 끝나지 않은 실행 행을 interrupted로 고친다(PRD 6.5.12절). 고친 행 수만 로그에 남긴다.
 func recoverRuns(ctx context.Context, db *sql.DB, log *slog.Logger) error {
 	n, err := store.InterruptOpenRuns(ctx, db)
 	if err != nil {
@@ -295,7 +295,7 @@ type syncRequester interface {
 	Request(accountID int64, trigger string) syncer.RequestResult
 }
 
-// requestStartup은 지우는 중이 아닌 모든 계정을 ID 오름차순으로 trigger startup으로 요청한다(규격 6.5.12절).
+// requestStartup은 지우는 중이 아닌 모든 계정을 ID 오름차순으로 trigger startup으로 요청한다(PRD 6.5.12절).
 // 요청한 계정 수만 로그에 남긴다. 계정 목록을 읽지 못하면 오류를 돌려주고, serve는 시작하지 않는다.
 func requestStartup(ctx context.Context, db *sql.DB, w syncRequester, log *slog.Logger) (int, error) {
 	list, err := store.ListAccounts(ctx, db) // deleting = 0만, id 오름차순
@@ -312,7 +312,7 @@ func requestStartup(ctx context.Context, db *sql.DB, w syncRequester, log *slog.
 	return n, nil
 }
 
-// resetSecrets는 reset-secrets 하위 명령이다(규격 6.12.1절).
+// resetSecrets는 reset-secrets 하위 명령이다(PRD 6.12.1절).
 func resetSecrets(stdout, stderr io.Writer) int {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {

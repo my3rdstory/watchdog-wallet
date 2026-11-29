@@ -1,4 +1,4 @@
-// Package corerpc는 비트코인 코어 JSON-RPC 클라이언트다(규격 6.1절).
+// Package corerpc는 비트코인 코어 JSON-RPC 클라이언트다(PRD 6.1절).
 // 패키지 안에서는 로그를 쓰지 않고, 오류 문구에 자격 증명을 넣지 않는다.
 package corerpc
 
@@ -95,7 +95,7 @@ type Config struct {
 	CookieFile string // 절대 경로
 }
 
-// 허용하는 RPC(규격 6.1.3절 표).
+// 허용하는 RPC(PRD 6.1.3절 표).
 var allowedMethods = map[string]bool{
 	"getblockchaininfo": true, "getnetworkinfo": true, "getindexinfo": true,
 	"getmempoolinfo": true, "getblockcount": true, "getblockhash": true,

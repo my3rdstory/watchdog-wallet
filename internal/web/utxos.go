@@ -77,7 +77,7 @@ func (s *server) renderCheck(w http.ResponseWriter, status int, up *utxoPage, ms
 	s.render(w, status, "utxo_check", pageData{LoggedIn: true, Utxo: up, Error: msg})
 }
 
-// utxosGet은 GET /accounts/{id}/utxos?page=N이다(규격 5.4절). /api/accounts/{id}/utxos와 같은 조회를 쓴다.
+// utxosGet은 GET /accounts/{id}/utxos?page=N이다(PRD 5.4절). /api/accounts/{id}/utxos와 같은 조회를 쓴다.
 func (s *server) utxosGet(w http.ResponseWriter, r *http.Request) {
 	a, found, err := s.loadAccount(r)
 	if err != nil {
@@ -112,7 +112,7 @@ func (s *server) utxosGet(w http.ResponseWriter, r *http.Request) {
 	s.renderUTXOs(w, http.StatusOK, up, "")
 }
 
-// utxoCheckGet은 GET /accounts/{id}/utxos/check?kind=...&page=N이다(규격 5.4절).
+// utxoCheckGet은 GET /accounts/{id}/utxos/check?kind=...&page=N이다(PRD 5.4절).
 // 잘못된 kind와 page는 같은 화면을 행 없이 400으로 그린다. 넣은 값은 되풀이하지 않는다.
 func (s *server) utxoCheckGet(w http.ResponseWriter, r *http.Request) {
 	a, found, err := s.loadAccount(r)

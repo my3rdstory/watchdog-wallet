@@ -421,7 +421,7 @@ func TestSyncCancelRoute(t *testing.T) {
 	wantStatus(t, "지우는 중", e.postPath(p), 404)
 }
 
-// resumed는 JSON에 정수 0 또는 1로 나간다(규격 4.2절, AT-24-02/03).
+// resumed는 JSON에 정수 0 또는 1로 나간다(PRD 4.2절, AT-RESUME-02, AT-RESUME-03).
 func TestAPIRunsResumedInteger(t *testing.T) {
 	e := newAcctEnv(t, true)
 	id := syncAcct(t, e, 0)

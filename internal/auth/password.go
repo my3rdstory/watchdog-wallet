@@ -1,5 +1,5 @@
-// Package auth는 비밀번호 해시, 로그인 실패 제한, 세션 저장을 맡는다(규격 6.2절).
-// HTTP는 다루지 않는다. 비밀번호, 토큰, 해시는 로그나 오류 문구에 넣지 않는다(규격 6.2.9절).
+// Package auth는 비밀번호 해시, 로그인 실패 제한, 세션 저장을 맡는다(PRD 6.2절).
+// HTTP는 다루지 않는다. 비밀번호, 토큰, 해시는 로그나 오류 문구에 넣지 않는다(PRD 6.2.9절).
 package auth
 
 import (
@@ -17,7 +17,7 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// argon2id 매개변수(규격 6.2.1절).
+// argon2id 매개변수(PRD 6.2.1절).
 const (
 	argonMemory  uint32 = 65536
 	argonTime    uint32 = 3
@@ -57,7 +57,7 @@ type Hasher struct {
 }
 
 // hashSem은 프로세스 전체에서 argon2id 계산을 하나로 묶는 차례다.
-// 모든 Hasher가 이 하나를 나눠 쓴다(규격 6.2.2절).
+// 모든 Hasher가 이 하나를 나눠 쓴다(PRD 6.2.2절).
 var hashSem = make(chan struct{}, 1)
 
 // NewHasher는 대기 시간 10초의 Hasher를 만든다. 몇 개를 만들어도 차례는 프로세스에 하나다.

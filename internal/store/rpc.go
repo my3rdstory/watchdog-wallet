@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// RPCSettings는 rpc_settings 표의 한 행이다(규격 4.2절). 빈 문자열은 NULL이다.
+// RPCSettings는 rpc_settings 표의 한 행이다(PRD 4.2절). 빈 문자열은 NULL이다.
 type RPCSettings struct {
 	Host        string
 	Port        int

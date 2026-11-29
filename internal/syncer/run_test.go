@@ -368,7 +368,7 @@ func TestTipGrowsDuringRun(t *testing.T) {
 	}
 }
 
-// 되짚기 도중 끊긴 첫 동기화는 저장된 cursor_height와 bf_*에서 이어 간다(규격 6.5.12절).
+// 되짚기 도중 끊긴 첫 동기화는 저장된 cursor_height와 bf_*에서 이어 간다(PRD 6.5.12절).
 // 남은 되짚기부터 마치고, 이미 훑은 구간을 다시 훑지 않으며, resumed가 1이다.
 func TestResumeMidBackfill(t *testing.T) {
 	f := newFake(20)

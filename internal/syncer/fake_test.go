@@ -27,7 +27,7 @@ type scanReq struct {
 
 // fakeNode는 메모리 체인이다. 주소는 "addr-<갈래>-<번호>", descriptor는 "desc-<갈래>"다.
 type fakeNode struct {
-	// 수수료(규격 6.6절). rawFees는 확정 거래의 fee(sats), noFee는 fee 필드가 없는 거래, mempoolFees는 fees.base(sats).
+	// 수수료(PRD 6.6절). rawFees는 확정 거래의 fee(sats), noFee는 fee 필드가 없는 거래, mempoolFees는 fees.base(sats).
 	// rawErrs와 memErrs는 txid별 오류다. 부른 기록은 rawCalls와 memCalls에 남는다.
 	rawFees     map[string]int64
 	noFee       map[string]bool

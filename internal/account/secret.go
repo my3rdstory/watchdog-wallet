@@ -1,4 +1,4 @@
-// Package account는 계정 등록의 순수 로직을 담는다(규격 6.4절).
+// Package account는 계정 등록의 순수 로직을 담는다(PRD 6.4절).
 // HTTP, DB, RPC를 쓰지 않고 로그도 남기지 않는다.
 package account
 
@@ -11,7 +11,7 @@ import (
 	"github.com/btcsuite/btcd/btcutil/base58"
 )
 
-// SecretMessage는 니모닉이나 개인 키로 보이는 값을 거부할 때 보이는 문구다(규격 6.4.4절).
+// SecretMessage는 니모닉이나 개인 키로 보이는 값을 거부할 때 보이는 문구다(PRD 6.4.4절).
 const SecretMessage = "니모닉이나 개인 키로 보이는 값은 받지 않는다. 와치독 월렛에는 xpub만 넣는다. 넣은 값은 저장하지 않았다."
 
 // InputError는 사용자에게 그대로 보일 한국어 오류 문구를 담는다.
@@ -74,7 +74,7 @@ func isBase58(s string) bool {
 	return true
 }
 
-// LooksSecret는 확장 개인 키, 니모닉, WIF 개인 키로 보이는 입력인지 판정한다(규격 6.4.4절).
+// LooksSecret는 확장 개인 키, 니모닉, WIF 개인 키로 보이는 입력인지 판정한다(PRD 6.4.4절).
 func LooksSecret(s string) bool {
 	if xprvRe.MatchString(s) {
 		return true

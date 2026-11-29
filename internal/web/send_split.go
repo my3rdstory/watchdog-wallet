@@ -165,7 +165,7 @@ func (s *server) mergeGet(w http.ResponseWriter, r *http.Request)  { s.opGet(w, 
 func (s *server) splitPost(w http.ResponseWriter, r *http.Request) { s.opPost(w, r, true) }
 func (s *server) mergePost(w http.ResponseWriter, r *http.Request) { s.opPost(w, r, false) }
 
-// opGet은 GET /send/split과 GET /send/merge다(규격 6.8.2, 6.8.3절).
+// opGet은 GET /send/split과 GET /send/merge다(PRD 6.8.2, 6.8.3절).
 func (s *server) opGet(w http.ResponseWriter, r *http.Request, split bool) {
 	ctx := r.Context()
 	q := r.URL.Query()
@@ -214,7 +214,7 @@ func digitsInt64(v string) (int64, bool) {
 	return n, err == nil
 }
 
-// opPost는 POST /send/split과 POST /send/merge다(규격 6.8절). 6.7.4절의 순서를 따른다.
+// opPost는 POST /send/split과 POST /send/merge다(PRD 6.8절). 6.7.4절의 순서를 따른다.
 // 거부한 입력값은 응답과 로그에 되풀이하지 않는다.
 func (s *server) opPost(w http.ResponseWriter, r *http.Request, split bool) {
 	ctx := r.Context()

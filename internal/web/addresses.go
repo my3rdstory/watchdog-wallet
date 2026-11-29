@@ -71,7 +71,7 @@ func (s *server) renderAddrList(w http.ResponseWriter, status int, ap *addrPage,
 	s.render(w, status, "addresses", pageData{LoggedIn: true, Addr: ap, Error: msg})
 }
 
-// addressesGet은 GET /accounts/{id}/addresses?branch=0|1&page=N이다(규격 5.4절).
+// addressesGet은 GET /accounts/{id}/addresses?branch=0|1&page=N이다(PRD 5.4절).
 func (s *server) addressesGet(w http.ResponseWriter, r *http.Request) {
 	a, found, err := s.loadAccount(r)
 	if err != nil {
@@ -153,7 +153,7 @@ func (s *server) addrRPCFail(w http.ResponseWriter, id int64, err error, hideCor
 	s.renderAddrError(w, http.StatusBadGateway, id, text)
 }
 
-// addressSearchGet은 GET /accounts/{id}/addresses/search?q=...이다(규격 6.5.10절). 상태를 바꾸지 않는다.
+// addressSearchGet은 GET /accounts/{id}/addresses/search?q=...이다(PRD 6.5.10절). 상태를 바꾸지 않는다.
 // 400 응답과 다시 그린 폼에는 검색어를 되풀이하지 않는다.
 func (s *server) addressSearchGet(w http.ResponseWriter, r *http.Request) {
 	a, found, err := s.loadAccount(r)
@@ -249,7 +249,7 @@ func (s *server) addressSearchGet(w http.ResponseWriter, r *http.Request) {
 	view(&searchView{NotMine: true, Text: text})
 }
 
-// addressExtendPost는 POST /accounts/{id}/addresses/extend다(규격 6.5.10절).
+// addressExtendPost는 POST /accounts/{id}/addresses/extend다(PRD 6.5.10절).
 func (s *server) addressExtendPost(w http.ResponseWriter, r *http.Request) {
 	a, found, err := s.loadAccount(r)
 	if err != nil {

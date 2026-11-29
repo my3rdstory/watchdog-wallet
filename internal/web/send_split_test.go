@@ -312,7 +312,7 @@ func TestSplitMergeSecretAndRoutes(t *testing.T) {
 	e := newSendEnv(t)
 	u := e.utxo(t, e.native, 1, 0, 100000000, 10)
 	f := e.splitForm(e.native, []string{u}, "1000000", "2", "2")
-	// BIP39 니모닉이 아닌 12낱말(AT-21-04와 같은 값)로 비밀값 검사에 걸리게 한다(저장소에 니모닉을 쓰지 않는다).
+	// BIP39 니모닉이 아닌 12낱말(AT-ACCT-04와 같은 값)로 비밀값 검사에 걸리게 한다(저장소에 니모닉을 쓰지 않는다).
 	words := "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima"
 	f.Set("unit_sats", words)
 	for _, path := range []string{"/send/split", "/send/merge"} {

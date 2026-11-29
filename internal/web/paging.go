@@ -15,10 +15,10 @@ const msgPageBad = "page는 1 이상의 정수로 넣는다."
 // 이보다 큰 번호는 어떤 목록의 마지막 쪽보다도 크므로 줄여도 결과(행 없는 200)가 같다.
 const maxPage = math.MaxInt32/pageSize - 1
 
-// pageSize는 쪽 나누기 화면의 한 쪽 행 수다(규격 5.4절).
+// pageSize는 쪽 나누기 화면의 한 쪽 행 수다(PRD 5.4절).
 const pageSize = 10
 
-// parsePage는 쪽 나누기 공통 규칙(규격 5.4절)대로 page를 읽는다. 생략하면 1쪽이고,
+// parsePage는 쪽 나누기 공통 규칙(PRD 5.4절)대로 page를 읽는다. 생략하면 1쪽이고,
 // 1 이상의 십진 정수가 아니면(0, 음수, 글자, 소수, 빈 값, 부호 붙은 값) ok가 false다.
 // int 범위를 넘는 큰 정수는 마지막 쪽보다 큰 번호로 보고 maxPage로 줄여 돌려준다.
 func parsePage(q url.Values) (page int, ok bool) {

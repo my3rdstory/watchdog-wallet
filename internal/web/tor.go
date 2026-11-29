@@ -10,7 +10,7 @@ import (
 	"watchdog-wallet/internal/store"
 )
 
-// onionHostRE는 v3 onion 주소의 모양이다(규격 4.2절, 6.9.3절). 대문자는 받지 않는다.
+// onionHostRE는 v3 onion 주소의 모양이다(PRD 4.2절, 6.9.3절). 대문자는 받지 않는다.
 var onionHostRE = regexp.MustCompile(`^[a-z2-7]{56}\.onion$`)
 
 const (

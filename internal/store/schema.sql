@@ -186,7 +186,7 @@ CREATE TABLE drafts (
   fee_rate_x10    INTEGER NOT NULL, -- sat/vB의 10배. 2.5 sat/vB면 25
   vsize_estimate  INTEGER NOT NULL,
   fee_sats        INTEGER NOT NULL,
-  unsigned_psbt   TEXT,             -- base64. 책 34장부터 늘 채운다(33장의 초안은 NULL)
+  unsigned_psbt   TEXT,             -- base64. 새 초안은 늘 채운다(서명 전 PSBT가 없는 옛 초안은 NULL)
   single_qr       INTEGER NOT NULL CHECK (single_qr IN (0, 1)),
   signed_tx_hex   TEXT,
   txid            TEXT,

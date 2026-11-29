@@ -21,7 +21,7 @@ type DepositPick struct {
 }
 
 // FindDepositAddresses는 입금 갈래(0)에서 used = 0이고 다른 초안이 잡지 않은 주소를 번호가 작은 것부터
-// 최대 n개 돌려준다(규격 6.8.1절). «잡았다»는 FindChangeAddress와 같다. 계정이 없거나 지우는 중이면 ErrNotFound다.
+// 최대 n개 돌려준다(PRD 6.8.1절). «잡았다»는 FindChangeAddress와 같다. 계정이 없거나 지우는 중이면 ErrNotFound다.
 func FindDepositAddresses(ctx context.Context, db *sql.DB, accountID int64, n int) (DepositPick, error) {
 	wrap := func(err error) error { return fmt.Errorf("입금 주소를 찾지 못했다: %w", err) }
 	if n < 1 {
@@ -67,7 +67,7 @@ ORDER BY a.idx LIMIT ?`, accountID, n)
 
 // AddDepositAddresses는 호출자가 deriveaddresses로 파생한 입금 갈래(0)의 start번부터 이어지는 주소를 주소 표에 넣는다.
 // 같은 번호의 행이 이미 있으면 주소가 같을 때만 통과한다. 가장 큰 번호가 window_end_0보다 크면 같은 트랜잭션에서
-// pending_keep_0 = max(pending_keep_0, 그 번호)를 적는다. keep_end_0은 건드리지 않는다(규격 6.8.1절).
+// pending_keep_0 = max(pending_keep_0, 그 번호)를 적는다. keep_end_0은 건드리지 않는다(PRD 6.8.1절).
 // 계정이 없거나 지우는 중이면 ErrNotFound다.
 func AddDepositAddresses(ctx context.Context, db *sql.DB, accountID int64, start int, addrs []string) error {
 	wrap := func(err error) error { return fmt.Errorf("입금 주소를 저장하지 못했다: %w", err) }

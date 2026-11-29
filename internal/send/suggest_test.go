@@ -101,7 +101,7 @@ func TestSuggestNone(t *testing.T) {
 	}
 }
 
-// mempoolminfee가 0.1 sat/vB보다 작으면 제안값은 소수 첫째 아래를 버린 0이다(하한 보정 없음, 규격 6.6.3절).
+// mempoolminfee가 0.1 sat/vB보다 작으면 제안값은 소수 첫째 아래를 버린 0이다(하한 보정 없음, PRD 6.6.3절).
 func TestSuggestBelowTenthNoFloor(t *testing.T) {
 	s := SuggestFeeRate(context.Background(), fake(t, ``, `{"mempoolminfee":0.00000050}`))
 	if s.Source != "mempoolminfee" || s.RateX10 == nil || *s.RateX10 != 0 || *s.MinFeeX10 != 0 {

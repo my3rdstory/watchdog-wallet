@@ -13,7 +13,7 @@ import (
 	"watchdog-wallet/internal/store"
 )
 
-// Notifier는 시험 보내기를 시작하는 쪽이다(규격 6.10.4절). *notify.Notifier가 이 모양이다.
+// Notifier는 시험 보내기를 시작하는 쪽이다(PRD 6.10.4절). *notify.Notifier가 이 모양이다.
 type Notifier interface {
 	SendTest() error
 }
@@ -47,7 +47,7 @@ type notifyLogRow struct {
 }
 
 // notifyView는 설정 화면의 알림 칸에 보이는 값이다. 입력값은 담지 않고 저장한 값만 담는다.
-// 토큰과 채팅 ID는 있는지만 담는다(규격 6.2.9절).
+// 토큰과 채팅 ID는 있는지만 담는다(PRD 6.2.9절).
 type notifyView struct {
 	Enabled  bool
 	Times    string

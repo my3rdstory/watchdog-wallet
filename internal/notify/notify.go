@@ -1,8 +1,8 @@
-// Package notify는 텔레그램 잔액 알림을 보낸다(규격 6.10절).
+// Package notify는 텔레그램 잔액 알림을 보낸다(PRD 6.10절).
 //
 // 토큰은 요청 주소에 들어가므로 net/http가 돌려준 오류 값은 문자열로 만들지 않는다.
 // 오류는 error_kind 같은 고정된 종류 값으로만 다룬다. 토큰, 채팅 ID, 응답 본문,
-// 보낸 글은 로그와 notify_log에 남기지 않는다(규격 6.2.9절).
+// 보낸 글은 로그와 notify_log에 남기지 않는다(PRD 6.2.9절).
 package notify
 
 import (
@@ -38,7 +38,7 @@ const (
 	tokenAAD       = "telegram_token"
 )
 
-// kind, result, error_kind 값이다(규격 4.2절).
+// kind, result, error_kind 값이다(PRD 4.2절).
 const (
 	KindScheduled = "scheduled"
 	KindTest      = "test"
@@ -230,7 +230,7 @@ func (n *Notifier) SendTest() error {
 	return nil
 }
 
-// Message는 보내는 글 네 줄을 만든다(규격 6.10.2절).
+// Message는 보내는 글 네 줄을 만든다(PRD 6.10.2절).
 func Message(sats int64, accounts int, at time.Time) string {
 	return strings.Join([]string{
 		"와치독 월렛 잔액 요약",

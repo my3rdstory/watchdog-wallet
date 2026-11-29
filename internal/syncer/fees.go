@@ -12,7 +12,7 @@ import (
 // txid만으로 막으면 새 체인의 블록에서 수수료를 못 채우고 다음 실행까지 미뤄진다.
 type feeKey struct{ txid, blockHash string }
 
-// fillFees는 6.5.3절의 10단계(규격 6.6.1절, 6.6.2절)다. 수수료는 잔액 계산에 넣지 않는다.
+// fillFees는 6.5.3절의 10단계(PRD 6.6.1절, 6.6.2절)다. 수수료는 잔액 계산에 넣지 않는다.
 // 취소로 끝난 RPC는 실패로 세지 않고(fee_attempts를 늘리지 않고) 취소 오류를 돌려준다.
 // 그 밖의 RPC 오류는 기록만 하고 이어 간다. 로그에는 거래 ID, 금액, 블록 해시, 코어 오류 문구를 남기지 않는다(6.2.9절).
 func (r *run) fillFees(ctx context.Context) error {

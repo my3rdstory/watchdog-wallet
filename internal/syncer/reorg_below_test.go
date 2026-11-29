@@ -121,7 +121,7 @@ func TestReorgBelowCheckpointBetweenBackfillBatches(t *testing.T) {
 		}
 		const fork = 9
 		if cursor != 11 || fork <= last.end || fork > cursor {
-			t.Errorf("재조직 때가 규격 3번 경우가 아니다: 체크포인트 %d, 되짚기 끝 %d, 갈림점 %d", cursor, last.end, fork)
+			t.Errorf("재조직 때가 PRD 6.5.6절의 3번 경우가 아니다: 체크포인트 %d, 되짚기 끝 %d, 갈림점 %d", cursor, last.end, fork)
 		}
 		fired, firedScans, firedOrder = true, len(f.scans), len(f.order)
 		f.reorgFrom(fork, 30)

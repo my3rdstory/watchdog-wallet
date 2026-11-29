@@ -12,7 +12,7 @@ import (
 	"watchdog-wallet/internal/corerpc"
 )
 
-// 서명본 들여오기의 오류 문구(규격 6.7.8절).
+// 서명본 들여오기의 오류 문구(PRD 6.7.8절).
 const (
 	MsgSignedFormat   = "PSBT나 원시 거래 형식이 아니다"
 	MsgSignedMismatch = "서명본이 이 초안과 다른 거래다"
@@ -22,13 +22,13 @@ const (
 var (
 	// ErrSignedFormat은 PSBT나 원시 거래 꼴이 아닐 때 돌려준다.
 	ErrSignedFormat = errors.New(MsgSignedFormat)
-	// ErrSignedSecret은 비밀값으로 보이는 글자를 받았을 때 돌려준다(규격 6.4.4절).
+	// ErrSignedSecret은 비밀값으로 보이는 글자를 받았을 때 돌려준다(PRD 6.4.4절).
 	ErrSignedSecret = errors.New(account.SecretMessage)
 )
 
 var psbtMagic = []byte{0x70, 0x73, 0x62, 0x74, 0xff}
 
-// minRawTxHex는 원시 거래 16진수의 최소 길이다(규격 6.7.8절 2단계).
+// minRawTxHex는 원시 거래 16진수의 최소 길이다(PRD 6.7.8절 2단계).
 const minRawTxHex = 120
 
 // SignedKind는 들여온 서명본의 종류다.
@@ -46,7 +46,7 @@ type Signed struct {
 }
 
 // ClassifySigned는 서명본 입력을 판별한다. file이 비어 있지 않으면 file을, 아니면 payload를 쓴다.
-// 글자는 형식 판별보다 먼저 비밀값 검사를 한다(규격 6.4.4절). 오류에 입력 글자를 담지 않는다.
+// 글자는 형식 판별보다 먼저 비밀값 검사를 한다(PRD 6.4.4절). 오류에 입력 글자를 담지 않는다.
 func ClassifySigned(payload string, file []byte) (Signed, error) {
 	if len(file) > 0 {
 		if bytes.HasPrefix(file, psbtMagic) {
@@ -63,7 +63,7 @@ func ClassifySigned(payload string, file []byte) (Signed, error) {
 	return classifyText(payload)
 }
 
-// LooksSecretSigned는 payload와 글자로 읽는 파일 어느 쪽이든 비밀값으로 보이는지 본다(규격 6.4.4절).
+// LooksSecretSigned는 payload와 글자로 읽는 파일 어느 쪽이든 비밀값으로 보이는지 본다(PRD 6.4.4절).
 // 이진 PSBT 파일은 글자로 읽지 않으므로 보지 않는다.
 func LooksSecretSigned(payload string, file []byte) bool {
 	if account.LooksSecret(payload) {
@@ -111,7 +111,7 @@ func isHex(s string) bool {
 	return s != ""
 }
 
-// SameTx는 decoderawtransaction 결과(signed)와 초안 PSBT의 tx(draft)를 견준다(규격 6.7.8절 4단계).
+// SameTx는 decoderawtransaction 결과(signed)와 초안 PSBT의 tx(draft)를 견준다(PRD 6.7.8절 4단계).
 // version, locktime, 입력의 순서와 txid, vout, sequence, 출력의 순서와 금액, scriptPubKey.hex가 모두 같아야 한다.
 func SameTx(signed *corerpc.DecodedTx, draft *corerpc.DecodedPSBT) bool {
 	if signed == nil || draft == nil || !draft.HasTx {

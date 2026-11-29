@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// SessionDuration은 세션 유효 기간이다. 만든 때부터 고정이다(규격 6.2.3절).
+// SessionDuration은 세션 유효 기간이다. 만든 때부터 고정이다(PRD 6.2.3절).
 const (
 	SessionDuration   = 14 * 24 * time.Hour
 	SessionMaxAgeSecs = 1209600

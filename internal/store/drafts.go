@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	// ErrDraftConflict는 다른 초안이 같은 UTXO를 이미 잡았을 때 돌려준다(규격 6.7.4절 7단계, 호출자는 409).
+	// ErrDraftConflict는 다른 초안이 같은 UTXO를 이미 잡았을 때 돌려준다(PRD 6.7.4절 7단계, 호출자는 409).
 	ErrDraftConflict = errors.New("다른 초안이 같은 UTXO를 잡았다")
 	// ErrUTXONotSpendable은 저장하는 순간 입력이 6.7.2절 조건(쓰지 않음, 확정, 멤풀이 쓰는 중이 아님,
 	// 전파한 초안의 입력이 아님)을 더는 만족하지 않을 때 돌려준다(동기화가 그사이 지출을 반영한 경우 등).
@@ -52,7 +52,7 @@ AND NOT EXISTS (SELECT 1 FROM draft_inputs li WHERE li.account_id = u.account_id
 }
 
 // SpendableUTXOs는 계정의 쓸 수 있는 UTXO를 자동 선택 순서(block_height 오름차순, 금액 내림차순,
-// txid, vout 오름차순)로 돌려준다(규격 6.7.2, 6.7.3절).
+// txid, vout 오름차순)로 돌려준다(PRD 6.7.2, 6.7.3절).
 func SpendableUTXOs(ctx context.Context, db *sql.DB, accountID int64) ([]SpendableUTXO, error) {
 	return spendableUTXOs(ctx, db, accountID)
 }
@@ -118,7 +118,7 @@ type ChangePick struct {
 	NextIndex int
 }
 
-// FindChangeAddress는 잔돈 갈래(1)에서 used = 0이고 초안이 잡지 않은 가장 작은 번호의 주소를 찾는다(규격 6.7.4절 1단계).
+// FindChangeAddress는 잔돈 갈래(1)에서 used = 0이고 초안이 잡지 않은 가장 작은 번호의 주소를 찾는다(PRD 6.7.4절 1단계).
 // «잡았다»는 draft_outputs의 role이 change나 own이고 그 초안의 상태가 draft, signed, broadcast 가운데 하나인 경우다.
 // 계정이 없거나 지우는 중이면 ErrNotFound다.
 func FindChangeAddress(ctx context.Context, db *sql.DB, accountID int64) (ChangePick, error) {
@@ -167,7 +167,7 @@ func requireLiveAccount(ctx context.Context, q rowQueryer, accountID int64) erro
 
 // AddChangeAddress는 호출자가 deriveaddresses로 파생한 잔돈 갈래(1)의 index번 주소를 주소 표에 넣는다.
 // 같은 번호의 행이 이미 있으면 주소가 같을 때만 통과한다. index가 window_end_1보다 크면 같은 트랜잭션에서
-// pending_keep_1 = max(pending_keep_1, index)를 적는다(규격 6.7.4절 1단계, 6.5.10절의 규칙).
+// pending_keep_1 = max(pending_keep_1, index)를 적는다(PRD 6.7.4절 1단계, 6.5.10절의 규칙).
 // keep_end_1은 건드리지 않는다. 계정이 없거나 지우는 중이면 ErrNotFound다.
 func AddChangeAddress(ctx context.Context, db *sql.DB, accountID int64, index int, address string) error {
 	wrap := func(err error) error { return fmt.Errorf("잔돈 주소를 저장하지 못했다: %w", err) }
@@ -218,7 +218,7 @@ VALUES(?, 1, ?, ?, 0, ?) ON CONFLICT(account_id, branch, idx) DO NOTHING`, accou
 	return nil
 }
 
-// 초안의 종류, 상태, 출력 역할 값(규격 4.2절).
+// 초안의 종류, 상태, 출력 역할 값(PRD 4.2절).
 const (
 	DraftKindSend  = "send"
 	DraftKindSplit = "split"
@@ -260,14 +260,14 @@ type NewDraft struct {
 	FeeSats       int64
 	Inputs        []DraftInput
 	Outputs       []DraftOutput
-	// UnsignedPSBT는 검증을 마친 서명 전 PSBT(base64)다. 34장부터 새 초안은 늘 비어 있지 않아야 한다.
+	// UnsignedPSBT는 검증을 마친 서명 전 PSBT(base64)다. 새 초안은 늘 비어 있지 않아야 한다(서명 전 PSBT가 없는 옛 초안은 NULL).
 	UnsignedPSBT string
-	// SingleQR는 PSBT를 단일 QR(오류 정정 Medium)에 담을 수 있으면 참이다(규격 6.7.4절 6단계).
+	// SingleQR는 PSBT를 단일 QR(오류 정정 Medium)에 담을 수 있으면 참이다(PRD 6.7.4절 6단계).
 	SingleQR bool
 }
 
-// Draft는 초안 객체(규격 5.5절)를 만드는 데 필요한 값이다. 34장 앞(33장 구현)이 남긴 초안은
-// UnsignedPSBT가 nil이고 SingleQR가 거짓이다. 그 값은 뒤늦게 채우지 않는다(규격 6.7.5절).
+// Draft는 초안 객체(PRD 5.5절)를 만드는 데 필요한 값이다. 서명 전 PSBT가 없는 옛 초안은
+// UnsignedPSBT가 nil이고 SingleQR가 거짓이다. 그 값은 뒤늦게 채우지 않는다(PRD 6.7.5절).
 type Draft struct {
 	ID            int64
 	AccountID     int64
@@ -333,7 +333,7 @@ func validateNewDraft(d NewDraft) error {
 }
 
 // CreateDraft는 한 트랜잭션으로 drafts(status = draft, unsigned_psbt, single_qr),
-// draft_inputs(active = 1), draft_outputs를 저장하고 새 초안 번호를 돌려준다(규격 6.7.4절 7단계).
+// draft_inputs(active = 1), draft_outputs를 저장하고 새 초안 번호를 돌려준다(PRD 6.7.4절 7단계).
 //
 // 계정이 없거나 지우는 중이면 ErrNotFound다. 다른 초안이 같은 UTXO를 잡아 고유 색인
 // idx_draft_inputs_lock에 걸리면 ErrDraftConflict다. 색인에는 걸리지 않지만 저장하는 순간
@@ -527,7 +527,7 @@ func ListDrafts(ctx context.Context, db *sql.DB, accountID int64, limit int) ([]
 	return readDrafts(ctx, db, q, args...)
 }
 
-// DeleteDraft는 초안을 지우고 그 계정 번호를 돌려준다(규격 6.7.5절). draft_inputs와 draft_outputs는
+// DeleteDraft는 초안을 지우고 그 계정 번호를 돌려준다(PRD 6.7.5절). draft_inputs와 draft_outputs는
 // ON DELETE CASCADE로 함께 지워져 잡았던 UTXO와 잔돈 주소가 풀린다.
 // 없거나 계정이 지우는 중이면 ErrDraftNotFound, 전파한 초안이면 ErrDraftBroadcast다.
 func DeleteDraft(ctx context.Context, db *sql.DB, id int64) (int64, error) {
@@ -562,7 +562,7 @@ WHERE d.id = ?`, id).Scan(&accountID, &status)
 // ErrDraftNoPSBT는 서명 전 PSBT가 없는 초안에 서명본을 저장하려 할 때 돌려준다(호출자는 409).
 var ErrDraftNoPSBT = errors.New("서명 전 PSBT가 없는 초안이다")
 
-// SaveSignedDraft는 서명본을 저장한다(규격 6.7.8절 6단계). 한 문장의 UPDATE로 status를 signed로,
+// SaveSignedDraft는 서명본을 저장한다(PRD 6.7.8절 6단계). 한 문장의 UPDATE로 status를 signed로,
 // signed_tx_hex와 txid를 쓴다. 조건은 status가 draft나 signed, unsigned_psbt가 있음, 계정이 지우는 중이 아님이다.
 // 이미 signed면 새 서명본으로 바꾼다. 영향 행이 0이면 다시 읽어 전파한 초안이면 ErrDraftBroadcast,
 // PSBT가 없으면 ErrDraftNoPSBT, 없거나 계정이 지우는 중이면 ErrDraftNotFound다.
@@ -601,7 +601,7 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// MarkDraftBroadcast는 초안을 전파한 것으로 바꾼다(규격 6.7.9절 3단계, 6.7.8절 5단계 예외).
+// MarkDraftBroadcast는 초안을 전파한 것으로 바꾼다(PRD 6.7.9절 3단계, 6.7.8절 5단계 예외).
 // 한 트랜잭션에서 status를 broadcast로, signed_tx_hex, txid, broadcast_at, updated_at을 쓰고
 // 그 초안의 draft_inputs.active를 0으로 바꾼다. 조건은 status가 draft나 signed, unsigned_psbt가 있음,
 // 계정이 지우는 중이 아님이다.

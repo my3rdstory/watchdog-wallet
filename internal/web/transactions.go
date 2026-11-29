@@ -72,7 +72,7 @@ func (s *server) renderTx(w http.ResponseWriter, status int, tp *txPage, msg str
 	s.render(w, status, "transactions", pageData{LoggedIn: true, Tx: tp, Error: msg})
 }
 
-// transactionsGet은 GET /accounts/{id}/transactions?category=...&page=N이다(규격 5.4절).
+// transactionsGet은 GET /accounts/{id}/transactions?category=...&page=N이다(PRD 5.4절).
 // 잘못된 category와 page는 같은 화면을 행 없이 400으로 그린다. 넣은 값은 되풀이하지 않는다.
 func (s *server) transactionsGet(w http.ResponseWriter, r *http.Request) {
 	a, found, err := s.loadAccount(r)

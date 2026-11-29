@@ -80,7 +80,7 @@ func (s *server) accountSyncPost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, loc, http.StatusSeeOther)
 }
 
-// accountSyncCancelPost는 POST /accounts/{id}/sync/cancel이다(규격 6.5.8절). 바로 303 /sync를 돌려준다.
+// accountSyncCancelPost는 POST /accounts/{id}/sync/cancel이다(PRD 6.5.8절). 바로 303 /sync를 돌려준다.
 func (s *server) accountSyncCancelPost(w http.ResponseWriter, r *http.Request) {
 	if !limitBody(w, r, defaultBodyLimit) {
 		return

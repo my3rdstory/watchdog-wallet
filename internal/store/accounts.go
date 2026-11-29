@@ -16,7 +16,7 @@ var (
 	ErrDuplicate = errors.New("이미 등록한 계정이다")
 )
 
-// FirstAddressCount는 등록할 때 갈래마다 넣는 주소 수다(규격 6.4.2절 8단계).
+// FirstAddressCount는 등록할 때 갈래마다 넣는 주소 수다(PRD 6.4.2절 8단계).
 const FirstAddressCount = 10
 
 func nowUTC() string { return time.Now().UTC().Format(time.RFC3339) }
@@ -100,7 +100,7 @@ type Balance struct {
 	TotalSats       int64
 }
 
-// Account는 계정 객체(규격 5.5절)를 만드는 데 필요한 값이다.
+// Account는 계정 객체(PRD 5.5절)를 만드는 데 필요한 값이다.
 // LastUsed*는 사용한 주소가 없으면 nil이다. 시각과 해시 열이 NULL이면 nil이다.
 type Account struct {
 	ID                int64
@@ -217,7 +217,7 @@ func GetAccount(ctx context.Context, db *sql.DB, id int64) (Account, error) {
 	return a, nil
 }
 
-// AccountBalance는 utxos와 spends에서 잔액을 계산한다(규격 4.3절).
+// AccountBalance는 utxos와 spends에서 잔액을 계산한다(PRD 4.3절).
 // 쓴 출력(멤풀이 쓰는 중인 것 포함)은 뺀다. 확정은 block_height가 있는 것, 미확인은 NULL인 것이다.
 func AccountBalance(ctx context.Context, db *sql.DB, accountID int64) (Balance, error) {
 	var b Balance

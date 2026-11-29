@@ -889,7 +889,7 @@ func TestInterruptOpenRuns(t *testing.T) {
 	}
 }
 
-// 규격 4.1절: 시각은 초 단위 UTC이고, 예외 넷(started_at, finished_at, first_synced_at, last_synced_at)만 나노초 고정 폭이다.
+// PRD 4.1절: 시각은 초 단위 UTC이고, 예외 넷(started_at, finished_at, first_synced_at, last_synced_at)만 나노초 고정 폭이다.
 func TestFinishRunTimeFormats(t *testing.T) {
 	secRE := regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$`)
 	nanoRE := regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{9}Z$`)

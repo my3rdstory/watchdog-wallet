@@ -1,12 +1,18 @@
 # 와치독 월렛
 
-비트코인 코어 노드에 붙어 확장 공개 키로 잔액을 지켜보는 읽기 전용 월렛이다. 무엇을 만드는지는 `spec/규격.md`가 정한다.
+와치독 월렛(Watchdog Wallet)은 비트코인 코어의 RPC만으로 계정의 잔액, 주소, UTXO, 거래를 보여 주는 와치온리 지갑 PWA다. Go로 만들고 127.0.0.1에만 묶인다. 보내는 거래는 서명 전 PSBT로 만들어 내보내고, 하드월렛이 서명한 서명본을 들여와 검증한 뒤 전파한다. 니모닉과 개인 키는 다루지 않는다.
 
-- 127.0.0.1에만 묶인다. 화면은 규격 6.9.1절의 SSH 포트 포워딩으로 본다.
-- `WATCHDOG_NETWORK`(`regtest`, `testnet4`, `mainnet`)가 필수다.
-- 데이터 폴더 기본 위치는 `$HOME/.local/share/watchdog-wallet/<네트워크>`이고 `WATCHDOG_DATA_DIR`로 바꾼다. 저장소 밖에 둔다.
+## 문서 지도
 
-## 빌드
+- `PRD.md`와 `prd/`: 무엇을 만드는지 정한다. `PRD.md`는 목차이고 영역 파일이 내용을 담는다.
+- `ROADMAP.md`: 만드는 순서(단계 S00~S11)를 정한다.
+- `INSTALL.md`: 설치와 운영을 다룬다.
+- `AGENTS.md`: 코딩 에이전트의 작업 규칙이다. `CLAUDE.md`는 이 파일을 불러오기만 한다.
+- `docs/`: PRD 밖의 이력을 둔다.
+
+## 검증하는 법
+
+빌드는 아래와 같다.
 
 ```text
 # 개발 빌드
@@ -14,25 +20,23 @@ go build -o bin/watchdog-wallet ./cmd/watchdog-wallet
 
 # 배포 빌드(단일 바이너리)
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o bin/watchdog-wallet ./cmd/watchdog-wallet
-```
 
-## 실행(regtest)
-
-```text
+# 실행(regtest)
 WATCHDOG_NETWORK=regtest ./bin/watchdog-wallet
 ```
 
-## 단위 테스트와 정적 검사
+단위 테스트와 정적 검사는 저장소 루트에서 돌린다.
 
 ```text
 go vet ./...
 go test ./...
 ```
 
-## 수용 테스트
-
-새 인스턴스를 띄워 17장부터 <장>까지 돌린다.
+수용 테스트는 새 인스턴스를 띄워 돌린다. 전체를 돌리거나 영역까지만 돌린다.
 
 ```text
-acceptance/run-regtest.sh -upto <장>
+acceptance/run-regtest.sh
+acceptance/run-regtest.sh -upto <영역>
 ```
+
+`acceptance/regtest.env`를 만드는 법과 실행 세부는 `prd/15-수용-테스트-실행.md`의 7.1.3절에 있다.

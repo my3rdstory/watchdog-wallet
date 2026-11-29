@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// NotifySettings는 notify_settings 표의 한 행이다(규격 4.2절). 행이 없으면 기본값이다.
+// NotifySettings는 notify_settings 표의 한 행이다(PRD 4.2절). 행이 없으면 기본값이다.
 // BotTokenEnc는 암호문 그대로다(AAD "telegram_token"). 비어 있으면 없는 것이다.
 type NotifySettings struct {
 	Enabled     bool
@@ -130,7 +130,7 @@ FROM notify_log ORDER BY id DESC LIMIT ?`, n)
 }
 
 // ConfirmedTotal은 지우는 중이 아닌 모든 계정의 확정 잔액 합과 계정 수를 돌려준다.
-// 확정 잔액의 정의는 AccountBalance와 같다(규격 4.3절).
+// 확정 잔액의 정의는 AccountBalance와 같다(PRD 4.3절).
 func ConfirmedTotal(ctx context.Context, db *sql.DB) (sats int64, accounts int, err error) {
 	err = db.QueryRowContext(ctx, `SELECT
   COALESCE((SELECT SUM(u.value_sats) FROM utxos u

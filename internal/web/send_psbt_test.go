@@ -81,7 +81,7 @@ func TestSendLockWaitHonorsDeadline(t *testing.T) {
 	e.mustCreate(t, e.form(e.native, "30000000", "2.5"))
 }
 
-// 받는 주소가 내 입금 주소(갈래 0)여도 가짜 코어는 그 출력에 bip32_derivs를 채운다(규격 6.7.4절 4단계).
+// 받는 주소가 내 입금 주소(갈래 0)여도 가짜 코어는 그 출력에 bip32_derivs를 채운다(PRD 6.7.4절 4단계).
 // 그 상태에서 초안이 만들어져야 한다.
 func TestSendRecipientIsOwnDepositAddress(t *testing.T) {
 	e := newSendEnv(t)

@@ -2,7 +2,7 @@ package syncer
 
 import "math"
 
-// 진행 단계 이름(규격 5.5절).
+// 진행 단계 이름(PRD 5.5절).
 const (
 	PhaseScan     = "scan"
 	PhaseBackfill = "backfill"
@@ -24,7 +24,7 @@ type Progress struct {
 	Backfill *BackfillProgress
 }
 
-// Progress는 돌고 있는 실행의 단계와 진행률을 계산한다(규격 5.5절).
+// Progress는 돌고 있는 실행의 단계와 진행률을 계산한다(PRD 5.5절).
 // 본 훑기는 (cursor+1)/(target+1)이고 목표를 아직 모르면 0이다. 되짚기는 (bf_cursor+1)/(bf_target+1)이다.
 func (r Running) Progress() Progress {
 	if r.InBackfill {

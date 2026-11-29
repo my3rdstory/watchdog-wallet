@@ -66,7 +66,7 @@ func TestVerifyOK(t *testing.T) {
 	if err := VerifyUnsignedPSBT(dec, exp); err != nil {
 		t.Fatal(err)
 	}
-	// own 출력은 redeem_script가 없어도 키 출처만 있으면 된다(규격은 잔돈 출력에 redeem_script를 요구).
+	// own 출력은 redeem_script가 없어도 키 출처만 있으면 된다(PRD는 잔돈 출력에 redeem_script를 요구).
 	dec, exp = base(true)
 	exp.Outputs[0].Role, exp.Outputs[0].Branch, exp.Outputs[0].Idx = "own", 0, 2
 	dec.Outputs[0].Derivs = derivs("m/84h/1h/0h/0/2")

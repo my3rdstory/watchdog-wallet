@@ -33,7 +33,7 @@ type blockFilterInfo struct {
 	BestBlockHeight int64
 }
 
-// nodeStatus는 노드 상태 조회 결과다(규격 6.3.3절, 6.3.4절).
+// nodeStatus는 노드 상태 조회 결과다(PRD 6.3.3절, 6.3.4절).
 type nodeStatus struct {
 	Configured  bool
 	Reachable   bool
@@ -63,7 +63,7 @@ func (n nodeStatus) AttemptedLocal() string {
 	return localTime(&t)
 }
 
-// apiNode는 /api/status의 node 객체다. 키는 늘 모두 둔다(규격 5.5절).
+// apiNode는 /api/status의 node 객체다. 키는 늘 모두 둔다(PRD 5.5절).
 func (n nodeStatus) apiNode() map[string]any {
 	m := map[string]any{
 		"configured": n.Configured, "reachable": n.Reachable,
