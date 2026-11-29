@@ -395,8 +395,30 @@ type appTx struct {
 	FeeSats optInt `json:"fee_sats"`
 }
 
-// CheckTransactions는 C3이다. chapter는 부른 테스트의 장이다(28 이상이면 수수료도 견준다).
-func (e *Env) CheckTransactions(chapter int, ids []int) error {
+// compareFee는 부른 테스트의 영역이 TX 영역이거나 그 뒤일 때만 수수료도 견준다(7.3절).
+func compareFee(area string) (bool, error) {
+	i := areaIndex(area)
+	if i < 0 {
+		return false, fmt.Errorf("모르는 영역 %q", area)
+	}
+	return i >= areaIndex("TX"), nil
+}
+
+// clearMempoolFirst는 부른 테스트의 영역이 MEMPOOL 영역보다 앞이면 먼저 멤풀을 비운다(7.3절).
+func clearMempoolFirst(area string) (bool, error) {
+	i := areaIndex(area)
+	if i < 0 {
+		return false, fmt.Errorf("모르는 영역 %q", area)
+	}
+	return i < areaIndex("MEMPOOL"), nil
+}
+
+// CheckTransactions는 C3이다. area는 부른 테스트의 영역이다(TX 영역이거나 그 뒤이면 수수료도 견준다).
+func (e *Env) CheckTransactions(area string, ids []int) error {
+	withFee, err := compareFee(area)
+	if err != nil {
+		return err
+	}
 	var list []struct {
 		Txid          string `json:"txid"`
 		Confirmations int64  `json:"confirmations"`
@@ -494,7 +516,7 @@ func (e *Env) CheckTransactions(chapter int, ids []int) error {
 			if (bh != nil) != a.conf {
 				return fmt.Errorf("C3: %s의 확인 여부가 다르다(정답 %v, 앱 block_height!=null %v)", txid, a.conf, bh != nil)
 			}
-			if chapter >= 28 && a.fee != nil {
+			if withFee && a.fee != nil {
 				if fee == nil {
 					return fmt.Errorf("C3: %s의 fee_sats가 null이다(정답 수수료 %d sats)", txid, -*a.fee)
 				}
@@ -524,10 +546,14 @@ func ClearMempool(c *CLI) error {
 	return nil
 }
 
-// Reconcile은 장이 25 미만이면 멤풀을 비우고(비었는지 다시 확인), W, C1, C2, C3를 차례로 부른다.
+// Reconcile은 영역이 MEMPOOL 영역보다 앞이면 멤풀을 비우고(비었는지 다시 확인), W, C1, C2, C3를 차례로 부른다.
 // 동기화는 모든 계정을 기다리고, 대조는 ids 계정만 쓴다.
-func (e *Env) Reconcile(chapter int, ids []int) error {
-	if chapter < 25 {
+func (e *Env) Reconcile(area string, ids []int) error {
+	clear, err := clearMempoolFirst(area)
+	if err != nil {
+		return err
+	}
+	if clear {
 		if err := ClearMempool(e.CLI); err != nil {
 			return err
 		}
@@ -550,5 +576,5 @@ func (e *Env) Reconcile(chapter int, ids []int) error {
 	if err := e.CheckBalance(ids); err != nil {
 		return err
 	}
-	return e.CheckTransactions(chapter, ids)
+	return e.CheckTransactions(area, ids)
 }
