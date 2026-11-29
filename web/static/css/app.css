@@ -53,3 +53,34 @@ header nav,
 header nav ul {
   flex-wrap: wrap;
 }
+
+/* 초안 화면: 하드월렛 대조 항목, 내보내기, 서명본 들여오기(규격 6.7.5~6.7.8절) */
+.spaced-address {
+  overflow-wrap: anywhere;
+  word-spacing: 0.15em;
+}
+
+.psbt-text {
+  width: 100%;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: var(--pico-font-family-monospace);
+}
+
+.qr-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+  image-rendering: pixelated;
+}
+
+.qr-video {
+  max-width: 100%;
+  height: auto;
+}
+
+#signed-form input[type="file"],
+#signed-form progress {
+  max-width: 100%;
+}

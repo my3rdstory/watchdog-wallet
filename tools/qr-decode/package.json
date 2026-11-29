@@ -1,0 +1,19 @@
+{
+  "name": "watchdog-qr-decode",
+  "version": "1.0.0",
+  "private": true,
+  "description": "web/static/vendor/qr-decode.min.js를 다시 만들 때만 쓴다",
+  "dependencies": {
+    "@ngraveio/bc-ur": "1.1.13",
+    "buffer": "6.0.3",
+    "jsqr": "1.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0"
+  },
+  "overrides": {
+    "crc": {
+      "buffer": "6.0.3"
+    }
+  }
+}

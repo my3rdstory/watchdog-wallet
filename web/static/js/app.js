@@ -12,3 +12,39 @@ document.addEventListener("submit", function (e) {
     }
   }
 });
+
+// 복사 단추: data-copy-target이 있는 단추를 누르면 그 id 요소의 값을 클립보드에 복사한다.
+document.addEventListener("click", function (e) {
+  var btn = e.target && e.target.closest ? e.target.closest("[data-copy-target]") : null;
+  if (!btn) {
+    return;
+  }
+  var el = document.getElementById(btn.getAttribute("data-copy-target"));
+  if (!el) {
+    return;
+  }
+  var text = el.value !== undefined ? el.value : el.textContent;
+  function done() {
+    if (btn.getAttribute("data-copy-label") === null) {
+      btn.setAttribute("data-copy-label", btn.textContent);
+    }
+    btn.textContent = "복사했다";
+    window.setTimeout(function () {
+      btn.textContent = btn.getAttribute("data-copy-label");
+    }, 1500);
+  }
+  function fallback() {
+    try {
+      el.focus();
+      el.select();
+      if (document.execCommand("copy")) {
+        done();
+      }
+    } catch (err) {}
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, fallback);
+  } else {
+    fallback();
+  }
+});

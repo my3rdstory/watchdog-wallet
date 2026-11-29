@@ -11,6 +11,7 @@ secret.key
 *.psbt
 /acceptance/regtest.env
 /acceptance/out/
+/tools/qr-decode/node_modules/
 # 책 파일과 가이드북(요청문이 든 구매한 책과 zip)
 *.pdf
 *.epub

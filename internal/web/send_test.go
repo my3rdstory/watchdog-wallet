@@ -35,6 +35,7 @@ type sendCore struct {
 	db        *sql.DB // 가짜 decodepsbt가 키 출처를 채울 때 읽는다
 	psbtMode  string  // "noderivs"면 decodepsbt가 bip32_derivs를 빼고, "badfee"면 수수료를 틀리게 한다
 	psbtCalls []string
+	rpcLog    []string          // 받은 RPC 이름 전부
 	updParams []json.RawMessage // utxoupdatepsbt가 받은 마지막 인자
 }
 
@@ -136,7 +137,7 @@ FROM utxos u JOIN accounts a ON a.id = u.account_id WHERE u.txid = ? AND u.vout 
 		}
 		nested = st == "nested_segwit"
 		sum += sats
-		vin = append(vin, map[string]any{"txid": i.TxID, "vout": i.Vout})
+		vin = append(vin, map[string]any{"txid": i.TxID, "vout": i.Vout, "sequence": 4294967293})
 		in := map[string]any{"witness_utxo": map[string]any{"amount": json.Number(corerpc.FormatBTC(sats)),
 			"scriptPubKey": spk{"hex": "0014" + strings.Repeat("ab", 20), "address": addr}},
 			"bip32_derivs": deriv(fp, fmt.Sprintf("m/%s/%d/%d", ap, br, ix))}
@@ -168,7 +169,7 @@ WHERE d.address = ?`, o.Addr).Scan(&br, &ix, &fp, &ap); err == nil {
 	if mode == "badfee" {
 		fee++
 	}
-	return map[string]any{"psbt_version": 0, "tx": map[string]any{"vin": vin, "vout": vout}, "inputs": inputs, "outputs": outputs,
+	return map[string]any{"psbt_version": 0, "tx": map[string]any{"version": 2, "locktime": 0, "vin": vin, "vout": vout}, "inputs": inputs, "outputs": outputs,
 		"fee": json.Number(corerpc.FormatBTC(fee))}
 }
 
@@ -197,6 +198,7 @@ func (c *sendCore) serve3(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(q.Params[0], &arg)
 	}
 	c.mu3.Lock()
+	c.rpcLog = append(c.rpcLog, q.Method)
 	failM, code, minFee, feerate, hook, mode := c.failMethod, c.failCode, c.minFee, c.feerate, c.onDerive, c.psbtMode
 	c.mu3.Unlock()
 	out := func(format string, a ...any) {
@@ -211,6 +213,10 @@ func (c *sendCore) serve3(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"result":null,"error":{"code":%d,"message":%s},"id":1}`, code, msg)
 	case q.Method == "createpsbt" || q.Method == "utxoupdatepsbt" || q.Method == "decodepsbt":
 		res, _ := c.psbtReply(q.Method, q.Params, mode)
+		b, _ := json.Marshal(res)
+		out(`{"result":%s,"error":null,"id":1}`, b)
+	case q.Method == "finalizepsbt" || q.Method == "decoderawtransaction":
+		res := c.signedReply(q.Method, arg)
 		b, _ := json.Marshal(res)
 		out(`{"result":%s,"error":null,"id":1}`, b)
 	case q.Method == "validateaddress":
@@ -630,7 +636,7 @@ func TestSendDraftCreated(t *testing.T) {
 	id := e.mustCreate(t, e.form(e.native, "30000000", "2.5"))
 	d, body := e.apiDraft(t, id)
 	if !strings.Contains(body, `"fee_rate_sat_vb":2.5`) || !strings.Contains(body, `"single_qr":true`) ||
-		d.UnsignedPSBT == nil || *d.UnsignedPSBT == "" || !strings.Contains(body, `"bbqr":null`) ||
+		d.UnsignedPSBT == nil || *d.UnsignedPSBT == "" || !strings.Contains(body, `"bbqr":{"parts":["B$2P0100`) || !strings.Contains(body, `"frame_ms":300}`) ||
 		!strings.Contains(body, `"txid":null`) || !strings.Contains(body, `"broadcast_at":null`) {
 		t.Fatalf("초안 객체 %s", body)
 	}
@@ -992,11 +998,17 @@ func TestDraftNullPSBTScreen(t *testing.T) {
 	if d.UnsignedPSBT != nil || !strings.Contains(js, `"unsigned_psbt":null`) || !strings.Contains(js, `"bbqr":null`) || !strings.Contains(js, `"single_qr":false`) {
 		t.Fatalf("API %s", js)
 	}
+	if !strings.Contains(body, `data-single-qr="false"`) {
+		t.Fatal("PSBT 없는 초안 화면에 data-single-qr=false가 없다")
+	}
 	// PSBT가 있는 초안 화면에는 그 문구가 없다.
 	e.postDraftDelete(id)
 	id2 := e.mustCreate(t, e.form(e.native, "30000000", "2.5"))
 	_, body = e.getp("/send/drafts/" + strconv.FormatInt(id2, 10))
 	if strings.Contains(body, "서명 전 PSBT가 없는 초안이다") {
 		t.Fatal("PSBT가 있는 초안에 문구가 나왔다")
+	}
+	if strings.Contains(body, "data-single-qr") {
+		t.Fatal("단일 QR이 담기는 초안 화면에 data-single-qr가 있다")
 	}
 }

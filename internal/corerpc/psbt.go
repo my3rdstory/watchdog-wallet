@@ -73,8 +73,9 @@ type PSBTScript struct {
 
 // DecodedVin은 tx.vin 항목이다.
 type DecodedVin struct {
-	TxID string
-	Vout int64
+	TxID     string
+	Vout     int64
+	Sequence int64
 }
 
 // DecodedVout은 tx.vout 항목이다. 금액은 sats다.
@@ -113,6 +114,9 @@ type DecodedPSBT struct {
 	FeeSats int64
 	// HasTx는 응답에 최상위 tx가 있는지다. PSBT 버전 0이면 있고 버전 2이면 없다.
 	HasTx bool
+	// TxVersion과 LockTime은 최상위 tx의 version과 locktime이다(6.7.8절 4단계의 대조용).
+	TxVersion int64
+	LockTime  int64
 	// PSBTVersion은 응답의 psbt_version이다. 필드가 없으면 0이다.
 	PSBTVersion int64
 }
@@ -129,9 +133,13 @@ type rawScript struct {
 }
 
 type rawTx struct {
-	Vin []struct {
-		TxID string      `json:"txid"`
-		Vout json.Number `json:"vout"`
+	TxID     string      `json:"txid"`
+	Version  json.Number `json:"version"`
+	LockTime json.Number `json:"locktime"`
+	Vin      []struct {
+		TxID     string      `json:"txid"`
+		Vout     json.Number `json:"vout"`
+		Sequence json.Number `json:"sequence"`
 	} `json:"vin"`
 	Vout []struct {
 		Value        json.Number `json:"value"`
@@ -171,6 +179,95 @@ func hasRaw(m json.RawMessage) bool {
 	return len(m) > 0 && string(m) != "null"
 }
 
+// convTx는 tx 객체의 숫자를 정수로 바꾼다. version, locktime, sequence가 없으면 0이다.
+func convTx(t *rawTx) (*DecodedTx, error) {
+	num := func(n json.Number, what string) (int64, error) {
+		if n == "" {
+			return 0, nil
+		}
+		v, err := n.Int64()
+		if err != nil {
+			return 0, errors.New(what + " 꼴이 맞지 않는다")
+		}
+		return v, nil
+	}
+	out := &DecodedTx{TxID: t.TxID}
+	var err error
+	if out.Version, err = num(t.Version, "version"); err != nil {
+		return nil, err
+	}
+	if out.LockTime, err = num(t.LockTime, "locktime"); err != nil {
+		return nil, err
+	}
+	for _, v := range t.Vin {
+		n, err := v.Vout.Int64()
+		if err != nil {
+			return nil, errors.New("vout 번호 꼴이 맞지 않는다")
+		}
+		seq, err := num(v.Sequence, "sequence")
+		if err != nil {
+			return nil, err
+		}
+		out.Vin = append(out.Vin, DecodedVin{TxID: v.TxID, Vout: n, Sequence: seq})
+	}
+	for _, v := range t.Vout {
+		sats, err := ParseBTC(v.Value)
+		if err != nil {
+			return nil, err
+		}
+		n, err := v.N.Int64()
+		if err != nil {
+			return nil, errors.New("출력 번호 꼴이 맞지 않는다")
+		}
+		out.Vout = append(out.Vout, DecodedVout{N: n, Sats: sats, Address: v.ScriptPubKey.Address, SPKHex: v.ScriptPubKey.Hex})
+	}
+	return out, nil
+}
+
+// DecodedTx는 decoderawtransaction의 응답에서 쓰는 필드다. 금액은 sats다.
+type DecodedTx struct {
+	TxID     string
+	Version  int64
+	LockTime int64
+	Vin      []DecodedVin
+	Vout     []DecodedVout
+}
+
+// DecodeRawTransaction은 `decoderawtransaction <hex>`를 부른다. 오류 값에 hex를 넣지 않는다.
+func (c *Client) DecodeRawTransaction(ctx context.Context, hex string) (*DecodedTx, error) {
+	var raw rawTx
+	if err := c.Call(ctx, "decoderawtransaction", []any{hex}, &raw); err != nil {
+		return nil, err
+	}
+	tx, err := convTx(&raw)
+	if err != nil {
+		return nil, &Error{Method: "decoderawtransaction", Kind: KindBadResponse, Err: err}
+	}
+	if tx.TxID == "" {
+		return nil, &Error{Method: "decoderawtransaction", Kind: KindBadResponse, Err: errors.New("txid가 없다")}
+	}
+	return tx, nil
+}
+
+// FinalizePSBT는 `finalizepsbt <base64> true`를 부른다. 오류 값에 PSBT와 hex를 넣지 않는다.
+// complete가 거짓이면 hex는 비어 있을 수 있다.
+func (c *Client) FinalizePSBT(ctx context.Context, psbtBase64 string) (hex string, complete bool, err error) {
+	var r struct {
+		Hex      string `json:"hex"`
+		Complete *bool  `json:"complete"`
+	}
+	if err := c.Call(ctx, "finalizepsbt", []any{psbtBase64, true}, &r); err != nil {
+		return "", false, err
+	}
+	if r.Complete == nil {
+		return "", false, &Error{Method: "finalizepsbt", Kind: KindBadResponse, Err: errors.New("complete가 없다")}
+	}
+	if *r.Complete && r.Hex == "" {
+		return "", false, &Error{Method: "finalizepsbt", Kind: KindBadResponse, Err: errors.New("hex가 없다")}
+	}
+	return r.Hex, *r.Complete, nil
+}
+
 // DecodePSBT는 decodepsbt를 부르고 금액을 정수 연산으로 sats로 바꾼다. 오류 값에 PSBT를 넣지 않는다.
 func (c *Client) DecodePSBT(ctx context.Context, psbt string) (*DecodedPSBT, error) {
 	var raw rawDecoded
@@ -191,24 +288,11 @@ func (c *Client) DecodePSBT(ctx context.Context, psbt string) (*DecodedPSBT, err
 	if raw.Tx == nil {
 		raw.Tx = &rawTx{}
 	}
-	for _, v := range raw.Tx.Vin {
-		n, err := v.Vout.Int64()
-		if err != nil {
-			return nil, bad(errors.New("vout 번호 꼴이 맞지 않는다"))
-		}
-		d.Vin = append(d.Vin, DecodedVin{v.TxID, n})
+	tx, err := convTx(raw.Tx)
+	if err != nil {
+		return nil, bad(err)
 	}
-	for _, v := range raw.Tx.Vout {
-		sats, err := ParseBTC(v.Value)
-		if err != nil {
-			return nil, bad(err)
-		}
-		n, err := v.N.Int64()
-		if err != nil {
-			return nil, bad(errors.New("출력 번호 꼴이 맞지 않는다"))
-		}
-		d.Vout = append(d.Vout, DecodedVout{N: n, Sats: sats, Address: v.ScriptPubKey.Address, SPKHex: v.ScriptPubKey.Hex})
-	}
+	d.Vin, d.Vout, d.TxVersion, d.LockTime = tx.Vin, tx.Vout, tx.Version, tx.LockTime
 	for _, in := range raw.Inputs {
 		x := DecodedPSBTInput{
 			HasNonWitnessUTXO: hasRaw(in.NonWitnessUTXO),

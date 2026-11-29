@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -24,6 +25,7 @@ const (
 	msgDraftConflict  = "다른 초안이 같은 UTXO를 잡았다. 다시 만든다"
 	msgDraftBroadcast = "전파한 초안은 지울 수 없다"
 	msgDraftNone      = "초안이 없다"
+	msgPSBTTooBig     = "PSBT가 너무 커서 여러 장 QR로 나눌 수 없다"
 	msgNoSuggestion   = "노드에서 수수료율을 받지 못했다. 직접 넣는다"
 
 	maxAddrRunes = 100 // 받는 주소 글자 수 상한. 넘으면 주소가 아니다
@@ -67,6 +69,29 @@ type draftView struct {
 	TxID        string
 	BroadcastAt string
 	NoPSBT      bool // unsigned_psbt가 NULL인 초안(규격 6.7.5절)
+
+	// 내보내기와 서명본 들여오기(규격 6.7.5~6.7.8절). NoPSBT가 거짓일 때만 쓴다.
+	PSBTText  string
+	SingleQR  bool
+	BBQrCount int
+	FrameMS   int
+	Signed    bool // 상태가 signed
+	CanImport bool // 상태가 broadcast가 아니다
+	Compare   compareView
+}
+
+// compareView는 하드월렛 화면과 견줄 항목이다(규격 6.7.5절).
+type compareView struct {
+	Recipients []compareOut
+	Own        []compareOut // 잔돈과 내 주소로 가는 출력
+	Fee        amount
+}
+
+type compareOut struct {
+	Role   string
+	Spaced string // 네 글자씩 띄운 주소
+	Amount amount
+	Path   string // m/<account_path>/<갈래>/<번호>
 }
 
 type draftInRow struct {
@@ -548,6 +573,14 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 		fail(err, errors.As(err, &ce) && ce.Method == "createpsbt")
 		return
 	}
+	// 여러 장 QR(BBQr)로 나눌 수 없을 만큼 크면 저장하지 않는다(6.7.6절).
+	if raw, derr := base64.StdEncoding.DecodeString(psbt); derr != nil {
+		s.serverError(w, "서명 전 PSBT를 읽지 못했다", errors.New("base64가 아니다"))
+		return
+	} else if _, cerr := send.BBQrPartCount(len(raw)); errors.Is(cerr, send.ErrBBQrTooBig) {
+		bad(msgPSBTTooBig, utxos)
+		return
+	}
 	nd.UnsignedPSBT = psbt
 	nd.SingleQR = fitsSingleQR(psbt)
 	did, err := store.CreateDraft(ctx, s.opts.DB, nd)
@@ -580,6 +613,17 @@ func (s *server) buildDraftView(ctx context.Context, d store.Draft) (*draftView,
 		v.Outputs = append(v.Outputs, draftOutRow{N: o.N, Addr: o.Address, Amount: btcAndSats(o.ValueSats), Role: roleText(o.Role)})
 	}
 	v.NoPSBT = d.UnsignedPSBT == nil
+	v.Compare = buildCompare(a, d)
+	if d.UnsignedPSBT != nil {
+		v.PSBTText = *d.UnsignedPSBT
+		v.SingleQR = d.SingleQR
+		if raw, derr := base64.StdEncoding.DecodeString(*d.UnsignedPSBT); derr == nil {
+			v.BBQrCount, _ = send.BBQrPartCount(len(raw))
+		}
+		v.FrameMS = send.BBQrFrameMS
+		v.Signed = d.Status == store.DraftStatusSigned
+		v.CanImport = d.Status != store.DraftStatusBroadcast
+	}
 	if d.TxID != nil {
 		v.TxID = *d.TxID
 	}
@@ -714,9 +758,15 @@ type apiDraft struct {
 	Outputs       []apiDraftOut `json:"outputs"`
 	UnsignedPSBT  *string       `json:"unsigned_psbt"`
 	SingleQR      bool          `json:"single_qr"`
-	BBQr          any           `json:"bbqr"`
+	BBQr          *apiBBQr      `json:"bbqr"`
 	TxID          *string       `json:"txid"`
 	BroadcastAt   *string       `json:"broadcast_at"`
+}
+
+// apiBBQr는 초안 객체의 bbqr다(규격 5.5절). 조각은 저장하지 않고 요청마다 다시 만든다.
+type apiBBQr struct {
+	Parts   []string `json:"parts"`
+	FrameMS int      `json:"frame_ms"`
 }
 
 func toAPIDraft(d store.Draft) apiDraft {
@@ -724,6 +774,13 @@ func toAPIDraft(d store.Draft) apiDraft {
 		FeeRate: json.Number(send.FormatRate(d.FeeRateX10)), VsizeEstimate: d.VsizeEstimate, FeeSats: d.FeeSats,
 		Inputs: []apiDraftIn{}, Outputs: []apiDraftOut{}, UnsignedPSBT: d.UnsignedPSBT, SingleQR: d.SingleQR,
 		TxID: d.TxID, BroadcastAt: d.BroadcastAt}
+	if d.UnsignedPSBT != nil {
+		if raw, err := base64.StdEncoding.DecodeString(*d.UnsignedPSBT); err == nil {
+			if parts, err := send.EncodeBBQr(raw); err == nil {
+				o.BBQr = &apiBBQr{Parts: parts, FrameMS: send.BBQrFrameMS}
+			}
+		}
+	}
 	for _, in := range d.Inputs {
 		o.Inputs = append(o.Inputs, apiDraftIn{in.TxID, in.Vout, in.ValueSats, in.Branch, in.Index})
 	}

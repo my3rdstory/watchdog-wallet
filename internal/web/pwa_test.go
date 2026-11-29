@@ -75,6 +75,7 @@ func TestServiceWorkerPrecacheListServes(t *testing.T) {
 	}
 	paths := regexp.MustCompile(`"(/[^"]*)"`).FindAllStringSubmatch(m[1], -1)
 	want := []string{"/offline.html", "/manifest.webmanifest", "/static/css/app.css", "/static/js/app.js",
+		"/static/js/qr-scan.js", "/static/js/bbqr-player.js", "/static/vendor/qr-decode.min.js",
 		"/static/vendor/htmx.min.js", "/static/vendor/pico.min.css", "/static/icons/icon-192.png",
 		"/static/icons/icon-512.png", "/static/icons/icon-maskable-512.png"}
 	var have []string
@@ -86,7 +87,7 @@ func TestServiceWorkerPrecacheListServes(t *testing.T) {
 	if strings.Join(have, " ") != strings.Join(want, " ") {
 		t.Errorf("미리 캐시 목록이 다르다: %v", have)
 	}
-	for _, s := range []string{`const CACHE = "watchdog-static-v1";`, "caches.delete(", "n !== CACHE"} {
+	for _, s := range []string{`const CACHE = "watchdog-static-v2";`, "caches.delete(", "n !== CACHE"} {
 		if !strings.Contains(sw, s) {
 			t.Errorf("sw.js에 %q가 없다", s)
 		}
@@ -95,11 +96,6 @@ func TestServiceWorkerPrecacheListServes(t *testing.T) {
 		r := e.do(req{method: "GET", path: p[1]})
 		if r.StatusCode != 200 {
 			t.Errorf("미리 캐시 경로 %s: 상태 %d", p[1], r.StatusCode)
-		}
-	}
-	for _, bad := range []string{"qr-scan.js", "bbqr-player.js", "qr-decode.min.js"} {
-		if strings.Contains(m[1], bad) {
-			t.Errorf("아직 없는 파일 %s가 목록에 있다", bad)
 		}
 	}
 }

@@ -1,14 +1,17 @@
 // 서비스 워커(규격 6.11.2절). 정적 파일만 캐시에 두고, 화면과 API 응답은 캐시에 넣지 않는다.
 // 정적 파일을 바꾸면 판 번호를 올린다.
-const CACHE = "watchdog-static-v1";
+const CACHE = "watchdog-static-v2";
 
 const PRECACHE = [
   "/offline.html",
   "/manifest.webmanifest",
   "/static/css/app.css",
   "/static/js/app.js",
+  "/static/js/qr-scan.js",
+  "/static/js/bbqr-player.js",
   "/static/vendor/htmx.min.js",
   "/static/vendor/pico.min.css",
+  "/static/vendor/qr-decode.min.js",
   "/static/icons/icon-192.png",
   "/static/icons/icon-512.png",
   "/static/icons/icon-maskable-512.png",

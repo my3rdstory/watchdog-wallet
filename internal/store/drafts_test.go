@@ -574,3 +574,60 @@ func TestCreateDraftRejectsEmptyPSBT(t *testing.T) {
 		t.Fatalf("초안이 저장됐다 %d %v", n, err)
 	}
 }
+
+func TestSaveSignedDraft(t *testing.T) {
+	s, acct := draftFixture(t)
+	ctx := context.Background()
+	addUTXO(t, s, acct, "s1", 0, 1000, h(1))
+	id, err := CreateDraft(ctx, s.DB(), sendDraft(acct, din("s1", 0, 1000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSignedDraft(ctx, s.DB(), id, "aa", "tx1"); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := GetDraft(ctx, s.DB(), id)
+	if d.Status != DraftStatusSigned || d.SignedTxHex == nil || *d.SignedTxHex != "aa" || d.TxID == nil || *d.TxID != "tx1" {
+		t.Fatalf("저장 결과 %+v", d)
+	}
+	// signed면 새 서명본으로 바꾼다.
+	if err := SaveSignedDraft(ctx, s.DB(), id, "bb", "tx2"); err != nil {
+		t.Fatal(err)
+	}
+	d, _ = GetDraft(ctx, s.DB(), id)
+	if d.Status != DraftStatusSigned || *d.SignedTxHex != "bb" || *d.TxID != "tx2" {
+		t.Fatalf("바꾸기 결과 %+v", d)
+	}
+	// 전파한 초안은 바꾸지 않는다.
+	if _, err := s.DB().Exec(`UPDATE drafts SET status='broadcast' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSignedDraft(ctx, s.DB(), id, "cc", "tx3"); !errors.Is(err, ErrDraftBroadcast) {
+		t.Fatal(err)
+	}
+	d, _ = GetDraft(ctx, s.DB(), id)
+	if *d.SignedTxHex != "bb" || d.Status != DraftStatusBroadcast {
+		t.Fatalf("전파한 초안이 바뀌었다 %+v", d)
+	}
+	// 없는 초안
+	if err := SaveSignedDraft(ctx, s.DB(), id+99, "cc", "tx3"); !errors.Is(err, ErrDraftNotFound) {
+		t.Fatal(err)
+	}
+	// PSBT가 없는 초안
+	if _, err := s.DB().Exec(`UPDATE drafts SET status='draft', unsigned_psbt=NULL WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSignedDraft(ctx, s.DB(), id, "cc", "tx3"); !errors.Is(err, ErrDraftNoPSBT) {
+		t.Fatal(err)
+	}
+	// 계정이 지우는 중이면 없는 초안이다.
+	if _, err := s.DB().Exec(`UPDATE drafts SET unsigned_psbt='AAAA' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`UPDATE accounts SET deleting=1 WHERE id=?`, acct); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSignedDraft(ctx, s.DB(), id, "cc", "tx3"); !errors.Is(err, ErrDraftNotFound) {
+		t.Fatal(err)
+	}
+}

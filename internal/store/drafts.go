@@ -559,6 +559,41 @@ WHERE d.id = ?`, id).Scan(&accountID, &status)
 	return accountID, nil
 }
 
+// ErrDraftNoPSBT는 서명 전 PSBT가 없는 초안에 서명본을 저장하려 할 때 돌려준다(호출자는 409).
+var ErrDraftNoPSBT = errors.New("서명 전 PSBT가 없는 초안이다")
+
+// SaveSignedDraft는 서명본을 저장한다(규격 6.7.8절 6단계). 한 문장의 UPDATE로 status를 signed로,
+// signed_tx_hex와 txid를 쓴다. 조건은 status가 draft나 signed, unsigned_psbt가 있음, 계정이 지우는 중이 아님이다.
+// 이미 signed면 새 서명본으로 바꾼다. 영향 행이 0이면 다시 읽어 전파한 초안이면 ErrDraftBroadcast,
+// PSBT가 없으면 ErrDraftNoPSBT, 없거나 계정이 지우는 중이면 ErrDraftNotFound다.
+func SaveSignedDraft(ctx context.Context, db *sql.DB, id int64, signedHex, txid string) error {
+	res, err := db.ExecContext(ctx, `UPDATE drafts SET status = 'signed', signed_tx_hex = ?, txid = ?, updated_at = ?
+WHERE id = ? AND status IN ('draft', 'signed') AND unsigned_psbt IS NOT NULL
+  AND EXISTS (SELECT 1 FROM accounts a WHERE a.id = drafts.account_id AND a.deleting = 0)`,
+		signedHex, txid, nowUTC(), id)
+	if err != nil {
+		return fmt.Errorf("서명본을 저장하지 못했다: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("서명본을 저장하지 못했다: %w", err)
+	}
+	if n == 1 {
+		return nil
+	}
+	d, err := GetDraft(ctx, db, id)
+	if err != nil {
+		return err
+	}
+	if d.Status == DraftStatusBroadcast {
+		return ErrDraftBroadcast
+	}
+	if d.UnsignedPSBT == nil {
+		return ErrDraftNoPSBT
+	}
+	return fmt.Errorf("서명본을 저장하지 못했다: 바뀐 행이 없다")
+}
+
 func boolInt(b bool) int {
 	if b {
 		return 1
