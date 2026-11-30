@@ -171,7 +171,7 @@ func TestJudgeSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := judgeSearchHit(ok, 1, 2600); err == nil {
-		t.Fatal("갈래가 다르면 실패")
+		t.Fatal("주소 체인이 다르면 실패")
 	}
 	if err := judgeSearchHit(ok, 0, 2601); err == nil {
 		t.Fatal("번호가 다르면 실패")

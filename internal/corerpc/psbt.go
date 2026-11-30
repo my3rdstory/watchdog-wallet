@@ -48,7 +48,7 @@ func (c *Client) CreatePSBT(ctx context.Context, inputs []PSBTInput, outputs []P
 	return r, nil
 }
 
-// UTXOUpdatePSBT는 두 갈래 descriptor와 범위 끝(r0, r1)으로 `utxoupdatepsbt`를 부른다.
+// UTXOUpdatePSBT는 두 주소 체인 descriptor와 범위 끝(r0, r1)으로 `utxoupdatepsbt`를 부른다.
 func (c *Client) UTXOUpdatePSBT(ctx context.Context, psbt, descExt string, r0 int, descInt string, r1 int) (string, error) {
 	objs := []ScanObject{{Desc: descExt, Range: [2]int{0, r0}}, {Desc: descInt, Range: [2]int{0, r1}}}
 	var r string

@@ -107,7 +107,7 @@ func atSplitPickSplit(us []atSplitUtxo, min int64) (atSplitUtxo, bool) {
 	return atSplitSortAsc(c)[0], true
 }
 
-// atSplitIsA1Default는 7.2절의 A1 기본 UTXO 후보인지 본다: 입금 갈래 0번, 1번과 잔돈 갈래(1)의 UTXO.
+// atSplitIsA1Default는 7.2절의 A1 기본 UTXO 후보인지 본다: 입금 주소 체인 0번, 1번과 잔돈 주소 체인(1)의 UTXO.
 func atSplitIsA1Default(u atSplitUtxo) bool {
 	if u.Branch == nil || u.Index == nil {
 		return false

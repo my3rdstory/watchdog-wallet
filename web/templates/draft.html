@@ -19,7 +19,7 @@
 <h2>입력</h2>
 <div class="table-scroll">
 <table>
-<thead><tr><th>거래 ID:출력 번호</th><th>금액</th><th>갈래와 번호</th></tr></thead>
+<thead><tr><th>거래 ID:출력 번호</th><th>금액</th><th>주소 체인과 번호</th></tr></thead>
 <tbody>
 {{range .Inputs}}<tr><td><code>{{.TxID}}</code>:{{.Vout}}</td><td>{{template "amount" .Amount}}</td><td>{{.Branch}} #{{.Index}}</td></tr>
 {{end}}</tbody>

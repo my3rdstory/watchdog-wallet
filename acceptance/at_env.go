@@ -92,10 +92,10 @@ func atEnv02(e *Env) Result {
 			d := a.Desc(ch)
 			end, ok := have[d]
 			if !ok {
-				return Fail("정답 지갑에 %s 갈래 %d descriptor가 없다", a.Name, ch)
+				return Fail("정답 지갑에 %s 주소 체인 %d descriptor가 없다", a.Name, ch)
 			}
 			if end < answerRangeEnd {
-				return Fail("정답 지갑의 %s 갈래 %d descriptor 범위 끝이 %d, %d 이상을 기대함", a.Name, ch, end, answerRangeEnd)
+				return Fail("정답 지갑의 %s 주소 체인 %d descriptor 범위 끝이 %d, %d 이상을 기대함", a.Name, ch, end, answerRangeEnd)
 			}
 		}
 	}

@@ -28,7 +28,7 @@ const (
 	A3 = 2
 )
 
-// 갈래.
+// 주소 체인.
 const (
 	ChainExternal = 0
 	ChainInternal = 1
@@ -47,7 +47,7 @@ type TestAccount struct {
 	IntDesc     string
 }
 
-// Desc는 갈래의 descriptor다.
+// Desc는 주소 체인의 descriptor다.
 func (a *TestAccount) Desc(chain int) string {
 	if chain == ChainInternal {
 		return a.IntDesc
@@ -139,7 +139,7 @@ func LoadSignerAccounts(c *CLI) ([3]*TestAccount, error) {
 			return out, fmt.Errorf("%s: 경로 %s, %s를 기대함", k.name, pathE, k.path)
 		}
 		if !strings.Contains(ext[0], "/0/*") || !strings.Contains(in[0], "/1/*") {
-			return out, fmt.Errorf("%s: 갈래 경로(/0/*, /1/*)가 맞지 않는다", k.name)
+			return out, fmt.Errorf("%s: 주소 체인 경로(/0/*, /1/*)가 맞지 않는다", k.name)
 		}
 		reg, err := convertTpub(tpubE, k.toVer)
 		if err != nil {
@@ -252,7 +252,7 @@ func (p *Prep) Addrs(c *CLI, acct, chain, from, to int) ([]string, error) {
 	return out, nil
 }
 
-// Addr는 시험 주소 addr(계정, 갈래, 번호)다.
+// Addr는 시험 주소 addr(계정, 주소 체인, 번호)다.
 func (p *Prep) Addr(c *CLI, acct, chain, n int) (string, error) {
 	l, err := p.Addrs(c, acct, chain, n, n)
 	if err != nil {

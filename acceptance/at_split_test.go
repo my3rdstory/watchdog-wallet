@@ -83,15 +83,15 @@ func TestSplitDerivIndex(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	for name, raw := range map[string]string{
-		"지문":    `[{"master_fingerprint":"00000000","path":"m/49h/1h/0h/0/1"}]`,
-		"갈래 1":  `[{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/1/1"}]`,
-		"계정":    `[{"master_fingerprint":"aabbccdd","path":"m/84h/1h/0h/0/1"}]`,
-		"더 깊음":  `[{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/0/1/2"}]`,
-		"번호 없음": `[{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/0/"}]`,
-		"빈 배열":  `[]`,
-		"null":  `null`,
-		"없음":    ``,
-		"번호 다름": `[{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/0/1"},{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/0/2"}]`,
+		"지문":      `[{"master_fingerprint":"00000000","path":"m/49h/1h/0h/0/1"}]`,
+		"주소 체인 1": `[{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/1/1"}]`,
+		"계정":      `[{"master_fingerprint":"aabbccdd","path":"m/84h/1h/0h/0/1"}]`,
+		"더 깊음":    `[{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/0/1/2"}]`,
+		"번호 없음":   `[{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/0/"}]`,
+		"빈 배열":    `[]`,
+		"null":    `null`,
+		"없음":      ``,
+		"번호 다름":   `[{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/0/1"},{"master_fingerprint":"aabbccdd","path":"m/49h/1h/0h/0/2"}]`,
 	} {
 		if _, err := atSplitDerivIndex(json.RawMessage(raw), "aabbccdd", "m/49h/1h/0h/0/"); err == nil {
 			t.Fatalf("%s: 통과하면 안 된다", name)

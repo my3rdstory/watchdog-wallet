@@ -87,7 +87,7 @@ func TestKeepEndNoUsage(t *testing.T) {
 	}
 }
 
-// 어떤 (갈래, 번호, 높이)도 두 번 훑지 않았는지 본다.
+// 어떤 (주소 체인, 번호, 높이)도 두 번 훑지 않았는지 본다.
 func assertNoDoubleScan(t *testing.T, scans []scanReq) {
 	t.Helper()
 	for i := range scans {
@@ -142,7 +142,7 @@ func TestWindowWidenAndBackfill(t *testing.T) {
 					t.Fatalf("passes = %+v", r.Passes)
 				}
 			}
-			// 모든 높이를 모든 주소 번호로 한 번씩 덮었는지: 0..20 x 갈래0 0..2500
+			// 모든 높이를 모든 주소 번호로 한 번씩 덮었는지: 0..20 x 주소 체인 0 0..2500
 			covered := make([]int, 21)
 			for _, s := range f.scans {
 				for _, o := range s.objs {

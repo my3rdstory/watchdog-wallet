@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	msgBranchBad    = "갈래는 0(입금 주소)이나 1(잔돈 주소)로 넣는다."
+	msgBranchBad    = "주소 체인은 0(입금 주소)이나 1(잔돈 주소)로 넣는다."
 	msgNotMyNetwork = "이 네트워크의 주소가 아니다"
 	msgExtendIndex  = "번호가 넓힐 수 있는 범위 밖이다. 주소 검색으로 다시 찾는다."
 	msgExtendAddr   = "그 번호의 주소가 아니다. 주소 검색으로 다시 찾는다."

@@ -20,7 +20,7 @@ func init() {
 	register(Test{"AT-SYNC-03", "SYNC", "같은 상태", atSync03})
 	register(Test{"AT-SYNC-04", "SYNC", "A1의 탐색 창 넓히기", atSync04})
 	register(Test{"AT-SYNC-05", "SYNC", "계정마다 실행을 오래된 것부터 보아 result가 ok인 첫 실행(첫 동기화를 마친 실행)까지의 실행들(그 사이의 error, cancelled, interrupted 실행 포함)", atSync05})
-	register(Test{"AT-SYNC-06", "SYNC", "계정마다 두 갈래의 여유분", atSync06})
+	register(Test{"AT-SYNC-06", "SYNC", "계정마다 두 주소 체인의 여유분", atSync06})
 	register(Test{"AT-SYNC-07", "SYNC", "A3을 지우고 다시 등록해 첫 동기화를 돌린다. 0.2초마다 본 /api/sync/status의 running.account_id가 새 A3임을 확인한 직후 A2를 지우고 다시 등록한다. 그다음 W", atSync07})
 }
 
@@ -138,7 +138,7 @@ func getAccountSync(e *Env, id int64) (*accountSync, error) {
 	return &a, nil
 }
 
-// branchNumbers는 한 갈래의 keep_end(필수)와 last_used(null 가능)를 엄격하게 읽는다.
+// branchNumbers는 한 주소 체인의 keep_end(필수)와 last_used(null 가능)를 엄격하게 읽는다.
 func branchNumbers(a *accountSync, b int) (keepEnd int64, lastUsed *int64, err error) {
 	name := []string{"external", "internal"}[b]
 	keepEnd, err = a.Sync.KeepEnd.branch(b).req("sync.keep_end." + name)

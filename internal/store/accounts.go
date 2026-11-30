@@ -16,7 +16,7 @@ var (
 	ErrDuplicate = errors.New("이미 등록한 계정이다")
 )
 
-// FirstAddressCount는 등록할 때 갈래마다 넣는 주소 수다(PRD 6.4.2절 8단계).
+// FirstAddressCount는 등록할 때 주소 체인마다 넣는 주소 수다(PRD 6.4.2절 8단계).
 const FirstAddressCount = 10
 
 func nowUTC() string { return time.Now().UTC().Format(time.RFC3339) }
@@ -37,7 +37,7 @@ type NewAccount struct {
 // external과 internal은 0~9번 주소 10개씩이다.
 func InsertAccount(ctx context.Context, db *sql.DB, a NewAccount, external, internal []string) (int64, error) {
 	if len(external) != FirstAddressCount || len(internal) != FirstAddressCount {
-		return 0, fmt.Errorf("첫 주소는 갈래마다 %d개여야 한다", FirstAddressCount)
+		return 0, fmt.Errorf("첫 주소는 주소 체인마다 %d개여야 한다", FirstAddressCount)
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -315,7 +315,7 @@ func DeleteAccount(ctx context.Context, db *sql.DB, id int64) error {
 	return nil
 }
 
-// CountAddresses는 갈래의 0번부터 keepEnd번까지 주소 표의 행 수다.
+// CountAddresses는 주소 체인의 0번부터 keepEnd번까지 주소 표의 행 수다.
 func CountAddresses(ctx context.Context, db *sql.DB, accountID int64, branch, keepEnd int) (int, error) {
 	var n int
 	err := db.QueryRowContext(ctx,
@@ -326,7 +326,7 @@ func CountAddresses(ctx context.Context, db *sql.DB, accountID int64, branch, ke
 	return n, nil
 }
 
-// ListAddressesPage는 갈래의 0번부터 keepEnd번까지 가운데 offset번째부터 limit개를 번호 오름차순으로 돌려준다.
+// ListAddressesPage는 주소 체인의 0번부터 keepEnd번까지 가운데 offset번째부터 limit개를 번호 오름차순으로 돌려준다.
 func ListAddressesPage(ctx context.Context, db *sql.DB, accountID int64, branch, keepEnd, limit, offset int) ([]AddressRow, error) {
 	rows, err := db.QueryContext(ctx,
 		`SELECT idx, address, used FROM addresses WHERE account_id = ? AND branch = ? AND idx <= ? ORDER BY idx LIMIT ? OFFSET ?`,

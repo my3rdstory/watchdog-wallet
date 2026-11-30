@@ -110,7 +110,7 @@ func allSpendable(ctx context.Context, q rowQueryer, accountID int64, outpoints 
 }
 
 // ChangePick은 잔돈 주소 찾기의 결과다. Found가 참이면 Index와 Address가 맞는 주소다.
-// 거짓이면 NextIndex(잔돈 갈래 주소 표의 최대 번호 + 1, 행이 없으면 0)를 파생해 AddChangeAddress로 넣는다.
+// 거짓이면 NextIndex(잔돈 주소 체인 주소 표의 최대 번호 + 1, 행이 없으면 0)를 파생해 AddChangeAddress로 넣는다.
 type ChangePick struct {
 	Found     bool
 	Index     int
@@ -118,7 +118,7 @@ type ChangePick struct {
 	NextIndex int
 }
 
-// FindChangeAddress는 잔돈 갈래(1)에서 used = 0이고 초안이 잡지 않은 가장 작은 번호의 주소를 찾는다(PRD 6.7.4절 1단계).
+// FindChangeAddress는 잔돈 주소 체인(1)에서 used = 0이고 초안이 잡지 않은 가장 작은 번호의 주소를 찾는다(PRD 6.7.4절 1단계).
 // «잡았다»는 draft_outputs의 role이 change나 own이고 그 초안의 상태가 draft, signed, broadcast 가운데 하나인 경우다.
 // 계정이 없거나 지우는 중이면 ErrNotFound다.
 func FindChangeAddress(ctx context.Context, db *sql.DB, accountID int64) (ChangePick, error) {
@@ -165,7 +165,7 @@ func requireLiveAccount(ctx context.Context, q rowQueryer, accountID int64) erro
 	return nil
 }
 
-// AddChangeAddress는 호출자가 deriveaddresses로 파생한 잔돈 갈래(1)의 index번 주소를 주소 표에 넣는다.
+// AddChangeAddress는 호출자가 deriveaddresses로 파생한 잔돈 주소 체인(1)의 index번 주소를 주소 표에 넣는다.
 // 같은 번호의 행이 이미 있으면 주소가 같을 때만 통과한다. index가 window_end_1보다 크면 같은 트랜잭션에서
 // pending_keep_1 = max(pending_keep_1, index)를 적는다(PRD 6.7.4절 1단계, 6.5.10절의 규칙).
 // keep_end_1은 건드리지 않는다. 계정이 없거나 지우는 중이면 ErrNotFound다.
@@ -307,7 +307,7 @@ func validateNewDraft(d NewDraft) error {
 		}
 		seenIn[o] = true
 		if in.Branch != 0 && in.Branch != 1 {
-			return errors.New("입력의 갈래가 0이나 1이 아니다")
+			return errors.New("입력의 주소 체인이 0이나 1이 아니다")
 		}
 	}
 	seenN := map[int]bool{}
@@ -319,11 +319,11 @@ func validateNewDraft(d NewDraft) error {
 		switch o.Role {
 		case RoleRecipient:
 			if o.Branch != nil || o.Index != nil {
-				return errors.New("받는 출력에는 갈래와 번호가 없어야 한다")
+				return errors.New("받는 출력에는 주소 체인과 번호가 없어야 한다")
 			}
 		case RoleChange, RoleOwn:
 			if o.Branch == nil || o.Index == nil || (*o.Branch != 0 && *o.Branch != 1) {
-				return errors.New("내 주소 출력에는 갈래와 번호가 있어야 한다")
+				return errors.New("내 주소 출력에는 주소 체인과 번호가 있어야 한다")
 			}
 		default:
 			return errors.New("출력 역할이 올바르지 않다")
@@ -337,7 +337,7 @@ func validateNewDraft(d NewDraft) error {
 //
 // 계정이 없거나 지우는 중이면 ErrNotFound다. 다른 초안이 같은 UTXO를 잡아 고유 색인
 // idx_draft_inputs_lock에 걸리면 ErrDraftConflict다. 색인에는 걸리지 않지만 저장하는 순간
-// 입력이 6.7.2절 조건(없음, 미확인, 쓰는 중, 전파한 초안의 입력)에 어긋나거나 금액, 갈래, 번호가
+// 입력이 6.7.2절 조건(없음, 미확인, 쓰는 중, 전파한 초안의 입력)에 어긋나거나 금액, 주소 체인, 번호가
 // utxos 행과 다르면(동기화가 그사이 지출을 반영한 경우) ErrUTXONotSpendable이다.
 // 어느 오류든 아무것도 저장하지 않는다.
 func CreateDraft(ctx context.Context, db *sql.DB, d NewDraft) (int64, error) {

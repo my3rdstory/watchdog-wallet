@@ -81,7 +81,7 @@ func TestNodeFragment(t *testing.T) {
 	}
 }
 
-// 대시보드와 /fragments/node의 «chain이 다름» 갈래: data-node-blocks는 정확히 하나이고 빈 값이다.
+// 대시보드와 /fragments/node의 «chain이 다름» 경우: data-node-blocks는 정확히 하나이고 빈 값이다.
 func TestDashboardNodeChainChanged(t *testing.T) {
 	f := newFakeCore(t)
 	e := newRPCEnv(t)
@@ -99,7 +99,7 @@ func TestDashboardNodeChainChanged(t *testing.T) {
 	}
 }
 
-// 노드 요약의 세 갈래(설정 없음, 닿지 못함, 닿음) 모두 /node 링크를 둔다(PRD 5.4절).
+// 노드 요약의 세 경우(설정 없음, 연결하지 못함, 연결됨) 모두 /node 링크를 둔다(PRD 5.4절).
 // 내비게이션에도 같은 링크가 있어 쪽 전체가 아니라 노드 요약 조각 안에서만 찾는다.
 func TestNodeSummaryNodeLinkInAllThreeBranches(t *testing.T) {
 	const link = `<a href="/node">노드 상태</a>`
@@ -128,8 +128,8 @@ func TestNodeSummaryNodeLinkInAllThreeBranches(t *testing.T) {
 	check("설정 없음", "RPC 설정이 없다", e)
 	f := newFakeCore(t)
 	wantLocation(t, "저장", e.post(rpcValues("127.0.0.1", f.port(), fakeUser, fakePass)), 303, "/settings")
-	check("닿음", `data-node-blocks="250"`, e)
+	check("연결됨", `data-node-blocks="250"`, e)
 	f.srv.Close()
 	e.now = e.now.Add(16 * time.Second)
-	check("닿지 못함", "data-node-error", e)
+	check("연결하지 못함", "data-node-error", e)
 }

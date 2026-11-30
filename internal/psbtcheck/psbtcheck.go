@@ -143,15 +143,15 @@ func VerifyUnsignedPSBT(dec *corerpc.DecodedPSBT, exp Expect) error {
 	return nil
 }
 
-// Ref는 갈래(0 외부, 1 잔돈)와 번호다.
+// Ref는 주소 체인(0 외부, 1 잔돈)과 번호다.
 type Ref struct {
 	Branch int
 	Idx    int
 }
 
 // ScanRanges는 utxoupdatepsbt의 범위 끝 R0, R1을 돌려준다.
-// R_b = max(window_end_b, 이 초안이 쓰는 그 갈래의 가장 큰 번호)(PRD 6.7.4절 4단계).
-// refs에는 입력과 내 주소로 가는 출력(change, own)의 갈래/번호를 모두 넣는다.
+// R_b = max(window_end_b, 이 초안이 쓰는 그 주소 체인의 가장 큰 번호)(PRD 6.7.4절 4단계).
+// refs에는 입력과 내 주소로 가는 출력(change, own)의 주소 체인/번호를 모두 넣는다.
 func ScanRanges(windowEnd0, windowEnd1 int, refs []Ref) (r0, r1 int) {
 	r0, r1 = windowEnd0, windowEnd1
 	for _, r := range refs {

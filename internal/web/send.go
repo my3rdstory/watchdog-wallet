@@ -97,7 +97,7 @@ type compareOut struct {
 	Role   string
 	Spaced string // 네 글자씩 띄운 주소
 	Amount amount
-	Path   string // m/<account_path>/<갈래>/<번호>
+	Path   string // m/<account_path>/<주소 체인>/<번호>
 }
 
 type draftInRow struct {

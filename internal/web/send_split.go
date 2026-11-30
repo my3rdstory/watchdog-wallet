@@ -24,7 +24,7 @@ const (
 )
 
 // draftReq는 초안을 만드는 세 POST(전송, 나누기, 합치기)가 같이 쓰는 요청 상태다.
-// 노드 연결을 얻은 뒤의 실패 갈래와 PSBT 만들기, 저장을 한곳에 둔다.
+// 노드 연결을 얻은 뒤의 실패 경우와 PSBT 만들기, 저장을 한곳에 둔다.
 type draftReq struct {
 	s      *server
 	w      http.ResponseWriter

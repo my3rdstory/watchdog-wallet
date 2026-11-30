@@ -195,7 +195,7 @@ func atAcct01(e *Env) Result {
 	if first != want {
 		return Fail("계정 %d의 0번 주소가 addr(wpkh,0,0)과 다르다(앱 %s, 기대 %s)", id, first, want)
 	}
-	// 두 갈래 0~9번
+	// 두 주소 체인 0~9번
 	for branch := 0; branch <= 1; branch++ {
 		rows, err := accountAddresses(e, id, branch)
 		if err != nil {
@@ -210,7 +210,7 @@ func atAcct01(e *Env) Result {
 		}
 		exp, err := derive(e.CLI, a1.Desc(branch), 0, 9)
 		if err != nil {
-			return Fail("deriveaddresses(A1 갈래 %d): %v", branch, err)
+			return Fail("deriveaddresses(A1 주소 체인 %d): %v", branch, err)
 		}
 		for n := 0; n <= 9; n++ {
 			got, ok := seen[n]
@@ -254,7 +254,7 @@ func atAcct01(e *Env) Result {
 			}
 		}
 		if len(ansDesc) != 1 {
-			return Fail("정답 지갑에 갈래 %d의 wpkh descriptor가 %d개다, 1개를 기대함", br.chain, len(ansDesc))
+			return Fail("정답 지갑에 주소 체인 %d의 wpkh descriptor가 %d개다, 1개를 기대함", br.chain, len(ansDesc))
 		}
 		if br.desc == "" {
 			return Fail("계정 객체의 descriptors.%s가 비었다", br.name)
@@ -265,7 +265,7 @@ func atAcct01(e *Env) Result {
 		}
 		exp, err := derive(e.CLI, ansDesc[0], 0, 19)
 		if err != nil {
-			return Fail("정답 지갑 갈래 %d의 deriveaddresses: %v", br.chain, err)
+			return Fail("정답 지갑 주소 체인 %d의 deriveaddresses: %v", br.chain, err)
 		}
 		if i := sameList(got, exp); i != -2 {
 			return Fail("descriptors.%s의 0~19번 주소가 정답 지갑과 다르다(어긋난 번호 %d)", br.name, i)

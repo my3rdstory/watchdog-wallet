@@ -330,7 +330,7 @@ func TestAddressSearchNotMine(t *testing.T) {
 		!strings.Contains(body, "이 계정의 주소가 아니다(입금 주소와 잔돈 주소를 각각 #20009번까지 찾아봤다)") {
 		t.Fatalf("결과 %s", body)
 	}
-	// 갈래마다 20000개를 1,000개씩.
+	// 주소 체인마다 20000개를 1,000개씩.
 	if n := e.core.calls["deriveaddresses"] - before; n != 40 {
 		t.Fatalf("deriveaddresses %d번, 40번을 기대함", n)
 	}
@@ -407,7 +407,7 @@ func TestAddressExtendOK(t *testing.T) {
 	if len(st.Queue) != 1 || st.Queue[0].AccountID != e.id || st.Queue[0].Trigger != "search" {
 		t.Fatalf("대기 줄 %+v", st.Queue)
 	}
-	// 더 작은 번호는 pending을 줄이지 않는다. 잔돈 갈래는 따로 저장하고 Location의 branch가 1이다.
+	// 더 작은 번호는 pending을 줄이지 않는다. 잔돈 주소 체인은 따로 저장하고 Location의 branch가 1이다.
 	if r, _ := e.extend("0", "100", fakeAddrOf(e.desc[0], 100)); r.StatusCode != 303 {
 		t.Fatalf("상태 %d", r.StatusCode)
 	}
@@ -429,8 +429,8 @@ func TestAddressExtendRejects(t *testing.T) {
 	e := newAddrEnv(t, 9)
 	good := fakeAddrOf(e.desc[0], 2500)
 	cases := []struct{ name, branch, index, address, msg string }{
-		{"갈래 2", "2", "2500", good, msgBranchBad},
-		{"갈래 없음", "", "2500", good, msgBranchBad},
+		{"주소 체인 2", "2", "2500", good, msgBranchBad},
+		{"주소 체인 없음", "", "2500", good, msgBranchBad},
 		{"보관 범위 안", "0", "9", fakeAddrOf(e.desc[0], 9), msgExtendIndex},
 		{"범위 위", "0", "20010", fakeAddrOf(e.desc[0], 20010), msgExtendIndex},
 		{"정수 아님", "0", "abc", good, msgExtendIndex},
@@ -438,7 +438,7 @@ func TestAddressExtendRejects(t *testing.T) {
 		{"음수", "0", "-5", good, msgExtendIndex},
 		{"공백", "0", " 2500", good, msgExtendIndex},
 		{"주소 불일치", "0", "2500", fakeAddrOf(e.desc[0], 2501), msgExtendAddr},
-		{"다른 갈래의 주소", "1", "2500", good, msgExtendAddr},
+		{"다른 주소 체인의 주소", "1", "2500", good, msgExtendAddr},
 		{"주소 없음", "0", "2500", "", msgExtendAddr},
 	}
 	for _, c := range cases {

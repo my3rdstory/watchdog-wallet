@@ -33,7 +33,7 @@ const AnchorKeep = 200
 
 // Backfill은 진행 중인 되짚기 상태다(PRD 6.5.5절).
 type Backfill struct {
-	From, To     [2]*int // 갈래마다 되짚기 번호 범위, 해당 없으면 nil
+	From, To     [2]*int // 주소 체인마다 되짚기 번호 범위, 해당 없으면 nil
 	CursorHeight int64
 	TargetHeight int64
 }
@@ -97,7 +97,7 @@ func GetSyncState(ctx context.Context, db *sql.DB, accountID int64) (SyncState, 
 	return s, nil
 }
 
-// LastUsed는 갈래마다 마지막 사용 번호를 돌려준다(PRD 6.5.2절). 없으면 nil.
+// LastUsed는 주소 체인마다 마지막 사용 번호를 돌려준다(PRD 6.5.2절). 없으면 nil.
 func LastUsed(ctx context.Context, db *sql.DB, accountID int64) ([2]*int, error) {
 	var out [2]*int
 	queries := []string{
@@ -1151,7 +1151,7 @@ LIMIT ?`, limit)
 }
 
 // SetPendingKeep은 pending_keep_b = max(COALESCE(pending_keep_b, -1), index)를 한 문장으로 저장한다(PRD 6.5.10절).
-// 갈래 b는 0 또는 1이다. 계정의 sync_state 행이 없으면 ErrNotFound.
+// 주소 체인 b는 0 또는 1이다. 계정의 sync_state 행이 없으면 ErrNotFound.
 func SetPendingKeep(ctx context.Context, db *sql.DB, accountID int64, branch, index int) error {
 	var q string
 	switch branch {
@@ -1160,7 +1160,7 @@ func SetPendingKeep(ctx context.Context, db *sql.DB, accountID int64, branch, in
 	case 1:
 		q = `UPDATE sync_state SET pending_keep_1 = max(COALESCE(pending_keep_1, -1), ?), updated_at = ? WHERE account_id = ?`
 	default:
-		return fmt.Errorf("갈래가 0이나 1이 아니다")
+		return fmt.Errorf("주소 체인이 0이나 1이 아니다")
 	}
 	res, err := db.ExecContext(ctx, q, index, nowUTC(), accountID)
 	if err != nil {

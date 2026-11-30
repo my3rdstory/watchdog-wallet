@@ -337,7 +337,7 @@ func (r *run) applyPendingKeep(ctx context.Context, st store.SyncState) error {
 			}
 		}
 	}
-	// PRD 6.5.3절 3단계: keep_end가 늘어난 갈래만 넓히기를 판단한다. 나머지는 남은 되짚기의 마지막 묶음이 판단한다.
+	// PRD 6.5.3절 3단계: keep_end가 늘어난 주소 체인만 넓히기를 판단한다. 나머지는 남은 되짚기의 마지막 묶음이 판단한다.
 	grown := [2]bool{newKeep[0] > r.keep[0], newKeep[1] > r.keep[1]}
 	newWindow, wide, err := r.growWindowBranches(ctx, newKeep, r.cursor, grown)
 	if err != nil {
@@ -514,13 +514,13 @@ func (r *run) growKeep(ctx context.Context, newLast [2]int) ([2]int, []store.New
 	return newKeep, added, nil
 }
 
-// growWindow는 keep_end가 window_end - 500을 넘은 갈래의 탐색 창을 넓히고 되짚기 상태를 돌려준다(6.5.5절).
+// growWindow는 keep_end가 window_end - 500을 넘은 주소 체인의 탐색 창을 넓히고 되짚기 상태를 돌려준다(6.5.5절).
 // 넓힐 것이 없으면 되짚기 상태는 nil이다. 되짚기의 목표 높이는 target이다.
 func (r *run) growWindow(ctx context.Context, newKeep [2]int, target int64) ([2]int, *store.Backfill, error) {
 	return r.growWindowBranches(ctx, newKeep, target, [2]bool{true, true})
 }
 
-// growWindowBranches는 judge가 참인 갈래만 넓히기를 판단한다. PRD 6.5.3절 3단계는 keep_end가 늘어난 갈래만 판단한다.
+// growWindowBranches는 judge가 참인 주소 체인만 넓히기를 판단한다. PRD 6.5.3절 3단계는 keep_end가 늘어난 주소 체인만 판단한다.
 func (r *run) growWindowBranches(ctx context.Context, newKeep [2]int, target int64, judge [2]bool) ([2]int, *store.Backfill, error) {
 	newWindow := r.window
 	wide := &store.Backfill{CursorHeight: -1, TargetHeight: target}
@@ -671,7 +671,7 @@ func (r *run) checkpointMatches(ctx context.Context) (bool, error) {
 	return h == r.hash, nil
 }
 
-// ensureDerived는 갈래 b의 0~upto번 주소를 주소 표에 채운다. 늘어난 번호만 파생한다.
+// ensureDerived는 주소 체인 b의 0~upto번 주소를 주소 표에 채운다. 늘어난 번호만 파생한다.
 func (r *run) ensureDerived(ctx context.Context, b, upto int) error {
 	have := len(r.addrs[b])
 	if upto < have {

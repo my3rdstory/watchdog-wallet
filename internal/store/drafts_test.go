@@ -200,7 +200,7 @@ func TestChangeAddress(t *testing.T) {
 	if p := pick(); !p.Found || p.Index != 1 {
 		t.Fatalf("%+v", p)
 	}
-	// 초안이 잡은 주소(change)도 건너뛴다. 입금 갈래의 own 출력은 갈래 1 주소와 겹치지 않는다.
+	// 초안이 잡은 주소(change)도 건너뛴다. 입금 주소 체인의 own 출력은 주소 체인 1 주소와 겹치지 않는다.
 	b, i := 1, 1
 	d := sendDraft(acct, din("f", 0, 5000))
 	d.Outputs[1] = DraftOutput{N: 1, Address: "i-1", ValueSats: 500, Role: RoleChange, Branch: &b, Index: &i}
@@ -403,7 +403,7 @@ func TestCreateDraftValidation(t *testing.T) {
 	bad = sendDraft(acct, din("a", 0, 1000))
 	bad.Outputs[0].Branch = new(int)
 	if _, err := CreateDraft(ctx, s.DB(), bad); err == nil {
-		t.Fatal("recipient에 갈래")
+		t.Fatal("recipient에 주소 체인")
 	}
 	bad = sendDraft(acct, din("a", 0, 1000), din("a", 0, 1000))
 	if _, err := CreateDraft(ctx, s.DB(), bad); err == nil || errors.Is(err, ErrDraftConflict) {

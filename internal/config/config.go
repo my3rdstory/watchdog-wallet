@@ -38,7 +38,7 @@ type NetworkInfo struct {
 	CoreChain   string
 	DefaultPort int
 	CoreRPCPort int
-	HTTPSPort   int // tailscale serve가 잇는 HTTPS 포트(6.9.2절 표)
+	HTTPSPort   int // tailscale serve가 연결하는 HTTPS 포트(6.9.2절 표)
 }
 
 // Networks는 지원하는 네트워크 표다.

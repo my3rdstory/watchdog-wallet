@@ -1019,7 +1019,7 @@ func TestSetPendingKeepMax(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	if err := SetPendingKeep(ctx, s.DB(), id, 2, 5); err == nil {
-		t.Fatal("갈래 2를 받았다")
+		t.Fatal("주소 체인 2를 받았다")
 	}
 }
 

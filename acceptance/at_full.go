@@ -24,7 +24,7 @@ import (
 //   - FULL은 MEMPOOL 영역이거나 그 뒤이므로 W 앞에 멤풀을 비우지 않는다(7.3절).
 
 func init() {
-	register(Test{"AT-FULL-01", "FULL", "모든 시나리오 뒤 W, C1~C3, 두 갈래 0~min(19, keep_end)번 주소를 deriveaddresses와 견주고, 세 계정의 초안 목록에 draft/signed가 없다", atFull01})
+	register(Test{"AT-FULL-01", "FULL", "모든 시나리오 뒤 W, C1~C3, 두 주소 체인 0~min(19, keep_end)번 주소를 deriveaddresses와 견주고, 세 계정의 초안 목록에 draft/signed가 없다", atFull01})
 	register(Test{"AT-FULL-02", "FULL", "계정 객체의 balance, descriptors, sync.keep_end와 거래, UTXO 목록을 저장하고 -kill-cmd, -start-cmd 뒤 같은 값, startup 실행, W, C1~C3", atFull02})
 }
 
@@ -520,17 +520,17 @@ func atFull01(e *Env) Result {
 			}
 			n, err := aFullAddrEnd(keep)
 			if err != nil {
-				bad = append(bad, fmt.Sprintf("%s 갈래 %d: %v", name, b, err))
+				bad = append(bad, fmt.Sprintf("%s 주소 체인 %d: %v", name, b, err))
 				continue
 			}
 			var want []string
 			rng := fmt.Sprintf("[0,%d]", n)
 			if err := e.CLI.JSON(CallOpts{}, &want, "deriveaddresses", p.Accounts[i].Desc(b), rng); err != nil {
-				bad = append(bad, fmt.Sprintf("%s 갈래 %d: deriveaddresses %s 실패: %v", name, b, rng, err))
+				bad = append(bad, fmt.Sprintf("%s 주소 체인 %d: deriveaddresses %s 실패: %v", name, b, rng, err))
 				continue
 			}
 			if len(want) != n+1 {
-				bad = append(bad, fmt.Sprintf("%s 갈래 %d: deriveaddresses가 %d개를 돌려줬다, %d개를 기대함", name, b, len(want), n+1))
+				bad = append(bad, fmt.Sprintf("%s 주소 체인 %d: deriveaddresses가 %d개를 돌려줬다, %d개를 기대함", name, b, len(want), n+1))
 				continue
 			}
 			path := fmt.Sprintf("/api/accounts/%d/addresses?branch=%d", a.ID, b)
@@ -542,11 +542,11 @@ func atFull01(e *Env) Result {
 				} `json:"addresses"`
 			}
 			if err := e.HTTP.GetJSON(path, &res); err != nil {
-				bad = append(bad, fmt.Sprintf("%s 갈래 %d: %v", name, b, err))
+				bad = append(bad, fmt.Sprintf("%s 주소 체인 %d: %v", name, b, err))
 				continue
 			}
 			if br, err := res.Branch.req("branch"); err != nil || br != int64(b) {
-				bad = append(bad, fmt.Sprintf("%s 갈래 %d: 응답의 branch가 %s, %d를 기대함", name, b, ptrStr(aFullPtr(res.Branch)), b))
+				bad = append(bad, fmt.Sprintf("%s 주소 체인 %d: 응답의 branch가 %s, %d를 기대함", name, b, ptrStr(aFullPtr(res.Branch)), b))
 			}
 			got := map[int64]string{}
 			var dups []int64
@@ -563,14 +563,14 @@ func atFull01(e *Env) Result {
 				got[idx] = ad.Address
 			}
 			if badIdx {
-				bad = append(bad, fmt.Sprintf("%s 갈래 %d: 주소 항목에 index가 없다", name, b))
+				bad = append(bad, fmt.Sprintf("%s 주소 체인 %d: 주소 항목에 index가 없다", name, b))
 				continue
 			}
 			if len(dups) > 0 {
-				bad = append(bad, fmt.Sprintf("%s 갈래 %d(0~%d번): 같은 번호가 두 번 이상 나온다 %v", name, b, n, dups))
+				bad = append(bad, fmt.Sprintf("%s 주소 체인 %d(0~%d번): 같은 번호가 두 번 이상 나온다 %v", name, b, n, dups))
 			}
 			for _, m := range aFullCheckAddrs(want, got) {
-				bad = append(bad, fmt.Sprintf("%s 갈래 %d(0~%d번): %s", name, b, n, m))
+				bad = append(bad, fmt.Sprintf("%s 주소 체인 %d(0~%d번): %s", name, b, n, m))
 			}
 		}
 		path := fmt.Sprintf("/api/accounts/%d/drafts", a.ID)

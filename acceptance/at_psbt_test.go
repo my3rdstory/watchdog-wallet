@@ -77,7 +77,7 @@ func TestPsbtJudgeFail(t *testing.T) {
 			dec.Inputs[0].Redeem = json.RawMessage(`{"hex":""}`)
 		},
 		"잔돈 경로":     func(dec *atPsbtDec, d *atPsbtDraft, u map[string]int64) { *d.Outputs[1].Index = 8 },
-		"잔돈 갈래":     func(dec *atPsbtDec, d *atPsbtDraft, u map[string]int64) { *d.Outputs[1].Branch = 0 },
+		"잔돈 주소 체인":  func(dec *atPsbtDec, d *atPsbtDraft, u map[string]int64) { *d.Outputs[1].Branch = 0 },
 		"잔돈 derivs": func(dec *atPsbtDec, d *atPsbtDraft, u map[string]int64) { dec.Outputs[1].Derivs = nil },
 		"받는 출력 derivs": func(dec *atPsbtDec, d *atPsbtDraft, u map[string]int64) {
 			dec.Outputs[0].Derivs = json.RawMessage(`[{"pubkey":"x","master_fingerprint":"aabbccdd","path":"m/0"}]`)

@@ -239,7 +239,7 @@ func TestPendingKeepCancelledBeforeStep3(t *testing.T) {
 	}
 }
 
-// 넓히지 않은 갈래의 진행 중 되짚기는 그대로 옮겨 담고 처음부터 다시 훑는다.
+// 넓히지 않은 주소 체인의 진행 중 되짚기는 그대로 옮겨 담고 처음부터 다시 훑는다.
 func TestPendingKeepKeepsOtherBranchBackfill(t *testing.T) {
 	f := newFake(20)
 	f.recv(5, 0, 995, "tx-1", 0, 1000)
@@ -259,7 +259,7 @@ func TestPendingKeepKeepsOtherBranchBackfill(t *testing.T) {
 	r := e.run(t)
 	mustOK(t, r)
 	if n := e.n(t, `SELECT count(*) FROM utxos WHERE idx=1400`); n != 1 {
-		t.Fatal("옮겨 담은 갈래 0 되짚기가 이벤트를 찾지 못했다")
+		t.Fatal("옮겨 담은 주소 체인 0 되짚기가 이벤트를 찾지 못했다")
 	}
 	var both bool
 	for _, p := range r.Passes {
@@ -276,7 +276,7 @@ func TestPendingKeepKeepsOtherBranchBackfill(t *testing.T) {
 	}
 }
 
-// 잔돈 갈래의 pending이 창을 넓히고 internal 되짚기를 일으킨다.
+// 잔돈 주소 체인의 pending이 창을 넓히고 internal 되짚기를 일으킨다.
 func TestPendingKeepInternalBranch(t *testing.T) {
 	f := newFake(20)
 	f.recv(3, 1, 1100, "tx-int", 0, 5000)
@@ -303,7 +303,7 @@ func TestPendingKeepInternalBranch(t *testing.T) {
 
 var corerpcErr = corerpc.Error{Method: "scanblocks", Kind: corerpc.KindRPC, Code: -1, Message: "boom"}
 
-// PRD 6.5.3절 3단계: keep_end가 늘지 않은 갈래는 되짚기 도중 끝난 실행이 남긴 keep_end > window_end - 500 상태여도
+// PRD 6.5.3절 3단계: keep_end가 늘지 않은 주소 체인은 되짚기 도중 끝난 실행이 남긴 keep_end > window_end - 500 상태여도
 // 이 단계에서 넓히지 않는다. 남은 되짚기를 마칠 때 넓힌다.
 func TestPendingKeepDoesNotWidenUnchangedBranch(t *testing.T) {
 	f := newFake(20)
@@ -323,12 +323,12 @@ func TestPendingKeepDoesNotWidenUnchangedBranch(t *testing.T) {
 	mustErr(t, e, e.run(t), "boom")
 	st = e.state(t)
 	if st.KeepEnd != [2]int{1510, 1200} || st.WindowEnd != [2]int{1995, 2190} || st.PendingKeep[1] != nil {
-		t.Fatalf("keep_end가 늘지 않은 갈래를 넓혔다: 상태 %+v", st)
+		t.Fatalf("keep_end가 늘지 않은 주소 체인을 넓혔다: 상태 %+v", st)
 	}
 	if st.Backfill == nil || st.Backfill.From[0] == nil || *st.Backfill.To[0] != 1995 || st.Backfill.To[1] == nil || *st.Backfill.To[1] != 2190 {
 		t.Fatalf("되짚기 범위 %+v", st.Backfill)
 	}
-	// 남은 되짚기를 마칠 때 갈래 0이 넓어진다.
+	// 남은 되짚기를 마칠 때 주소 체인 0이 넓어진다.
 	mustOK(t, e.run(t))
 	st = e.state(t)
 	if st.Backfill != nil || st.WindowEnd[0] != 2500 || st.WindowEnd[1] != 2190 {
