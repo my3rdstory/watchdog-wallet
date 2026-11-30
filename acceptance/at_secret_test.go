@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -145,11 +144,6 @@ func TestSecretPaths(t *testing.T) {
 	has("/api/fee-rate?account=3", []int{200, 400})
 	has("/api/sync/runs?account=3", []int{200})
 	has("/api/sync/status", []int{200})
-	for _, en := range all {
-		if strings.Contains(en.Path, "notify") {
-			t.Errorf("NOTIFY 경로가 들어 있다: %s", en.Path)
-		}
-	}
 }
 
 func TestSecretPickCandidate(t *testing.T) {

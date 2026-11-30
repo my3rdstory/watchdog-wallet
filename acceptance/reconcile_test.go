@@ -75,7 +75,7 @@ func TestAreaConditionsMatchOldNumbers(t *testing.T) {
 	old := map[string]int{
 		"ENV": 17, "BASE": 18, "AUTH": 19, "NODE": 20, "ACCT": 21, "SYNC": 22, "INCR": 23, "RESUME": 24,
 		"MEMPOOL": 25, "DASH": 26, "ADDR": 27, "TX": 28, "PROXY": 29, "PWA": 30, "TOR": 32, "DRAFT": 33,
-		"PSBT": 34, "IO": 35, "BCAST": 36, "SPLIT": 37, "NOTIFY": 41, "FULL": 38, "SECRET": 39,
+		"PSBT": 34, "IO": 35, "BCAST": 36, "SPLIT": 37, "FULL": 38, "SECRET": 39,
 	}
 	if len(old) != len(areaOrder) {
 		t.Fatalf("표 %d개, 영역 %d개", len(old), len(areaOrder))

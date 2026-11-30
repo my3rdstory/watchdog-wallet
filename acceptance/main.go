@@ -12,20 +12,19 @@ import (
 
 // Config는 7.1.2절의 인자를 담는다. RPCPass는 환경 변수 ACCEPTANCE_RPC_PASS에서 읽고 어디에도 출력하지 않는다.
 type Config struct {
-	URL          string
-	CLI          string
-	RPCHost      string
-	RPCPort      int
-	RPCUser      string
-	RPCPass      string
-	Password     string
-	Upto         string
-	List         bool
-	KillCmd      string
-	StartCmd     string
-	Timeout      time.Duration
-	TelegramPort int
-	FakeRPCPort  int
+	URL         string
+	CLI         string
+	RPCHost     string
+	RPCPort     int
+	RPCUser     string
+	RPCPass     string
+	Password    string
+	Upto        string
+	List        bool
+	KillCmd     string
+	StartCmd    string
+	Timeout     time.Duration
+	FakeRPCPort int
 }
 
 // String은 RPC 비밀번호를 가려서 돌려준다.
@@ -57,7 +56,6 @@ func parseFlags(args []string) (Config, error) {
 	fs.StringVar(&c.KillCmd, "kill-cmd", "", "앱을 강제로 끝내는 명령(sh -c)")
 	fs.StringVar(&c.StartCmd, "start-cmd", "", "앱을 다시 띄우는 명령(sh -c)")
 	fs.DurationVar(&c.Timeout, "timeout", 600*time.Second, "동기화를 기다리는 한 번의 상한")
-	fs.IntVar(&c.TelegramPort, "telegram-port", 18799, "가짜 텔레그램 서버 포트")
 	fs.IntVar(&c.FakeRPCPort, "fake-rpc-port", 18798, "가짜 코어 RPC 서버 포트")
 	if err := fs.Parse(args); err != nil {
 		return c, err

@@ -42,10 +42,6 @@ func origin(scheme, host, path string) string {
 	return (&url.URL{Scheme: scheme, Host: host, Path: path}).String()
 }
 
-func loopback() string {
-	return (&url.URL{Scheme: "http", Host: "127.0.0.1:18799"}).String()
-}
-
 func wantErr(t *testing.T, m map[string]string, sub string) {
 	t.Helper()
 	_, err := Load(env(m))
@@ -80,9 +76,8 @@ func TestDefaults(t *testing.T) {
 			t.Errorf("DataDir %s", c.DataDir)
 		}
 		if !c.CookieSecure || c.SyncInterval != 300*time.Second || c.ScanBatchBlocks != 5000 ||
-			c.ScanBatchPauseMs != 0 || c.TelegramAPIBase != DefaultTelegramAPIBase ||
-			len(c.NotifyRetryDelays) != 2 || c.NotifyRetryDelays[0] != 60*time.Second ||
-			c.NotifyRetryDelays[1] != 300*time.Second || c.LogLevel != "info" || len(c.TrustedOrigins) != 0 {
+			c.ScanBatchPauseMs != 0 ||
+			c.LogLevel != "info" || len(c.TrustedOrigins) != 0 {
 			t.Errorf("%s 기본값: %+v", n, c)
 		}
 	}
@@ -159,9 +154,6 @@ func TestFormatErrors(t *testing.T) {
 		{"WATCHDOG_SCAN_BATCH_PAUSE_MS", "9223372036854776"}, {"WATCHDOG_SCAN_BATCH_PAUSE_MS", "9223372036854775807"},
 		{"WATCHDOG_SCAN_BATCH_BLOCKS", "0"},
 		{"WATCHDOG_SCAN_BATCH_PAUSE_MS", "-1"},
-		{"WATCHDOG_TELEGRAM_API_BASE", origin("http", "example.com:80", "")},
-		{"WATCHDOG_TELEGRAM_API_BASE", loopback() + "?"}, {"WATCHDOG_TELEGRAM_API_BASE", loopback() + "#"},
-		{"WATCHDOG_NOTIFY_RETRY_DELAYS", "1s,x"}, {"WATCHDOG_NOTIFY_RETRY_DELAYS", "0s"},
 		{"WATCHDOG_LOG_LEVEL", "warn"},
 	}
 	for _, c := range cases {
@@ -185,8 +177,6 @@ func TestTestOnlyValues(t *testing.T) {
 	vals := map[string]string{
 		"WATCHDOG_COOKIE_SECURE":       "0",
 		"WATCHDOG_SCAN_BATCH_PAUSE_MS": "200",
-		"WATCHDOG_TELEGRAM_API_BASE":   loopback(),
-		"WATCHDOG_NOTIFY_RETRY_DELAYS": "1s,2s",
 	}
 	for k, v := range vals {
 		for _, n := range []string{"mainnet", "testnet4"} {
@@ -198,13 +188,12 @@ func TestTestOnlyValues(t *testing.T) {
 	}
 	// 기본값과 같은 값은 어디서나 받는다.
 	if _, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "mainnet", "WATCHDOG_COOKIE_SECURE": "1",
-		"WATCHDOG_SCAN_BATCH_PAUSE_MS": "0", "WATCHDOG_NOTIFY_RETRY_DELAYS": "60s,300s",
-		"WATCHDOG_TELEGRAM_API_BASE": DefaultTelegramAPIBase})); err != nil {
+		"WATCHDOG_SCAN_BATCH_PAUSE_MS": "0"})); err != nil {
 		t.Error(err)
 	}
-	c, _ := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest", "WATCHDOG_NOTIFY_RETRY_DELAYS": "1s,2s",
+	c, _ := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest",
 		"WATCHDOG_COOKIE_SECURE": "0"}))
-	if c.CookieSecure || c.NotifyRetryDelays[1] != 2*time.Second {
+	if c.CookieSecure {
 		t.Errorf("%+v", c)
 	}
 }

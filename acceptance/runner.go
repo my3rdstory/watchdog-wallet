@@ -45,7 +45,7 @@ type Test struct {
 // areaOrder는 7.5절의 영역 순서다. 실행 순서의 기준이다.
 var areaOrder = []string{
 	"ENV", "BASE", "AUTH", "NODE", "ACCT", "SYNC", "INCR", "RESUME", "MEMPOOL", "DASH", "ADDR", "TX",
-	"PROXY", "PWA", "TOR", "DRAFT", "PSBT", "IO", "BCAST", "SPLIT", "NOTIFY", "FULL", "SECRET",
+	"PROXY", "PWA", "TOR", "DRAFT", "PSBT", "IO", "BCAST", "SPLIT", "FULL", "SECRET",
 }
 
 // areaIndex는 영역의 차례(0부터)를 돌려준다. 모르는 영역이면 -1.

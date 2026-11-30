@@ -36,27 +36,6 @@ CREATE TABLE tor_settings (
   updated_at TEXT NOT NULL
 );
 
-CREATE TABLE notify_settings (
-  id            INTEGER PRIMARY KEY CHECK (id = 1),
-  enabled       INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
-  bot_token_enc TEXT,            -- AAD 'telegram_token'
-  chat_id       TEXT,
-  times         TEXT NOT NULL DEFAULT '07:00',  -- 쉼표로 나눈 HH:MM, 1~4개
-  last_slot     TEXT,            -- 마지막으로 처리한 회차 'YYYY-MM-DD HH:MM'(서버 현지 시각)
-  updated_at    TEXT NOT NULL
-);
-
-CREATE TABLE notify_log (
-  id          INTEGER PRIMARY KEY,
-  created_at  TEXT NOT NULL,
-  kind        TEXT NOT NULL CHECK (kind IN ('scheduled', 'test')),
-  slot        TEXT,
-  attempts    INTEGER NOT NULL,
-  result      TEXT NOT NULL CHECK (result IN ('sent', 'failed', 'cancelled')),
-  error_kind  TEXT,              -- network, timeout, http, api, response
-  http_status INTEGER
-);
-
 CREATE TABLE accounts (
   id                 INTEGER PRIMARY KEY AUTOINCREMENT,  -- 한 번 쓴 ID를 다시 쓰지 않는다(지운 계정의 주소가 다른 계정을 열지 않게)
   label              TEXT NOT NULL,

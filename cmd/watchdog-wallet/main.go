@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"watchdog-wallet/internal/config"
-	"watchdog-wallet/internal/notify"
 	"watchdog-wallet/internal/secret"
 	"watchdog-wallet/internal/store"
 	"watchdog-wallet/internal/syncer"
@@ -161,20 +160,6 @@ func serve(stderr io.Writer) int {
 		}
 	}()
 
-	// 6.10절: 알림 시계는 신호 ctx에서 멈추고, 종료 때 HTTP 서버를 정리한 뒤 DB를 닫기 전에 기다린다.
-	notifier := notify.New(notify.Options{DB: st.DB(), Box: box, APIBase: cfg.TelegramAPIBase,
-		RetryDelays: cfg.NotifyRetryDelays, Logger: log})
-	notifyCtx, cancelNotify := context.WithCancel(ctx)
-	notifier.Start(notifyCtx)
-	var waitNotifier sync.Once
-	stopNotify := func() { waitNotifier.Do(func() { cancelNotify(); notifier.Wait() }) }
-	notifyAbandoned := false // 30초 안에 멈추지 않아 기다림을 포기했으면 true
-	defer func() {           // DB를 닫기(closeStore) 전에 실행된다
-		if !notifyAbandoned {
-			stopNotify()
-		}
-	}()
-
 	// 6.5.12절: 모든 계정을 ID 순서로 요청한다(trigger startup). HTTP 리스너를 열기 전에 끝낸다.
 	if _, err := requestStartup(ctx, st.DB(), worker, log); err != nil {
 		fmt.Fprintln(stderr, err)
@@ -194,7 +179,6 @@ func serve(stderr io.Writer) int {
 		AppVersion:       version,
 		Log:              log,
 		Secrets:          box,
-		Notifier:         notifier,
 		Sync:             worker,
 	})
 	if err != nil {
@@ -245,11 +229,6 @@ func serve(stderr io.Writer) int {
 			stopSync()
 			close(syncStopped)
 		}()
-		notifyStopped := make(chan struct{})
-		go func() {
-			stopNotify()
-			close(notifyStopped)
-		}()
 		sctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(sctx); err != nil {
@@ -263,16 +242,6 @@ func serve(stderr io.Writer) int {
 		case <-time.After(time.Until(deadline)):
 			log.Warn("동기화가 30초 안에 멈추지 않아 DB를 닫고 끝낸다")
 			syncAbandoned = true
-		}
-		select {
-		case <-notifyStopped:
-		default:
-			select {
-			case <-notifyStopped:
-			case <-time.After(time.Until(deadline)):
-				log.Warn("알림이 30초 안에 멈추지 않아 DB를 닫고 끝낸다")
-				notifyAbandoned = true
-			}
 		}
 		closeStore()
 		log.Info("종료한다", "remaining", time.Until(deadline).Round(time.Millisecond).String())
@@ -353,7 +322,7 @@ func resetSecrets(stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "저장한 RPC 비밀번호와 텔레그램 토큰을 지우고 알림을 껐다")
+		fmt.Fprintln(stdout, "저장한 RPC 비밀번호를 지웠다")
 	} else if errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(stdout, "watchdog.db가 없어 DB 단계는 건너뛴다")
 	} else {

@@ -20,7 +20,6 @@ repo_root=$(cd "$script_dir/.." && pwd)
 GO_BIN="${GO:-go}"
 env_file="$script_dir/regtest.env"
 app_port=18781
-telegram_port=18799
 
 data_dir=""
 pid_file=""
@@ -131,7 +130,7 @@ pid_file="$data_dir/app.pid"
 log_file="$data_dir/app.log"
 bin_file="$test_root/bin/watchdog-wallet"
 
-env_assign="WATCHDOG_NETWORK=regtest WATCHDOG_DATA_DIR='$data_dir' WATCHDOG_PORT=$app_port WATCHDOG_SCAN_BATCH_BLOCKS=10 WATCHDOG_SCAN_BATCH_PAUSE_MS=200 WATCHDOG_SYNC_INTERVAL=10 WATCHDOG_TELEGRAM_API_BASE=http://127.0.0.1:$telegram_port WATCHDOG_NOTIFY_RETRY_DELAYS=1s,2s"
+env_assign="WATCHDOG_NETWORK=regtest WATCHDOG_DATA_DIR='$data_dir' WATCHDOG_PORT=$app_port WATCHDOG_SCAN_BATCH_BLOCKS=10 WATCHDOG_SCAN_BATCH_PAUSE_MS=200 WATCHDOG_SYNC_INTERVAL=10"
 # 앱을 띄우고 PID 파일을 적는 명령. 처음 띄울 때와 -start-cmd가 같이 쓴다.
 start_cmd="$env_assign '$bin_file' >>'$log_file' 2>&1 & echo \$! >'$pid_file'"
 # 앱을 SIGKILL로 끝내고 그 프로세스가 사라질 때까지 기다리는 명령(sh -c, POSIX sh).
@@ -210,7 +209,6 @@ set +e
 	-cli "$CLI" \
 	-rpc-host "$RPC_HOST" -rpc-port "$RPC_PORT" \
 	-rpc-user "$RPC_USER" \
-	-telegram-port "$telegram_port" \
 	${extra[@]+"${extra[@]}"} "$@")
 rc=$?
 set -e

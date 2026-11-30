@@ -72,14 +72,11 @@ func TestHasAndResetSecrets(t *testing.T) {
 	if has() {
 		t.Fatal("빈 비밀번호가 true")
 	}
-	if _, err := db.Exec(`INSERT INTO notify_settings(id, enabled, bot_token_enc, chat_id, updated_at) VALUES(1, 1, 'v1:tok', '1', 'x')`); err != nil {
+	if err := SaveRPCSettings(ctx, db, RPCSettings{Host: "127.0.0.1", Port: 1, AuthMode: "userpass", PasswordEnc: "v1:pw"}); err != nil {
 		t.Fatal(err)
 	}
 	if !has() {
-		t.Fatal("토큰이 있는데 false")
-	}
-	if err := SaveRPCSettings(ctx, db, RPCSettings{Host: "127.0.0.1", Port: 1, AuthMode: "userpass", PasswordEnc: "v1:pw"}); err != nil {
-		t.Fatal(err)
+		t.Fatal("비밀번호가 있는데 false")
 	}
 	if err := ResetSecrets(ctx, db); err != nil {
 		t.Fatal(err)
@@ -87,15 +84,7 @@ func TestHasAndResetSecrets(t *testing.T) {
 	if has() {
 		t.Fatal("지운 뒤에도 true")
 	}
-	var en int
-	var tok, pw *string
-	var upd string
-	if err := db.QueryRow(`SELECT enabled, bot_token_enc, updated_at FROM notify_settings`).Scan(&en, &tok, &upd); err != nil {
-		t.Fatal(err)
-	}
-	if en != 0 || tok != nil || upd == "x" {
-		t.Fatalf("notify: %d %v %s", en, tok, upd)
-	}
+	var pw *string
 	if err := db.QueryRow(`SELECT password_enc FROM rpc_settings`).Scan(&pw); err != nil || pw != nil {
 		t.Fatalf("rpc: %v %v", pw, err)
 	}

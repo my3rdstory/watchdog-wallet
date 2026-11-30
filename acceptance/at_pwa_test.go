@@ -137,7 +137,7 @@ func TestPwaPaths(t *testing.T) {
 		}
 	}
 	for p := range seen {
-		if strings.HasPrefix(p, "/send") || strings.Contains(p, "fee-rate") || strings.Contains(p, "drafts") || strings.Contains(p, "notify") {
+		if strings.HasPrefix(p, "/send") || strings.Contains(p, "fee-rate") || strings.Contains(p, "drafts") {
 			t.Errorf("넣지 않을 경로: %s", p)
 		}
 		if strings.Contains(p, "/addresses/search") && !strings.HasPrefix(p, "/accounts/7/") {

@@ -20,8 +20,7 @@ const KeyFileName = "secret.key"
 
 // 비밀값의 이름이다. AAD로 쓴다.
 const (
-	NameRPCPassword   = "rpc_password"
-	NameTelegramToken = "telegram_token"
+	NameRPCPassword = "rpc_password"
 )
 
 const (

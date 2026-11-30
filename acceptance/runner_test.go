@@ -9,13 +9,13 @@ import (
 var wantAreaCounts = map[string]int{
 	"ENV": 3, "BASE": 4, "AUTH": 10, "NODE": 6, "ACCT": 8, "SYNC": 7, "INCR": 5, "RESUME": 3, "MEMPOOL": 5,
 	"DASH": 2, "ADDR": 6, "TX": 5, "PROXY": 1, "PWA": 3, "TOR": 1, "DRAFT": 5, "PSBT": 4, "IO": 6,
-	"BCAST": 5, "SPLIT": 4, "NOTIFY": 6, "FULL": 2, "SECRET": 3,
+	"BCAST": 5, "SPLIT": 4, "FULL": 2, "SECRET": 3,
 }
 
 func TestRunnerRegistry(t *testing.T) {
 	all := allTests()
-	if len(all) != 104 {
-		t.Fatalf("등록 수 %d, 104를 기대함", len(all))
+	if len(all) != 98 {
+		t.Fatalf("등록 수 %d, 98을 기대함", len(all))
 	}
 	seen := map[string]bool{}
 	counts := map[string]int{}
@@ -58,8 +58,8 @@ func TestRunnerOrder(t *testing.T) {
 			t.Fatalf("순서가 어긋난다: %s 다음 %s", all[i-1].ID, all[i].ID)
 		}
 	}
-	if areaIndex("NOTIFY") >= areaIndex("FULL") || areaIndex("FULL") >= areaIndex("SECRET") {
-		t.Error("NOTIFY, FULL, SECRET 순서여야 한다")
+	if areaIndex("SPLIT") >= areaIndex("FULL") || areaIndex("FULL") >= areaIndex("SECRET") {
+		t.Error("SPLIT, FULL, SECRET 순서여야 한다")
 	}
 	if areaIndex("ACCT") >= areaIndex("ADDR") {
 		t.Error("ID 글자순이 아니라 영역 순서여야 한다")
@@ -71,17 +71,17 @@ func TestRunnerOrder(t *testing.T) {
 
 func TestRunnerUpto(t *testing.T) {
 	all := allTests()
-	if got := selectTests(all, ""); len(got) != 104 {
+	if got := selectTests(all, ""); len(got) != 98 {
 		t.Errorf("비운 -upto %d개", len(got))
 	}
 	if got := selectTests(all, "ENV"); len(got) != 3 {
 		t.Errorf("ENV까지 %d개", len(got))
 	}
-	got := selectTests(all, "NOTIFY")
-	if len(got) != 99 || got[len(got)-1].ID != "AT-NOTIFY-06" {
-		t.Errorf("NOTIFY까지 %d개, 끝 %s", len(got), got[len(got)-1].ID)
+	got := selectTests(all, "SPLIT")
+	if len(got) != 93 || got[len(got)-1].ID != "AT-SPLIT-04" {
+		t.Errorf("SPLIT까지 %d개, 끝 %s", len(got), got[len(got)-1].ID)
 	}
-	if got := selectTests(all, "SECRET"); len(got) != 104 {
+	if got := selectTests(all, "SECRET"); len(got) != 98 {
 		t.Errorf("SECRET까지 %d개", len(got))
 	}
 }

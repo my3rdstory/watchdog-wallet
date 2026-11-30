@@ -70,15 +70,6 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 		tv.Enabled, tv.OnionHost = false, ""
 	}
 	d.Tor = tv
-	nv, err := s.loadNotifyView(r)
-	if err != nil {
-		s.serverError(w, "알림 설정을 읽지 못했다", err)
-		return
-	}
-	if d.BlankNotify {
-		nv.Enabled, nv.Times = false, ""
-	}
-	d.Notify = nv
 	d.Access = s.accessInfo()
 	s.render(w, status, "settings", d)
 }

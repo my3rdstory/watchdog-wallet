@@ -134,7 +134,7 @@ func TestBox(t *testing.T) {
 	if err != nil || !bytes.Equal(got, plain) {
 		t.Fatalf("왕복: %v", err)
 	}
-	if _, err := b.Decrypt(NameTelegramToken, enc); err == nil {
+	if _, err := b.Decrypt("other", enc); err == nil {
 		t.Fatal("다른 AAD로 풀렸다")
 	}
 	if _, err := other.Decrypt(NameRPCPassword, enc); err == nil {
@@ -153,8 +153,8 @@ func TestBox(t *testing.T) {
 		}
 	}
 	// 빈 평문도 왕복한다. 길이: 3 + base64(12+len+16).
-	e0, _ := b.Encrypt(NameTelegramToken, nil)
-	if got, err := b.Decrypt(NameTelegramToken, e0); err != nil || len(got) != 0 {
+	e0, _ := b.Encrypt(NameRPCPassword, nil)
+	if got, err := b.Decrypt(NameRPCPassword, e0); err != nil || len(got) != 0 {
 		t.Fatal(err)
 	}
 	if len(e0) != 3+40 {

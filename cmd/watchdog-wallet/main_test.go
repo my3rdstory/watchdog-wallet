@@ -93,9 +93,6 @@ func seedSecrets(t *testing.T, dir string) {
 	if err := store.SaveRPCSettings(ctx, st.DB(), store.RPCSettings{Host: "127.0.0.1", Port: 18443, AuthMode: "userpass", Username: "u", PasswordEnc: "v1:pw"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DB().Exec(`INSERT INTO notify_settings(id, enabled, bot_token_enc, chat_id, updated_at) VALUES(1, 1, 'v1:tok', '1', 'x')`); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func dataDirEnv(t *testing.T) string {
@@ -122,6 +119,12 @@ func TestResetSecrets(t *testing.T) {
 	if code := run([]string{"reset-secrets"}, &out, &errb); code != 0 {
 		t.Fatalf("code %d, stderr %q", code, errb.String())
 	}
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	if len(lines) != 3 || lines[0] != "저장한 RPC 비밀번호를 지웠다" ||
+		!strings.HasPrefix(lines[1], "기존 secret.key를 secret.key.old-") || !strings.HasSuffix(lines[1], " 로 옮겼다") ||
+		lines[2] != "새 secret.key를 만들었다" {
+		t.Fatalf("stdout %q", out.String())
+	}
 	st, err := store.Open(filepath.Join(dir, store.DBFileName), "regtest")
 	if err != nil {
 		t.Fatal(err)
@@ -129,10 +132,6 @@ func TestResetSecrets(t *testing.T) {
 	defer st.Close()
 	if has, err := store.HasEncryptedSecrets(context.Background(), st.DB()); err != nil || has {
 		t.Fatalf("has=%v err=%v", has, err)
-	}
-	var en int
-	if err := st.DB().QueryRow(`SELECT enabled FROM notify_settings`).Scan(&en); err != nil || en != 0 {
-		t.Fatalf("enabled=%d err=%v", en, err)
 	}
 	olds, _ := filepath.Glob(keyPath + ".old-*")
 	if len(olds) != 1 || strings.Contains(filepath.Base(olds[0]), ":") {
@@ -158,6 +157,10 @@ func TestResetSecretsNoDBNoKey(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"reset-secrets"}, &out, &errb); code != 0 {
 		t.Fatalf("code %d, stderr %q", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "watchdog.db가 없어 DB 단계는 건너뛴다") ||
+		!strings.Contains(out.String(), "새 secret.key를 만들었다") || strings.Contains(out.String(), "옮겼다") {
+		t.Fatalf("stdout %q", out.String())
 	}
 	if _, err := os.Stat(filepath.Join(dir, store.DBFileName)); err == nil {
 		t.Fatal("DB를 만들었다")
@@ -192,7 +195,7 @@ func TestResetSecretsLocked(t *testing.T) {
 	if code := run([]string{"reset-secrets"}, &out, &errb); code != 1 {
 		t.Fatalf("code %d", code)
 	}
-	if !strings.Contains(errb.String(), "같은 데이터 폴더로 다른 프로세스가 돌고 있다") {
+	if !strings.Contains(errb.String(), "같은 데이터 폴더로 다른 프로세스가 돌고 있다. 서버가 돌고 있으면 먼저 멈춘다") {
 		t.Fatalf("stderr %q", errb.String())
 	}
 	st, err := store.Open(filepath.Join(dir, store.DBFileName), "regtest")

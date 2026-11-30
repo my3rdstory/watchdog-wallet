@@ -41,7 +41,6 @@ type Options struct {
 	AppVersion       string
 	Log              *slog.Logger
 	Secrets          *secret.Box
-	Notifier         Notifier       // 시험 보내기(6.10.4절). nil이면 시험 보내기는 400이다(테스트용)
 	Sync             *syncer.Worker // nil이면 시작하지 않은 일꾼을 스스로 만든다(테스트용)
 }
 
@@ -206,9 +205,6 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /settings", page(s.protect(s.settingsGet)))
 	mux.Handle("POST /settings/rpc", cop.Handler(page(s.protect(s.rpcPost))))
 	mux.Handle("POST /settings/tor", cop.Handler(page(s.protect(s.torPost))))
-	mux.Handle("POST /settings/notify", cop.Handler(page(s.protect(s.notifyPost))))
-	mux.Handle("POST /settings/notify/test", cop.Handler(page(s.protect(s.notifyTestPost))))
-	mux.Handle("GET /api/notify/log", page(s.protect(s.apiNotifyLog)))
 	mux.Handle("GET /node", page(s.protect(s.nodeGet)))
 	mux.Handle("POST /settings/password", cop.Handler(page(s.protect(s.passwordPost))))
 	mux.Handle("GET /api/status", page(s.protect(s.apiStatus)))
@@ -393,17 +389,15 @@ func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
 
 // pageData는 화면 템플릿에 넘기는 값이다.
 type pageData struct {
-	LoggedIn    bool
-	Error       string
-	ErrorForm   string // "rpc"이면 RPC 폼 위에, "tor"이면 Tor 폼 위에, 아니면 비밀번호 폼 위에 보인다
-	RPC         *rpcForm
-	Tor         *torView
-	Notify      *notifyView
-	Node        *nodeStatus
-	Access      *accessView
-	BlankTor    bool // 비밀값 검사에 걸렸다. Tor 폼의 켜기 체크와 onion 칸을 비워 그린다
-	BlankRPC    bool // 비밀값 검사에 걸렸다. RPC 폼의 모든 칸을 비워 그린다
-	BlankNotify bool // 비밀값 검사에 걸렸다. 알림 폼의 켜기 체크와 시각 칸을 비워 그린다
+	LoggedIn  bool
+	Error     string
+	ErrorForm string // "rpc"이면 RPC 폼 위에, "tor"이면 Tor 폼 위에, 아니면 비밀번호 폼 위에 보인다
+	RPC       *rpcForm
+	Tor       *torView
+	Node      *nodeStatus
+	Access    *accessView
+	BlankTor  bool // 비밀값 검사에 걸렸다. Tor 폼의 켜기 체크와 onion 칸을 비워 그린다
+	BlankRPC  bool // 비밀값 검사에 걸렸다. RPC 폼의 모든 칸을 비워 그린다
 
 	Dash     *dashView
 	AcctForm *accountForm
@@ -529,8 +523,6 @@ func (s *server) parseForm(w http.ResponseWriter, r *http.Request, limit int64, 
 			switch {
 			case r.URL.Path == "/settings/tor":
 				d.ErrorForm = "tor"
-			case strings.HasPrefix(r.URL.Path, "/settings/notify"):
-				d.ErrorForm = "notify"
 			}
 			s.renderSettings(w, r, http.StatusBadRequest, d)
 		} else {

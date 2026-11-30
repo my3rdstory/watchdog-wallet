@@ -264,7 +264,7 @@ type atPwaPath struct {
 }
 
 // atPwaPaths는 AT-PWA-03이 세션을 붙여 GET하는 경로를 모은 한 곳이다.
-// /send 계열, /api/fee-rate, /api/drafts/{id}, /api/notify/log, /api/accounts/{id}/drafts는 PWA 영역을 돌 때 아직 없어(뒤 영역이 만든다) 넣지 않는다.
+// /send 계열, /api/fee-rate, /api/drafts/{id}, /api/accounts/{id}/drafts는 PWA 영역을 돌 때 아직 없어(뒤 영역이 만든다) 넣지 않는다.
 func atPwaPaths(ids [3]int, firstAddr string) []atPwaPath {
 	var out []atPwaPath
 	add := func(p string) { out = append(out, atPwaPath{p, p}) }

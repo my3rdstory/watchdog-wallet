@@ -56,7 +56,7 @@ func TestNewDB(t *testing.T) {
 	}
 
 	for _, name := range []string{"meta", "auth_password", "sessions", "rpc_settings", "tor_settings",
-		"notify_settings", "notify_log", "accounts", "addresses", "utxos", "spends", "transactions",
+		"accounts", "addresses", "utxos", "spends", "transactions",
 		"sync_state", "sync_anchors", "sync_runs", "drafts", "draft_inputs", "draft_outputs"} {
 		var n int
 		db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&n)

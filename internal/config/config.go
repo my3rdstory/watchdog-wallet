@@ -18,16 +18,11 @@ import (
 // EnvFileName은 데이터 폴더 안의 설정 파일 이름이다.
 const EnvFileName = "watchdog.env"
 
-// DefaultTelegramAPIBase는 텔레그램 API 기본 주소다.
-const DefaultTelegramAPIBase = "https://api.telegram.org"
-
 // Duration 변환에서 int64가 넘치지 않게 하는 한계다.
 const (
 	maxSyncIntervalSec = math.MaxInt64 / int64(time.Second)
 	maxPauseMs         = math.MaxInt64 / int64(time.Millisecond)
 )
-
-const defaultRetryDelays = "60s,300s"
 
 // BindHost는 고정 바인딩 주소다.
 const BindHost = "127.0.0.1"
@@ -50,18 +45,16 @@ var Networks = map[string]NetworkInfo{
 
 // Config는 읽은 설정이다.
 type Config struct {
-	Network           string
-	NetworkInfo       NetworkInfo
-	DataDir           string
-	Port              int
-	CookieSecure      bool
-	TrustedOrigins    []string
-	SyncInterval      time.Duration
-	ScanBatchBlocks   int
-	ScanBatchPauseMs  int
-	TelegramAPIBase   string
-	NotifyRetryDelays []time.Duration
-	LogLevel          string
+	Network          string
+	NetworkInfo      NetworkInfo
+	DataDir          string
+	Port             int
+	CookieSecure     bool
+	TrustedOrigins   []string
+	SyncInterval     time.Duration
+	ScanBatchBlocks  int
+	ScanBatchPauseMs int
+	LogLevel         string
 }
 
 // ListenAddr는 127.0.0.1:<포트>를 돌려준다.
@@ -70,8 +63,7 @@ func (c *Config) ListenAddr() string { return fmt.Sprintf("%s:%d", BindHost, c.P
 var fileKeys = map[string]bool{
 	"WATCHDOG_PORT": true, "WATCHDOG_COOKIE_SECURE": true, "WATCHDOG_TRUSTED_ORIGINS": true,
 	"WATCHDOG_SYNC_INTERVAL": true, "WATCHDOG_SCAN_BATCH_BLOCKS": true,
-	"WATCHDOG_SCAN_BATCH_PAUSE_MS": true, "WATCHDOG_TELEGRAM_API_BASE": true,
-	"WATCHDOG_NOTIFY_RETRY_DELAYS": true, "WATCHDOG_LOG_LEVEL": true,
+	"WATCHDOG_SCAN_BATCH_PAUSE_MS": true, "WATCHDOG_LOG_LEVEL": true,
 }
 
 // Load는 설정을 읽고 검사한다. 데이터 폴더는 만들지 않는다(PrepareDataDir).
@@ -121,9 +113,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	c.CookieSecure = true
 	c.SyncInterval = 300 * time.Second
 	c.ScanBatchBlocks = 5000
-	c.TelegramAPIBase = DefaultTelegramAPIBase
 	c.LogLevel = "info"
-	c.NotifyRetryDelays, _ = parseDelays(defaultRetryDelays)
 	regtest := netName == "regtest"
 	testOnly := func(name string) error {
 		return fmt.Errorf("%s는 시험용 값이라 regtest에서만 받는다(네트워크: %s)", name, netName)
@@ -187,25 +177,6 @@ func Load(getenv func(string) string) (*Config, error) {
 		}
 		c.ScanBatchPauseMs = n
 	}
-	if v := get("WATCHDOG_TELEGRAM_API_BASE"); v != "" && v != DefaultTelegramAPIBase {
-		if !regtest {
-			return nil, testOnly("WATCHDOG_TELEGRAM_API_BASE")
-		}
-		if err := checkLoopbackBase(v); err != nil {
-			return nil, fmt.Errorf("WATCHDOG_TELEGRAM_API_BASE가 기본 주소나 127.0.0.1:<포트> 꼴이 아니다(%s): %q", err, v)
-		}
-		c.TelegramAPIBase = v
-	}
-	if v := get("WATCHDOG_NOTIFY_RETRY_DELAYS"); v != "" && v != defaultRetryDelays {
-		d, err := parseDelays(v)
-		if err != nil {
-			return nil, fmt.Errorf("WATCHDOG_NOTIFY_RETRY_DELAYS가 0보다 큰 duration의 쉼표 목록이 아니다(%v): %q", err, v)
-		}
-		if !regtest {
-			return nil, testOnly("WATCHDOG_NOTIFY_RETRY_DELAYS")
-		}
-		c.NotifyRetryDelays = d
-	}
 	if v := get("WATCHDOG_LOG_LEVEL"); v != "" {
 		if v != "info" && v != "debug" {
 			return nil, fmt.Errorf("WATCHDOG_LOG_LEVEL이 info 또는 debug가 아니다: %q", v)
@@ -264,37 +235,6 @@ func checkOrigin(o string) error {
 		return fmt.Errorf("호스트를 Host 허용 목록에 넣지 못한다")
 	}
 	return nil
-}
-
-func checkLoopbackBase(v string) error {
-	u, err := url.Parse(v)
-	if err != nil {
-		return err
-	}
-	if u.Scheme != "http" || u.Hostname() != BindHost || u.User != nil ||
-		u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || strings.ContainsAny(v, "?#") {
-		return fmt.Errorf("형식이 다르다")
-	}
-	p, err := strconv.Atoi(u.Port())
-	if err != nil || p < 1 || p > 65535 {
-		return fmt.Errorf("포트가 없거나 틀렸다")
-	}
-	return nil
-}
-
-func parseDelays(v string) ([]time.Duration, error) {
-	var out []time.Duration
-	for _, p := range strings.Split(v, ",") {
-		d, err := time.ParseDuration(strings.TrimSpace(p))
-		if err != nil {
-			return nil, err
-		}
-		if d <= 0 {
-			return nil, fmt.Errorf("0 이하 값이 있다")
-		}
-		out = append(out, d)
-	}
-	return out, nil
 }
 
 // readEnvFile은 watchdog.env를 읽는다. 파일이 없으면 빈 지도를 돌려준다.
