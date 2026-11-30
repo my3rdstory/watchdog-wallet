@@ -652,7 +652,8 @@ core_foreign_reason() {
     # 인자는 보지 않고 프로세스 이름만 본다.
     if ps -C bitcoind -o pid= >/dev/null 2>&1; then
       echo "bitcoind 프로세스가 이미 돌고 있다(직접 만들 때 쓰는 regtest 노드라면 멈춘 뒤 다시 실행한다)"; return 0; fi
-    if [ -d "$CORE_DATADIR" ] && [ -n "$(ls -A "$CORE_DATADIR" 2>/dev/null || true)" ]; then
+    # 장부용 디스크를 따로 붙이면 새 ext4에 lost+found가 있다. 그것만 있는 폴더는 빈 폴더로 본다.
+    if [ -d "$CORE_DATADIR" ] && [ -n "$(ls -A "$CORE_DATADIR" 2>/dev/null | grep -v '^lost+found$' || true)" ]; then
       echo "$CORE_DATADIR 에 이미 데이터가 있다"; return 0; fi
   fi
   return 1
@@ -660,6 +661,7 @@ core_foreign_reason() {
 
 prepare_core() {
   [ "${#ARGS[@]}" -eq 2 ] || die "core는 인자 둘을 받는다: <bitcoin-…-linux-gnu.tar.gz> <SHA256SUMS>"
+  [ "$WORK_USER" != bitcoind ] || die "작업 계정 이름이 bitcoind다. 코어의 서비스 계정과 이름이 같으면 코어가 작업 계정으로 돈다. 다른 이름의 작업 계정으로 로그인해 실행한다."
   CORE_TAR=$(realpath -- "${ARGS[0]}" 2>/dev/null || true)
   CORE_SUMS=$(realpath -- "${ARGS[1]}" 2>/dev/null || true)
   [ -f "$CORE_TAR" ] || die "배포본 파일이 없다: ${ARGS[0]}"
@@ -741,15 +743,15 @@ core_bin_do() {
   say "  $(/usr/local/bin/bitcoind --version | head -n 1)"
 }
 
-core_user_desc() { echo "노드를 돌릴 서비스 계정 bitcoin(로그인하지 못하는 시스템 계정, 같은 이름의 그룹)을 만든다"; }
-core_user_check() { id -u bitcoin >/dev/null 2>&1; }
+core_user_desc() { echo "노드를 돌릴 서비스 계정 bitcoind(로그인하지 못하는 시스템 계정, 같은 이름의 그룹)를 만든다"; }
+core_user_check() { id -u bitcoind >/dev/null 2>&1; }
 core_user_do() {
-  if getent group bitcoin >/dev/null; then
-    useradd --system --gid bitcoin --no-create-home --shell /usr/sbin/nologin bitcoin
+  if getent group bitcoind >/dev/null; then
+    useradd --system --gid bitcoind --no-create-home --shell /usr/sbin/nologin bitcoind
   else
-    useradd --system --user-group --no-create-home --shell /usr/sbin/nologin bitcoin
+    useradd --system --user-group --no-create-home --shell /usr/sbin/nologin bitcoind
   fi
-  say "  $(id bitcoin)"
+  say "  $(id bitcoind)"
 }
 
 core_conf_content() { # $1: rpcauth 줄
@@ -764,7 +766,7 @@ txindex=0
 rpcbind=127.0.0.1
 rpcallowip=127.0.0.1
 rpcport=8332
-# 쿠키 파일을 bitcoin 그룹이 읽게 한다. 작업 계정이 그룹으로 bitcoin-cli를 쓴다.
+# 쿠키 파일을 bitcoind 그룹이 읽게 한다. 작업 계정이 그룹으로 bitcoin-cli를 쓴다.
 rpccookieperms=group
 # 와치독 월렛용 RPC 사용자. 비밀번호는 작업 계정의 0600 파일에만 있다.
 $1
@@ -782,7 +784,7 @@ core_conf_do() {
     die "$CORE_CONF 은 있는데 비밀번호 파일 $PASS_FILE 이 없다. 설정 파일을 바꾸지 않는다. 사람이 판단한다(setup-검토.md «저자가 정할 것»)."
   fi
   have python3 || die "python3가 없다. 먼저 setup.sh base를 실행한다."
-  install -d -m 0710 -o root -g bitcoin "$CORE_CONF_DIR"
+  install -d -m 0710 -o root -g bitcoind "$CORE_CONF_DIR"
   # 코어 배포본의 rpcauth.py로 무작위 비밀번호와 rpcauth 줄을 만든다(1차 원고 12.2절, 사실 근거 6-20).
   # 출력은 화면에 내지 않고 변수로만 받는다. 비밀번호는 명령줄 인자로 넘기지 않는다.
   local out auth pw
@@ -801,13 +803,13 @@ core_conf_do() {
   pw=""
   core_conf_content "$auth" > "$TMPD/bitcoin.conf"
   auth=""
-  install -m 0640 -o root -g bitcoin "$TMPD/bitcoin.conf" "$CORE_CONF"
+  install -m 0640 -o root -g bitcoind "$TMPD/bitcoin.conf" "$CORE_CONF"
   say "  비밀번호 파일: $PASS_FILE ($(stat -c '%a %U' "$PASS_FILE"))"
 }
 
-core_group_desc() { echo "작업 계정($WORK_USER)을 bitcoin 그룹에 넣는다(쿠키 파일을 읽게. 다음 로그인부터 적용된다)"; }
-core_group_check() { id -nG "$WORK_USER" 2>/dev/null | tr ' ' '\n' | grep -qx bitcoin; }
-core_group_do() { usermod -aG bitcoin "$WORK_USER"; }
+core_group_desc() { echo "작업 계정($WORK_USER)을 bitcoind 그룹에 넣는다(쿠키 파일을 읽게. 다음 로그인부터 적용된다)"; }
+core_group_check() { id -nG "$WORK_USER" 2>/dev/null | tr ' ' '\n' | grep -qx bitcoind; }
+core_group_do() { usermod -aG bitcoind "$WORK_USER"; }
 
 user_cli_line="rpccookiefile=$CORE_DATADIR/.cookie"
 core_cliconf_desc() { echo "작업 계정의 ~/.bitcoin/bitcoin.conf에 쿠키 위치($user_cli_line)를 적는다(인자 없는 bitcoin-cli가 메인넷 노드에 연결되게)"; }
@@ -817,7 +819,7 @@ core_cliconf_check() {
   SKIP_REASON="이미 있는 $USER_CLI_CONF 을 바꾸지 않는다. 인자 없는 bitcoin-cli가 메인넷 노드에 연결되지 않을 수 있다"; return 3
 }
 core_cliconf_do() {
-  printf '%s\n' "# $CORE_MARK: setup.sh core가 만든 파일이다. 메인넷 노드의 쿠키 파일을 bitcoin 그룹으로 읽는다." \
+  printf '%s\n' "# $CORE_MARK: setup.sh core가 만든 파일이다. 메인넷 노드의 쿠키 파일을 bitcoind 그룹으로 읽는다." \
     "$user_cli_line" | as_user sh -c 'umask 077; { [ -d "$1" ] || mkdir -p "$1"; } && cat > "$2"' sh "$(dirname "$USER_CLI_CONF")" "$USER_CLI_CONF"
 }
 
@@ -829,7 +831,7 @@ find_template() { # 파일 이름
   return 1
 }
 
-core_unit_desc() { echo "$CORE_UNIT 을 둔다(코어 v32.1 견본 기반 deploy/systemd/bitcoind.service. 설정 $CORE_CONF, 데이터 폴더 $CORE_DATADIR, 계정 bitcoin)"; }
+core_unit_desc() { echo "$CORE_UNIT 을 둔다(코어 v32.1 견본 기반 deploy/systemd/bitcoind.service. 설정 $CORE_CONF, 데이터 폴더 $CORE_DATADIR, 계정 bitcoind)"; }
 core_unit_check() {
   local t; t=$(find_template bitcoind.service) || { SKIP_REASON="deploy/systemd/bitcoind.service를 찾지 못했다"; return 2; }
   same_content "$CORE_UNIT" "$t"
@@ -869,9 +871,9 @@ record_core() {
   say "  작업 계정의 그룹: $(id -nG "$WORK_USER")"
   say "  디스크: $(df -h "$CORE_DATADIR" 2>/dev/null | awk 'NR==2{print $4" 남음 ("$5" 사용)"}')"
   say "기록: getblockchaininfo(서비스 계정으로 조회)"
-  runuser -u bitcoin -- /usr/local/bin/bitcoin-cli -datadir="$CORE_DATADIR" -conf="$CORE_CONF" -rpcwait -rpcwaittimeout=60 getblockchaininfo 2>&1 \
+  runuser -u bitcoind -- /usr/local/bin/bitcoin-cli -datadir="$CORE_DATADIR" -conf="$CORE_CONF" -rpcwait -rpcwaittimeout=60 getblockchaininfo 2>&1 \
     | jq '{chain, blocks, headers, verificationprogress, initialblockdownload, pruned}' 2>&1 | sed 's/^/  /' || true
-  say "알림: 작업 계정의 bitcoin 그룹은 다음 로그인부터 적용된다. SSH를 다시 접속한 뒤 bitcoin-cli getblockchaininfo가 된다."
+  say "알림: 작업 계정의 bitcoind 그룹은 다음 로그인부터 적용된다. SSH를 다시 접속한 뒤 bitcoin-cli getblockchaininfo가 된다."
   say "알림: RPC 비밀번호는 $PASS_FILE 에만 있다. 화면과 기록에는 남기지 않았다."
 }
 

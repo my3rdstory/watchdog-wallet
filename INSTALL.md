@@ -74,14 +74,15 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 | 코어 판 | bitcoincore.org의 가장 새 릴리스(`rc` 제외). 최소 판은 코어 29. 이미 돌고 있는 코어는 판을 바꾸지 않는다 |
 | 코어 배포본을 받는 곳 | `~/watchdog-install/core/<판>/` |
 | 서명자 공개 키 저장소(guix.sigs)를 받는 곳 | `~/watchdog-install/core/guix.sigs` |
-| 코어 | 실행 파일 `/usr/local/bin/bitcoind`, `bitcoin-cli`, 서비스 계정 `bitcoin`, 서비스 파일 `/etc/systemd/system/bitcoind.service`, 설정 파일 `/etc/bitcoin/bitcoin.conf`(0640 root:bitcoin), 데이터 폴더 `/var/lib/bitcoind`, RPC `127.0.0.1:8332` |
+| 코어 | 실행 파일 `/usr/local/bin/bitcoind`, `bitcoin-cli`, 서비스 계정과 그룹 `bitcoind`, 서비스 파일 `/etc/systemd/system/bitcoind.service`, 설정 파일 `/etc/bitcoin/bitcoin.conf`(0640 root:bitcoind), 데이터 폴더 `/var/lib/bitcoind`, RPC `127.0.0.1:8332` |
 | 코어 설정 | `server=1`, `prune=0`, `blockfilterindex=1`, `txindex=0`, `rpcbind=127.0.0.1`, `rpcallowip=127.0.0.1`, `rpcport=8332`, `rpccookieperms=group`, `rpcauth=watchdog:…` |
-| 작업 계정의 `bitcoin-cli` | 작업 계정을 `bitcoin` 그룹에 넣고, `~/.bitcoin/bitcoin.conf`에 `rpccookiefile=/var/lib/bitcoind/.cookie` 한 줄을 둔다. 쿠키 파일은 640 bitcoin:bitcoin. 다시 로그인한 뒤부터 인자 없는 `bitcoin-cli`가 메인넷 노드에 연결된다 |
+| 작업 계정의 `bitcoin-cli` | 작업 계정을 `bitcoind` 그룹에 넣고, `~/.bitcoin/bitcoin.conf`에 `rpccookiefile=/var/lib/bitcoind/.cookie` 한 줄을 둔다. 쿠키 파일은 640 bitcoind:bitcoind. 다시 로그인한 뒤부터 인자 없는 `bitcoin-cli`가 메인넷 노드에 연결된다 |
 | 와치독 월렛용 RPC | 사용자 `watchdog`, 비밀번호 파일 `~/.config/watchdog-wallet/rpc-mainnet.pass` (0600, 작업 계정 소유) |
 | 와치독 월렛 | 실행 파일 `/opt/watchdog-wallet/bin/watchdog-wallet`, 서비스 파일 `/etc/systemd/system/watchdog-wallet@.service`, 서비스 `watchdog-wallet@mainnet`, 앱 포트 `127.0.0.1:8780`, HTTPS 443(`tailscale serve`) |
 | 와치독 월렛 데이터 폴더 | `~/.local/share/watchdog-wallet/mainnet` (0700) |
 | `setup.sh`가 쓰는 시스템 폴더 | `/var/backups/watchdog-install/`(바꾸기 전 파일과 옛 실행 파일의 사본), `/var/lib/watchdog-install/`(Tailscale 로그인을 이 스크립트가 했다는 표시) |
 | 백업 폴더 | `~/watchdog-backup/<시각>` |
+| 작업 계정 | 사람이 SSH로 로그인해 에이전트를 돌리는 계정. 책은 계정 이름 `bitcoin`, 서버 이름 `fullnode`를 쓴다(홈 폴더 `/home/bitcoin`). 코어의 서비스 계정 `bitcoind`와 이름이 같으면 `setup.sh core`가 사전 확인에서 멈춘다. 와치독 월렛 서비스(`watchdog-wallet@mainnet`)는 작업 계정으로 돈다 |
 
 ## I00 키트 받기
 
@@ -194,14 +195,14 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 | 판 | `bitcoind --version \| head -n 1` | I03에서 받은 판 |
 | 서비스 | `systemctl is-active bitcoind` | `active` |
 | 설정 | 같은 기록의 설정 줄 | «정한 값»의 코어 설정과 같다. `rpcauth` 줄은 줄 수(1)만 나온다 |
-| 쿠키 | 같은 기록의 쿠키 파일 권한 줄 | `640 bitcoin:bitcoin` |
+| 쿠키 | 같은 기록의 쿠키 파일 권한 줄 | `640 bitcoind:bitcoind` |
 | RPC 묶인 주소 | `ss -ltnH 'sport = :8332'` | `127.0.0.1:8332` 줄만 |
 | 비밀번호 파일 | `stat -c '%a %U %n' ~/.config/watchdog-wallet/rpc-mainnet.pass` | `600 <작업 계정>` (내용은 읽지 않는다) |
 | 노드 | 같은 기록의 `getblockchaininfo` 줄 | `chain`이 `main`, `pruned`가 `false` |
 | 디스크 | `df -h /var/lib/bitcoind` | 남은 공간 |
 
-  작업 계정의 `bitcoin` 그룹은 새 로그인부터 적용된다. 끝 확인 1을 통과하면 I04를 `blocked`로 두고 메모에 «끝 확인 1 통과, 다시 로그인 뒤 끝 확인 2»를 적은 뒤, 사람에게 SSH를 다시 접속해 이어 가기 요청문을 보내라고 알린다.
-- **끝 확인 2**(다시 접속한 새 세션): `id -nG`에 `bitcoin`이 있고, `bitcoin-cli getblockchaininfo | jq '{chain, blocks, headers, verificationprogress, initialblockdownload, pruned}'`의 `chain`이 `main`. 통과하면 `done`.
+  작업 계정의 `bitcoind` 그룹은 새 로그인부터 적용된다. 끝 확인 1을 통과하면 I04를 `blocked`로 두고 메모에 «끝 확인 1 통과, 다시 로그인 뒤 끝 확인 2»를 적은 뒤, 사람에게 SSH를 다시 접속해 이어 가기 요청문을 보내라고 알린다.
+- **끝 확인 2**(다시 접속한 새 세션): `id -nG`에 `bitcoind`가 있고, `bitcoin-cli getblockchaininfo | jq '{chain, blocks, headers, verificationprogress, initialblockdownload, pruned}'`의 `chain`이 `main`. 통과하면 `done`.
 - **다음에 사람이 할 일**: 초기 동기화는 며칠 걸린다. 기다리는 동안 I05, I06을 하고, 하드월렛의 보안 공지 확인과 니모닉 백업을 해도 된다. 직접 만들기 단계(`~/watchdog-dev`, `ROADMAP.md`)를 시작해도 된다.
 
 ## I05 와치독 월렛
@@ -326,6 +327,5 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 
 ## 이 파일의 단계가 아닌 것
 
-- 텔레그램 잔액 알림: 사람이 봇을 만들고 토큰과 채팅 ID를 브라우저 설정 화면에만 넣는다. 잔액 합계, 계정 수, 기준 시각이 텔레그램으로 나간다. 에이전트는 토큰과 채팅 ID를 받지 않는다.
 - testnet4 리허설: 이 파일이 다루지 않는다.
 - 직접 만들기: `~/watchdog-dev`에서 `ROADMAP.md`로 한다. 이 폴더와 섞지 않는다.

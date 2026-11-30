@@ -26,7 +26,6 @@
 | `/api/fee-rate?account={id}` | 수수료율 제안(6.6.3절) |
 | `/api/drafts/{id}` | 초안 객체 |
 | `/api/accounts/{id}/drafts` | `{"drafts":[초안 객체...]}` 그 계정의 초안 전부(상태와 상관없이, 지운 초안은 없다), 새것부터. 초안이 없으면 빈 배열 |
-| `/api/notify/log` | `{"log":[알림 기록...]}` 새것부터 20개(아래 «알림 기록») |
 
 `/api/status`:
 
@@ -103,5 +102,3 @@ UTXO 객체: `{"txid","vout","value_sats","address","branch","index","block_heig
   "txid": null, "broadcast_at": null
 }
 ```
-
-알림 기록: `{"id","created_at","kind","slot","attempts","result","error_kind","http_status"}`. 필드 이름은 4.2절 `notify_log`의 열 이름 그대로다. `created_at`은 UTC RFC 3339, `kind`는 `scheduled` 또는 `test`, `result`는 `sent`, `failed`, `cancelled` 가운데 하나다. `slot`, `error_kind`, `http_status`는 값이 없으면 `null`이다.

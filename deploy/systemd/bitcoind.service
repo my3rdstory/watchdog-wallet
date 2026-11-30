@@ -1,6 +1,8 @@
 # watchdog-install: setup.sh core가 설치하는 bitcoind 서비스 파일이다.
 # 비트코인 코어 v32.1의 contrib/init/bitcoind.service(sha256 8cb96c2700413773367f7f3d1fbb05df701ee56e956b29ee032b238d60602142)를
-# 그대로 옮기고 ExecStart의 실행 파일 경로만 /usr/bin/bitcoind에서 /usr/local/bin/bitcoind로 바꿨다.
+# 그대로 옮기고 두 가지만 바꿨다. ExecStart의 실행 파일 경로를 /usr/bin/bitcoind에서 /usr/local/bin/bitcoind로,
+# 서비스 계정과 그룹을 bitcoin에서 bitcoind로(User=, ExecStartPre의 chgrp, 견본에 없던 Group= 줄을 더함).
+# 로그인 계정 이름(이 책은 bitcoin)과 겹치면 노드가 로그인 계정으로 돌기 때문이다.
 # 첫 줄의 "watchdog-install"은 setup.sh가 자기가 설치한 노드를 알아보는 표시다. 지우지 않는다.
 #
 # It is not recommended to modify this file in-place, because it will
@@ -30,7 +32,7 @@ ExecStart=/usr/local/bin/bitcoind -pid=/run/bitcoind/bitcoind.pid \
                             -shutdownnotify='systemd-notify --stopping'
 
 # Make sure the config directory is readable by the service user
-ExecStartPre=!/bin/chgrp bitcoin /etc/bitcoin
+ExecStartPre=!/bin/chgrp bitcoind /etc/bitcoin
 
 # Process management
 ####################
@@ -46,8 +48,9 @@ TimeoutStopSec=600
 # Directory creation and permissions
 ####################################
 
-# Run as bitcoin:bitcoin
-User=bitcoin
+# Run as bitcoind:bitcoind
+User=bitcoind
+Group=bitcoind
 
 # /run/bitcoind
 RuntimeDirectory=bitcoind
