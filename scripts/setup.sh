@@ -810,11 +810,11 @@ core_group_check() { id -nG "$WORK_USER" 2>/dev/null | tr ' ' '\n' | grep -qx bi
 core_group_do() { usermod -aG bitcoin "$WORK_USER"; }
 
 user_cli_line="rpccookiefile=$CORE_DATADIR/.cookie"
-core_cliconf_desc() { echo "작업 계정의 ~/.bitcoin/bitcoin.conf에 쿠키 위치($user_cli_line)를 적는다(인자 없는 bitcoin-cli가 메인넷 노드에 닿게)"; }
+core_cliconf_desc() { echo "작업 계정의 ~/.bitcoin/bitcoin.conf에 쿠키 위치($user_cli_line)를 적는다(인자 없는 bitcoin-cli가 메인넷 노드에 연결되게)"; }
 core_cliconf_check() {
   [ -f "$USER_CLI_CONF" ] || return 1
   grep -Fqx "$user_cli_line" "$USER_CLI_CONF" && return 0
-  SKIP_REASON="이미 있는 $USER_CLI_CONF 을 바꾸지 않는다. 인자 없는 bitcoin-cli가 메인넷 노드에 닿지 않을 수 있다"; return 3
+  SKIP_REASON="이미 있는 $USER_CLI_CONF 을 바꾸지 않는다. 인자 없는 bitcoin-cli가 메인넷 노드에 연결되지 않을 수 있다"; return 3
 }
 core_cliconf_do() {
   printf '%s\n' "# $CORE_MARK: setup.sh core가 만든 파일이다. 메인넷 노드의 쿠키 파일을 bitcoin 그룹으로 읽는다." \
@@ -1127,7 +1127,7 @@ record_tor() {
     screen_only "  $(cat "${TOR_HSDIR}hostname")"
     screen_only ""
   fi
-  say "권고: 주소를 아는 누구나 로그인 화면에 닿는다. v3 클라이언트 인증(${TOR_HSDIR}authorized_clients/)을 걸기를 권한다."
+  say "권고: 주소를 아는 누구나 로그인 화면을 열 수 있다. v3 클라이언트 인증(${TOR_HSDIR}authorized_clients/)을 걸기를 권한다."
 }
 
 # ===========================================================================
