@@ -252,7 +252,7 @@ func TestRejectsDisallowedMethodAndHost(t *testing.T) {
 		}
 	}
 	if hit {
-		t.Fatal("거부해야 할 호출이 서버에 닿았다")
+		t.Fatal("거부해야 할 호출이 서버로 나갔다")
 	}
 }
 

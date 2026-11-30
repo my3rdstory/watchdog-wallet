@@ -663,7 +663,7 @@ func (n blockNode) GetDescriptorActivity(ctx context.Context, _ []string, _ []co
 	return nil, ctx.Err()
 }
 
-// runBlocked는 blockNode로 일꾼을 돌려 계정 id의 실행이 단계 조건에 닿을 때까지 기다린다.
+// runBlocked는 blockNode로 일꾼을 돌려 계정 id의 실행이 단계 조건에 이를 때까지 기다린다.
 func runBlocked(t *testing.T, e *acctEnv, id int64, ready func(*syncer.Running) bool) {
 	t.Helper()
 	runBlockedTip(t, e, id, 300, ready)
@@ -684,7 +684,7 @@ func runBlockedTip(t *testing.T, e *acctEnv, id, tip int64, ready func(*syncer.R
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("실행이 기다리는 단계에 닿지 않았다")
+			t.Fatal("실행이 기다리는 단계에 이르지 않았다")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
