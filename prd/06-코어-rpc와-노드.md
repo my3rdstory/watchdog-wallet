@@ -49,7 +49,7 @@
 | `testmempoolaccept` | `[원시 거래]` | 전파 전 시험. 결과의 첫 항목에서 `allowed`, `reject-reason`, `vsize_bip141`(화면에 보이는 가상 크기), `fees.base`를 읽는다. `vsize`는 코어 32.1에서 DEPRECATED이고 서명 연산 수로 보정한 크기라 읽지 않는다 | `[확인됨]` |
 | `sendrawtransaction` | 원시 거래 | 전파 | `[확인됨]` |
 
-- `getdescriptoractivity` 이벤트의 필드 `[확인됨]`: receive는 `amount`, `blockhash`, `height`, `output_spk`, `txid`, `type`, `vout`이고, spend는 `amount`, `blockhash`, `height`, `prevout_spk`, `prevout_txid`, `prevout_vout`, `spend_txid`, `spend_vin`, `type`이다. spend 이벤트의 `amount`는 쓰인 이전 출력의 금액이다. `output_spk`와 `prevout_spk`에는 `address`, `asm`, `desc`, `hex`, `type`이 있고, 와치독 월렛은 `address`로 갈래와 번호를 찾는다.
+- `getdescriptoractivity` 이벤트의 필드 `[확인됨]`: receive는 `amount`, `blockhash`, `height`, `output_spk`, `txid`, `type`, `vout`이고, spend는 `amount`, `blockhash`, `height`, `prevout_spk`, `prevout_txid`, `prevout_vout`, `spend_txid`, `spend_vin`, `type`이다. spend 이벤트의 `amount`는 쓰인 이전 출력의 금액이다. `output_spk`와 `prevout_spk`에는 `address`, `asm`, `desc`, `hex`, `type`이 있고, 와치독 월렛은 `address`로 주소 체인과 번호를 찾는다.
 - `getdescriptoractivity`의 셋째 인자(멤풀 포함 여부)는 생략하면 `true`다 `[확인됨]`. 와치독 월렛은 위 표대로 늘 `false`나 `true`를 넘긴다. 확정 이벤트만 받을 때 생략하면 멤풀 이벤트가 섞인다.
 
 ### 6.3 RPC 설정과 노드 상태

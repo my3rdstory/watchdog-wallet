@@ -267,7 +267,7 @@ grep -c -a -F -f <(sed -n "s/^RPC_PASS='\(.*\)'\$/\1/p" acceptance/regtest.env) 
   - Host 허용 목록, `.onion` 검사, manifest와 서비스 워커 응답의 단위 테스트가 통과한다.
   - `ss -ltnH 'sport = :18791'`이 `127.0.0.1:18791` 한 줄이다.
   - `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: example.invalid' http://127.0.0.1:18791/login`이 `prd/13` 6.9.4절의 상태 코드다.
-- **사람**: 없음. HTTPS, 홈 화면 설치, Tor 브라우저는 이 갈래에서 확인하지 않는다.
+- **사람**: 없음. HTTPS, 홈 화면 설치, Tor 브라우저는 이 방법에서 확인하지 않는다.
 - **관련 수용 테스트 영역**: PROXY, PWA, TOR.
 
 ## S08 전송 초안과 서명 전 PSBT
@@ -294,7 +294,7 @@ grep -c -a -F -f <(sed -n "s/^RPC_PASS='\(.*\)'\$/\1/p" acceptance/regtest.env) 
   - BBQr 조각과 서명본 대조의 단위 테스트가 통과한다.
   - `web/static/vendor/`의 파일마다 `sha256sum` 결과가 `VERSIONS.txt`의 값과 같다.
   - 개발 인스턴스: 초안 하나를 시험용 서명 지갑의 `walletprocesspsbt`로 서명해 들여오고 전파한 뒤, 채굴 지갑 주소로 블록 하나를 만들고 거래 목록에 확정으로 나타나는지 본다.
-- **사람**: 없음. 휴대전화 카메라와 하드월렛은 이 갈래에서 확인하지 않는다.
+- **사람**: 없음. 휴대전화 카메라와 하드월렛은 이 방법에서 확인하지 않는다.
 - **관련 수용 테스트 영역**: IO, BCAST, SPLIT.
 
 ## S10 잔액 알림과 운영 명령

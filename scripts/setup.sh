@@ -651,7 +651,7 @@ core_foreign_reason() {
       echo "포트 8332나 8333을 이미 다른 프로그램(다른 메인넷 노드로 보인다)이 쓰고 있다"; return 0; fi
     # 인자는 보지 않고 프로세스 이름만 본다.
     if ps -C bitcoind -o pid= >/dev/null 2>&1; then
-      echo "bitcoind 프로세스가 이미 돌고 있다(직접 만들기 갈래의 regtest 노드라면 멈춘 뒤 다시 실행한다)"; return 0; fi
+      echo "bitcoind 프로세스가 이미 돌고 있다(직접 만들 때 쓰는 regtest 노드라면 멈춘 뒤 다시 실행한다)"; return 0; fi
     if [ -d "$CORE_DATADIR" ] && [ -n "$(ls -A "$CORE_DATADIR" 2>/dev/null || true)" ]; then
       echo "$CORE_DATADIR 에 이미 데이터가 있다"; return 0; fi
   fi
@@ -968,7 +968,7 @@ ts_serve_target() {
   tailscale serve status --json 2>/dev/null \
     | jq -r --arg p ":$WL_HTTPS" '[(.Web // {}) | to_entries[] | select(.key | endswith($p)) | .value.Handlers // {}] | if length == 0 then "" else (.[0]["/"].Proxy // "다른 경로") end' 2>/dev/null || true
 }
-wl_serve_desc() { echo "tailscale serve --bg --https=$WL_HTTPS http://127.0.0.1:$WL_PORT 로 tailnet 안의 HTTPS $WL_HTTPS 에 잇는다(funnel은 쓰지 않는다)"; }
+wl_serve_desc() { echo "tailscale serve --bg --https=$WL_HTTPS http://127.0.0.1:$WL_PORT 로 tailnet 안의 HTTPS $WL_HTTPS 에 연결한다(funnel은 쓰지 않는다)"; }
 wl_serve_check() {
   have tailscale || { SKIP_REASON="tailscale이 없다"; return 3; }
   [ "$(ts_state)" = Running ] || { SKIP_REASON="Tailscale에 로그인돼 있지 않다. setup.sh tailscale(I02)을 먼저 한다"; return 3; }

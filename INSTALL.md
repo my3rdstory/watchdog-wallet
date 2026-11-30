@@ -1,6 +1,6 @@
 # INSTALL - 와치독 월렛 설치하고 운영하기
 
-공개 저장소의 와치독 월렛을 메인넷 아카이브 노드에 설치하는 순서다. 늘 지킬 규칙은 `AGENTS.md`(«공통»과 «설치를 돕는 경우»)가 정한다. 이 파일은 단계마다 무엇을 확인하고, 에이전트가 무엇을 하고, 사람이 어디서 멈춰 무엇을 하는지 정한다. 이 갈래는 PRD를 읽지 않고, 수용 테스트를 돌리지 않으며, 코드를 고치지 않는다.
+공개 저장소의 와치독 월렛을 메인넷 아카이브 노드에 설치하는 순서다. 늘 지킬 규칙은 `AGENTS.md`(«공통»과 «설치를 돕는 경우»)가 정한다. 이 파일은 단계마다 무엇을 확인하고, 에이전트가 무엇을 하고, 사람이 어디서 멈춰 무엇을 하는지 정한다. 설치할 때는 PRD를 읽지 않고, 수용 테스트를 돌리지 않으며, 코드를 고치지 않는다.
 
 **에이전트가 고치는 곳은 아래 «진행» 절뿐이다.** 단계 정의는 고치지 않는다.
 
@@ -35,7 +35,7 @@
 
 - 요청문 «INSTALL.md의 I03을 진행해 줘»는 그 단계 하나를 사전 조건부터 끝 확인까지 한다는 뜻이다.
 - 단계는 I00부터 차례로 한다. 단계마다 새 세션을 연다. 세션은 늘 `~/watchdog-install`에서 띄운다.
-- 이어 갈 때는 `done`이 아닌 첫 단계의 끝 확인 명령을 먼저 실행해 어디까지 됐는지 보고, 메모의 «먼저 할 일»부터 잇는다.
+- 이어 갈 때는 `done`이 아닌 첫 단계의 끝 확인 명령을 먼저 실행해 어디까지 됐는지 보고, 메모의 «먼저 할 일»부터 이어 간다.
 
 ### setup.sh를 쓰는 법
 
@@ -134,7 +134,7 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 
 ## I02 Tailscale
 
-- **목표**: 서버, 노트북, 휴대전화를 한 Tailscale 계정으로 잇고, MagicDNS와 HTTPS 인증서를 켠다. 작업 계정을 Tailscale operator로 지정해 에이전트가 sudo 없이 상태를 읽게 한다.
+- **목표**: 서버, 노트북, 휴대전화를 한 Tailscale 계정으로 연결하고, MagicDNS와 HTTPS 인증서를 켠다. 작업 계정을 Tailscale operator로 지정해 에이전트가 sudo 없이 상태를 읽게 한다.
 - **사전 조건**: I01 `done`, `command -v tailscale`이 경로 한 줄, `systemctl is-active tailscaled`가 `active`.
 - **에이전트가 할 일**: `~/watchdog-install/setup.sh plan tailscale`의 출력을 보이고, 실행할 명령 `sudo ~/watchdog-install/setup.sh tailscale`과 사람이 할 일 목록을 보인 뒤 멈춘다.
 - **원래 Tailscale이 있던 서버**: 시작할 때 이미 로그인돼 있으면 `setup.sh`는 로그인과 operator 지정을 건너뛴다(`plan`에 `건너뛴다`로 나온다). 그 서버에서는 에이전트의 `tailscale status`와 `tailscale serve status`가 sudo 없이 읽히지 않을 수 있다. 그때는 아래 끝 확인을 기록의 값으로 한다.
@@ -202,11 +202,11 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 
   작업 계정의 `bitcoin` 그룹은 새 로그인부터 적용된다. 끝 확인 1을 통과하면 I04를 `blocked`로 두고 메모에 «끝 확인 1 통과, 다시 로그인 뒤 끝 확인 2»를 적은 뒤, 사람에게 SSH를 다시 접속해 이어 가기 요청문을 보내라고 알린다.
 - **끝 확인 2**(다시 접속한 새 세션): `id -nG`에 `bitcoin`이 있고, `bitcoin-cli getblockchaininfo | jq '{chain, blocks, headers, verificationprogress, initialblockdownload, pruned}'`의 `chain`이 `main`. 통과하면 `done`.
-- **다음에 사람이 할 일**: 초기 동기화는 며칠 걸린다. 기다리는 동안 I05, I06을 하고, 하드월렛의 보안 공지 확인과 니모닉 백업을 해도 된다. 직접 만들기 갈래(`~/watchdog-dev`, `ROADMAP.md`)를 시작해도 된다.
+- **다음에 사람이 할 일**: 초기 동기화는 며칠 걸린다. 기다리는 동안 I05, I06을 하고, 하드월렛의 보안 공지 확인과 니모닉 백업을 해도 된다. 직접 만들기 단계(`~/watchdog-dev`, `ROADMAP.md`)를 시작해도 된다.
 
 ## I05 와치독 월렛
 
-- **목표**: 릴리스 태그를 클론해 단일 바이너리로 빌드하고, 서비스로 등록해 HTTPS 주소에 잇는다.
+- **목표**: 릴리스 태그를 클론해 단일 바이너리로 빌드하고, 서비스로 등록해 HTTPS 주소에 연결한다.
 - **사전 조건**:
 
 | 확인 | 명령 | 기대 출력 |
@@ -230,21 +230,21 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 | 로그 | `journalctl -u watchdog-wallet@mainnet -n 20 --no-pager` (읽히지 않으면 같은 기록의 저널 줄) | 시작 줄, 오류 없음 |
 | 응답 | `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8780/healthz` | `200` |
 | 묶인 주소 | `ss -ltnH 'sport = :8780'` | `127.0.0.1:8780` 줄만 |
-| HTTPS | `tailscale serve status` (읽히지 않으면 같은 기록의 serve 줄) | 443이 `http://127.0.0.1:8780`으로 이어짐 |
+| HTTPS | `tailscale serve status` (읽히지 않으면 같은 기록의 serve 줄) | 443이 `http://127.0.0.1:8780`으로 연결됨 |
 | 판 | `/opt/watchdog-wallet/bin/watchdog-wallet version` | 2의 출력과 같다 |
 
-  결과 줄의 «건너뛴 일»이 1 이상이고 HTTPS가 이어지지 않았으면, 기록의 `건너뛴다` 줄을 보인다. Tailscale에 로그인돼 있지 않아 건너뛰었으면 I02를 먼저 끝내고 같은 명령을 다시 실행하라고 알린다. 443에 다른 설정이 있어 건너뛰었으면 바꾸지 않고 멈춰 사람이 정하게 한다.
+  결과 줄의 «건너뛴 일»이 1 이상이고 HTTPS가 연결되지 않았으면, 기록의 `건너뛴다` 줄을 보인다. Tailscale에 로그인돼 있지 않아 건너뛰었으면 I02를 먼저 끝내고 같은 명령을 다시 실행하라고 알린다. 443에 다른 설정이 있어 건너뛰었으면 바꾸지 않고 멈춰 사람이 정하게 한다.
 - **다음에 사람이 할 일**: I06 요청문을 보낸다.
 
 ## I06 접속 값
 
-- **목표**: 사람이 브라우저와 휴대전화로 로그인하고 노드에 잇는 데 쓸 값을 정리한다.
+- **목표**: 사람이 브라우저와 휴대전화로 로그인하고 노드에 연결하는 데 쓸 값을 정리한다.
 - **사전 조건**: I05 `done`, `systemctl is-active watchdog-wallet@mainnet`이 `active`.
 - **에이전트가 할 일**: 아래 값을 표로 보이고, 사람이 할 일을 순서대로 알린 뒤 멈춘다.
   - HTTPS 주소: `tailscale status --json | jq -r '.Self.DNSName'`(읽히지 않으면 가장 새 `setup-tailscale-*.log`의 `DNSName`)의 끝 점을 뺀 이름으로 `https://<이름>/`.
   - RPC 호스트 `127.0.0.1`, 포트 `8332`, 사용자 `watchdog`, 비밀번호 파일 `~/.config/watchdog-wallet/rpc-mainnet.pass`(위치만).
 - **사람이 멈추는 곳**:
-  1. 노트북 브라우저로 HTTPS 주소를 열어 첫 앱 비밀번호(12자 이상)를 사람이 직접 정하고 로그인한다. 이 비밀번호는 대화에 넣지 않는다. 직접 만들기 갈래의 regtest 개발 인스턴스에 쓰는 고정 비밀번호를 여기에 쓰지 않는다.
+  1. 노트북 브라우저로 HTTPS 주소를 열어 첫 앱 비밀번호(12자 이상)를 사람이 직접 정하고 로그인한다. 이 비밀번호는 대화에 넣지 않는다. 직접 만들 때 쓰는 regtest 개발 인스턴스에 쓰는 고정 비밀번호를 여기에 쓰지 않는다.
   2. 설정 화면에 RPC 값을 넣는다. 비밀번호는 에이전트 밖의 터미널에서 `cat ~/.config/watchdog-wallet/rpc-mainnet.pass`로 읽어 브라우저에 붙여 넣는다.
   3. 노드 상태 화면에서 체인 `main`, 블록 수, 코어 판을 본다.
   4. 휴대전화 브라우저로 같은 주소를 열어 홈 화면에 설치하고 로그인한다.
@@ -289,7 +289,7 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 - **에이전트가 할 일**:
   1. `systemctl is-active bitcoind watchdog-wallet@mainnet tailscaled`, `journalctl -u watchdog-wallet@mainnet -n 50 --no-pager` (읽히지 않으면 가장 새 `setup-wallet-*.log`의 저널 줄), `df -h / /var/lib/bitcoind`, `free -h`, `uptime`, `bitcoin-cli getblockchaininfo | jq '{chain, blocks, headers, initialblockdownload}'`.
   2. `test -f /var/run/reboot-required && echo 재부팅 필요`의 출력을 보인다.
-  3. `ss -ltnH 'sport = :18443'`에 줄이 있으면 직접 만들기 갈래의 regtest 노드가 돌고 있는 것이다. 멈추지 않고, 사람이 실행할 명령 `bitcoin-cli -regtest -datadir=$HOME/watchdog-dev/regtest stop`을 보인다.
+  3. `ss -ltnH 'sport = :18443'`에 줄이 있으면 직접 만들 때 쓰는 regtest 노드가 돌고 있는 것이다. 멈추지 않고, 사람이 실행할 명령 `bitcoin-cli -regtest -datadir=$HOME/watchdog-dev/regtest stop`을 보인다.
 - **사람이 멈추는 곳**: 재부팅이 필요하면 사람이 `sudo reboot`을 실행하고, 다시 접속해 «재부팅했어»라고 말한다. regtest 노드는 서비스가 아니라 재부팅 뒤 꺼져 있다.
 - **끝 확인**: `systemctl is-active bitcoind watchdog-wallet@mainnet`이 `active` 두 줄, `/healthz`가 `200`.
 
