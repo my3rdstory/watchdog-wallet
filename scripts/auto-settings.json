@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Agent"
+    ],
+    "deny": [
+      "Bash(sudo *)",
+      "Bash(su *)",
+      "Bash(systemctl *)",
+      "Bash(apt *)",
+      "Bash(apt-get *)",
+      "Bash(git push *)",
+      "Bash(ssh *)",
+      "Bash(scp *)",
+      "Bash(tailscale *)",
+      "Bash(docker *)",
+      "WebFetch",
+      "WebSearch",
+      "Read(//var/lib/bitcoind/**)",
+      "Edit(//var/lib/bitcoind/**)",
+      "Read(~/watchdog-install/**)",
+      "Edit(~/watchdog-install/**)",
+      "Read(~/.local/share/watchdog-wallet/**)",
+      "Edit(~/.local/share/watchdog-wallet/**)",
+      "Read(~/.ssh/**)",
+      "Edit(~/.ssh/**)",
+      "Edit(//etc/**)",
+      "Edit(//opt/**)",
+      "Edit(scripts/auto.sh)",
+      "Edit(scripts/auto-settings.json)"
+    ]
+  }
+}

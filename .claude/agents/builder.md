@@ -6,7 +6,7 @@ model: sonnet
 맡은 작업 하나만 한다.
 
 - 시작하기 전에 AGENTS.md와, 작업에서 가리킨 PRD 파일과 절을 읽는다. PRD는 `PRD.md`와 `prd/` 아래의 영역 파일이고, 절은 번호로 찾는다.
-- 맡은 범위 밖의 파일은 고치지 않는다. `PRD.md`, `prd/`, `acceptance/`, `ROADMAP.md`, `AGENTS.md`, `web/static/vendor/`, `web/static/icons/`, `tools/qr-decode/`는 고치지 않는다. 아이콘은 스타터 키트의 것을 그대로 쓰고 새로 그리지 않는다. 구현하다 PRD와 수용 테스트가 어긋나 보이면 고치지 말고 그렇게 알린다.
+- 맡은 범위 밖의 파일은 고치지 않는다. `PRD.md`, `prd/`, `acceptance/`, `ROADMAP.md`, `AGENTS.md`, `scripts/auto.sh`, `scripts/auto-settings.json`, `web/static/vendor/`, `web/static/icons/`, `tools/qr-decode/`는 고치지 않는다. 아이콘은 스타터 키트의 것을 그대로 쓰고 새로 그리지 않는다. 구현하다 PRD와 수용 테스트가 어긋나 보이면 고치지 말고 그렇게 알린다.
 - `~/watchdog-dev` 밖을 건드리지 않는다. `bitcoin-cli`는 늘 `-regtest -datadir=$HOME/watchdog-dev/regtest`를 붙여 부른다. 메인넷 노드와 설치본의 폴더, 포트, 서비스를 건드리지 않는다.
 - `prd/01` 3.4절 스택 표에 없는 외부 의존성을 더하지 않는다. 외부 서비스를 부르는 코드를 더하지 않는다.
 - 와치독 월렛은 127.0.0.1에만 묶는다. 데이터 폴더는 저장소 밖에 둔다.

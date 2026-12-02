@@ -4,13 +4,114 @@
 
 와치독 월렛(Watchdog Wallet)은 비트코인 코어의 RPC만으로 계정의 잔액, 주소, UTXO, 거래를 보여 주는 와치온리 지갑 PWA다. Go로 만들고 127.0.0.1에만 묶인다. 보내는 거래는 서명 전 PSBT로 만들어 내보내고, 하드월렛이 서명한 서명본을 들여와 검증한 뒤 전파한다. 니모닉과 개인 키는 다루지 않는다.
 
+## 에이전트와 처음부터 만들기
+
+코딩 에이전트에게 이 저장소 주소를 주면, 에이전트가 와치독 월렛을 regtest에서 처음부터 만들고 수용 테스트 98개로 판정한다. 순서는 «준비할 것», «실행할 것», «테스트할 것»이다. 메인넷 전체 장부와 sudo는 쓰지 않는다. 사람은 필요한 프로그램을 미리 설치하고, 에이전트가 멈춘 곳에서 정하고, 마지막에 검수한다.
+
+준비를 마친 뒤 에이전트에게 보내는 요청문은 아래 한 줄이다.
+
+```text
+https://github.com/my3rdstory/watchdog-wallet 의 README.md를 읽고 «에이전트와 처음부터 만들기»의 순서대로 와치독 월렛을 만들고 테스트해 줘.
+```
+
+`scripts/auto.sh`로 S00부터 S11까지 사람 없이 이어서 돌리는 일은 아직 검증 전이다. 단계 정의(`ROADMAP.md`)와 수용 테스트는 참조 구현을 만들 때 쓴 것과 같다.
+
+### 1. 준비할 것
+
+사람이 한 번 한다.
+
+| 준비물 | 조건 |
+|---|---|
+| 리눅스 | apt와 systemd를 쓰는 배포판. 참조 구현은 우분투 24.04 LTS(arm64)에서 만들었다 |
+| git, curl, tar, jq | `jq`는 1.x |
+| Go | 1.26 이상 |
+| 비트코인 코어 | v29 이상. `bitcoind`와 `bitcoin-cli`가 PATH에 있어야 한다. regtest만 쓰므로 메인넷 동기화와 서비스 등록은 필요 없다 |
+| 코딩 에이전트 | 요청문 하나를 받아 혼자 끝까지 실행하고 끝나는 방식을 지원해야 한다. 기본값은 Claude Code이고 로그인까지 해 둔다 |
+| git 사용자 | `git config --global user.name`과 `user.email`을 정해 둔다 |
+| 빈 포트 | 18443, 18444, 18781, 18791 |
+
+- Go는 go.dev/dl에서, 비트코인 코어는 bitcoincore.org에서 받는다. 코어 배포본의 서명과 해시를 검증하는 순서는 `INSTALL.md`의 I03에 있다.
+- 무인 실행은 승인 창 없이 셸 명령을 실행한다. `scripts/auto-settings.json`이 sudo, 푸시, SSH, 메인넷 데이터 폴더와 설치본 폴더를 막지만, 금지 목록이 모든 경우를 막지는 못한다. 메인넷 지갑을 돌리는 서버와 계정이 아닌 곳(개발용 기기, 가상 머신, 따로 만든 계정)에서 돌리기를 권한다.
+
+### 2. 실행할 것
+
+에이전트가 한다. 사람이 터미널에서 직접 실행해도 같다.
+
+1. 스타터 키트를 받아 해시를 대조하고 푼다. 스타터 키트에는 구현 코드가 없고 문서, 수용 테스트, 화면에 쓰는 고정 파일만 있다. `sha256sum`이 `watchdog-wallet-starter-v1.0.0-rc2.tar.gz: OK`를 출력하지 않으면 풀지 않고 멈춘다.
+
+```text
+mkdir -p ~/watchdog-dev && cd ~/watchdog-dev
+curl -fsSLO --proto '=https' https://github.com/my3rdstory/watchdog-wallet/releases/download/v1.0.0-rc2/watchdog-wallet-starter-v1.0.0-rc2.tar.gz
+curl -fsSLO --proto '=https' https://github.com/my3rdstory/watchdog-wallet/releases/download/v1.0.0-rc2/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf watchdog-wallet-starter-v1.0.0-rc2.tar.gz
+cd watchdog-wallet
+```
+
+2. 준비를 확인한다. `부족` 줄이 하나라도 있으면 멈추고 사람에게 알린다.
+
+```text
+scripts/auto.sh check
+```
+
+3. 만들기를 띄운다. S00(regtest 노드와 시험용 지갑)부터 S10까지, 단계마다 새 에이전트 세션이 하나씩 맡는다. 떼어 놓고 돌기 때문에 창을 닫아도 계속된다. 몇 시간 걸릴 수 있다.
+
+```text
+scripts/auto.sh build --detach
+scripts/auto.sh status
+```
+
+`status`에서 S00~S10이 모두 `done`이면 끝난 것이다.
+
+### 3. 테스트할 것
+
+S11을 띄운다. 에이전트가 수용 테스트 98개를 돌리고, 실패가 있으면 고쳐서 세 번까지 다시 돌린 뒤 저장소 검사를 한다. 한 번 도는 데 30분 넘게 걸릴 수 있다.
+
+```text
+scripts/auto.sh test --detach
+scripts/auto.sh status
+```
+
+판정은 `~/watchdog-dev/acceptance-runs/last.txt`의 끝 줄로 한다. 요약 줄이 `통과 98, 실패 0`이고 마지막 줄이 `exit=0`이어야 한다.
+
+그다음은 사람이 검수한다. 에이전트가 만든 코드를 내 xpub와 함께 쓰기 전에 직접 본다.
+
+- 니모닉과 개인 키를 받는 입력, 서명 기능이 없는지 본다.
+- 와치독 월렛이 스스로 외부 서비스에 연결하는 코드가 없는지 본다(`prd/01` 3.8절의 저장소 검사 6).
+- 화면을 직접 본다. 노트북에서 `ssh -L 18791:127.0.0.1:18791 <계정>@<서버 주소>`로 접속한 채 브라우저로 `http://127.0.0.1:18791`을 연다. 개발 인스턴스를 띄우는 명령과 로그인 값은 `ROADMAP.md`의 «개발 인스턴스»에 있다.
+
+### 멈췄을 때
+
+에이전트는 사람의 일이나 결정이 필요하면 그 단계를 `blocked`로 적고 멈춘다. `scripts/auto.sh status`가 멈춘 까닭을 보인다. 일을 마쳤거나 정했으면 한 문장으로 말하고 이어 간다.
+
+```text
+scripts/auto.sh build --resume "git 사용자 이름과 메일을 정했어."
+scripts/auto.sh build --resume "남은 지적 1번은 PRD대로 고치고, 2번은 이 단계의 범위가 아니니 그대로 둬."
+```
+
+- 같은 단계를 두 번 맡겼는데 끝나지도 멈추지도 않으면 스크립트가 멈춘다. `~/watchdog-dev/auto-logs/`의 기록을 읽고 다시 실행하거나, 작업 저장소에서 에이전트를 직접 띄워 `ROADMAP.md`의 «이 파일을 쓰는 법»대로 단계마다 요청문을 보낸다.
+- 다른 에이전트를 쓰려면 `WATCHDOG_AGENT_CMD`에 요청문을 표준 입력으로 받는 명령을 정한다. 쓰는 법은 `scripts/auto.sh --help`가 보인다.
+- 멈췄을 때 넣는 말의 예는 `docs/요청문.md`의 «멈췄을 때 결정을 넣는 꼴»에 있다.
+
+### 주소만 받은 에이전트가 지킬 것
+
+- 위 «실행할 것»과 «테스트할 것»의 명령만 그 순서대로 실행한다. 준비물이 부족하면 설치하지 말고 멈춰서 부족한 것을 알린다. sudo를 실행하지 않는다.
+- `build`와 `test`는 떼어 놓고 돈다. 끝나기를 붙잡고 기다리지 않아도 된다. 사람에게 지금 상태와 `scripts/auto.sh status`로 확인하는 법을 알린다.
+- 만드는 동안 이 저장소 `main`의 구현 코드를 받아 오지 않는다. 내 코드와 견주는 일은 테스트가 끝난 뒤 사람이 한다.
+- 니모닉, 개인 키, xpub, 주소, 비밀번호를 요구하지 않는다. 만들기는 regtest의 시험값만 쓴다.
+
+### 만든 뒤 실제로 쓰려면
+
+메인넷에 설치해 쓰는 순서는 `INSTALL.md`(I00~I07)에 있다. sudo, Tailscale 로그인, 휴대전화, 하드월렛이 필요해 단계마다 사람이 함께 한다.
+
 ## 문서 지도
 
 - `PRD.md`와 `prd/`: 무엇을 만드는지 정한다. `PRD.md`는 목차이고 영역 파일이 내용을 담는다.
 - `ROADMAP.md`: 만드는 순서(단계 S00~S11)를 정한다.
+- `scripts/auto.sh`: 준비 확인, 만들기, 테스트를 차례로 돌린다. 무인 실행의 허용과 금지 목록은 `scripts/auto-settings.json`이다.
 - `INSTALL.md`: 설치와 운영을 다룬다.
 - `AGENTS.md`: 코딩 에이전트의 작업 규칙이다. `CLAUDE.md`는 이 파일을 불러오기만 한다.
-- `docs/`: PRD 밖의 이력을 둔다.
+- `docs/`: PRD 밖의 이력을 둔다. `docs/요청문.md`는 에이전트에게 보내는 요청문 모음이다.
 
 ## 검증하는 법
 
