@@ -327,5 +327,5 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 
 ## 이 파일의 단계가 아닌 것
 
-- testnet4 리허설: 이 파일이 다루지 않는다.
+- testnet4 리허설: 공개 저장소의 `docs/testnet4-리허설.md`가 다룬다. 이 파일의 I00~I02를 마친 뒤, 메인넷 단계(I03~I07) 전에 한다. 리허설에서 문제가 없을 때만 메인넷 단계로 간다.
 - 직접 만들기: `~/watchdog-dev`에서 `ROADMAP.md`로 한다. 이 폴더와 섞지 않는다.
