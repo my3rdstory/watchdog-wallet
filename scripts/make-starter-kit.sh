@@ -82,7 +82,7 @@ check_progress() {
   done
 }
 
-paths=(AGENTS.md CLAUDE.md .claude/agents/builder.md .claude/agents/reviewer.md PRD.md prd ROADMAP.md acceptance web/static/vendor web/static/icons tools/qr-decode docs/결정-기록.md scripts/auto.sh scripts/auto-settings.json .gitignore)
+paths=(AGENTS.md CLAUDE.md .claude/agents/builder.md .claude/agents/reviewer.md PRD.md prd ROADMAP.md acceptance web/static/vendor web/static/icons tools/qr-decode docs/결정-기록.md scripts/auto.sh scripts/auto-settings.json LICENSE .gitignore)
 missing=()
 for p in "${paths[@]}"; do has "$p" || missing+=("$p"); done
 [ ${#missing[@]} -eq 0 ] || fail "그 커밋에 없는 경로: ${missing[*]}"
