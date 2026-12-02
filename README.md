@@ -152,8 +152,10 @@ acceptance/run-regtest.sh -upto <영역>
 
 ## 기부
 
-와치독 월렛과 전자책은 무료입니다. 기부는 비트코인 라이트닝으로 받습니다. 라이트닝 주소를 지원하는 지갑에서 아래 주소로 보내시면 됩니다.
+와치독 월렛과 전자책은 무료입니다. 기부는 비트코인 라이트닝으로 받습니다. 라이트닝 주소를 지원하는 지갑에서 아래 주소로 보내거나 QR을 읽으시면 됩니다. QR에는 같은 주소가 들어 있습니다.
 
 ```text
 nextmoney@oksu.su
 ```
+
+<img src="docs/donate-lightning-qr.png" alt="라이트닝 주소 nextmoney@oksu.su 의 QR" width="240">
