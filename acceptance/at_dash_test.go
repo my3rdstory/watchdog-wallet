@@ -10,25 +10,25 @@ func h(n int64) *int64 { return &n }
 
 func TestSortDashTx(t *testing.T) {
 	in := []dashTx{
-		{1, "bb", h(10)},
-		{2, "aa", h(10)},
-		{1, "cc", h(12)},
-		{3, "zz", nil},
-		{2, "dd", nil},
-		{2, "aa", h(10)},
-		{1, "aa", h(10)},
-		{1, "ee", h(3)},
+		{1, "bb", h(10), ""},
+		{2, "aa", h(10), ""},
+		{1, "cc", h(12), ""},
+		{3, "zz", nil, ""},
+		{2, "dd", nil, ""},
+		{2, "aa", h(10), ""},
+		{1, "aa", h(10), ""},
+		{1, "ee", h(3), ""},
 	}
 	got := sortDashTx(in)
 	want := []dashTx{
-		{2, "dd", nil},
-		{3, "zz", nil},
-		{1, "cc", h(12)},
-		{1, "aa", h(10)},
-		{2, "aa", h(10)},
-		{2, "aa", h(10)},
-		{1, "bb", h(10)},
-		{1, "ee", h(3)},
+		{2, "dd", nil, ""},
+		{3, "zz", nil, ""},
+		{1, "cc", h(12), ""},
+		{1, "aa", h(10), ""},
+		{2, "aa", h(10), ""},
+		{2, "aa", h(10), ""},
+		{1, "bb", h(10), ""},
+		{1, "ee", h(3), ""},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("정렬 결과가 다르다: %+v", got)
@@ -38,15 +38,26 @@ func TestSortDashTx(t *testing.T) {
 	}
 }
 
+func TestSortDashTxByTime(t *testing.T) {
+	got := sortDashTx([]dashTx{
+		{1, "aa", h(10), "2026-01-01T00:00:00Z"},
+		{1, "bb", nil, "2025-12-31T00:00:00Z"},
+		{2, "cc", h(9), "2026-01-02T00:00:00Z"},
+	})
+	if got[0].Txid != "cc" || got[1].Txid != "aa" || got[2].Txid != "bb" {
+		t.Fatalf("거래 시각이 늦은 순이어야 한다(오래 걸린 미확인 거래도 시각대로): %+v", got)
+	}
+}
+
 func TestSortDashTxSameTxidTwoAccounts(t *testing.T) {
-	got := sortDashTx([]dashTx{{2, "aa", h(5)}, {1, "aa", h(5)}})
+	got := sortDashTx([]dashTx{{2, "aa", h(5), ""}, {1, "aa", h(5), ""}})
 	if len(got) != 2 || got[0].Account != 1 || got[1].Account != 2 {
 		t.Fatalf("두 줄이 계정 ID 순으로 남아야 한다: %+v", got)
 	}
 }
 
 func TestSortDashTxUnconfirmedSameTxid(t *testing.T) {
-	got := sortDashTx([]dashTx{{3, "aa", nil}, {1, "ab", nil}, {2, "aa", nil}})
+	got := sortDashTx([]dashTx{{3, "aa", nil, ""}, {1, "ab", nil, ""}, {2, "aa", nil, ""}})
 	if got[0].Account != 2 || got[1].Account != 3 || got[2].Txid != "ab" {
 		t.Fatalf("미확인끼리도 거래 ID, 계정 ID 순: %+v", got)
 	}

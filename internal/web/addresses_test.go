@@ -355,10 +355,10 @@ func TestAddressSearchRejects(t *testing.T) {
 		r, body := e.getPath(e.searchPath(c.q))
 		wantStatus(t, c.name, r, 400)
 		wantErrDiv(t, c.name, body, html.EscapeString(c.msg))
-		if q := strings.TrimSpace(c.q); q != "" && strings.Contains(body, q) {
+		if q := strings.TrimSpace(c.q); q != "" && !echoOnlyInField(body, q) {
 			t.Fatalf("%s: 본문이 검색어를 되풀이한다", c.name)
 		}
-		if strings.Contains(body, `data-search-result`) || strings.Contains(body, `value="notanaddress`) {
+		if strings.Contains(body, `data-search-result`) {
 			t.Fatalf("%s: 결과 요소가 있다", c.name)
 		}
 		// 비밀값과 100자 초과는 노드에 묻지 않는다.

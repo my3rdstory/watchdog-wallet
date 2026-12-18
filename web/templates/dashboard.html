@@ -9,7 +9,10 @@
 <div class="dash">
 {{with .Dash}}
 <section class="panel dash__balance">
+<div class="dash__balance-head">
 <p class="panel__label">전체 잔액</p>
+<label class="unit-switch" data-unit-switch hidden><span class="unit-switch__btc">BTC</span><input type="checkbox" role="switch" data-unit-toggle aria-label="sats로 보기"><span class="unit-switch__sats">sats</span></label>
+</div>
 <p class="balance-total"><strong data-dashboard-total-sats="{{.TotalSats}}">{{template "amount" .Total}}</strong></p>
 <p class="balance-meta">계정 {{len .Accounts}}개 · 확정 잔액과 미확인 잔액의 합</p>
 </section>
@@ -42,9 +45,9 @@
 {{if .Recent}}
 <div class="table-scroll">
 <table class="dash-table">
-<thead><tr><th>계정</th><th>거래 ID</th><th>확인 높이</th><th>순증감</th></tr></thead>
+<thead><tr><th>계정</th><th>거래 ID</th><th>거래 시각</th><th>순증감</th></tr></thead>
 <tbody>
-{{range .Recent}}<tr data-txid="{{.TxID}}"><td>{{.Account}}</td><td><code class="txid" title="{{.TxID}}">{{.TxID}}</code></td><td>{{if eq .Height "미확인"}}<span class="badge badge--warn">미확인</span>{{else}}{{.Height}}{{end}}</td><td class="{{if eq (slice .Net.Sats 0 1) "-"}}net-out{{else}}net-in{{end}}">{{template "amount" .Net}}</td></tr>
+{{range .Recent}}<tr data-txid="{{.TxID}}"><td>{{.Account}}</td><td>{{$u := txURL .TxID}}{{if $u}}<a class="txlink" href="{{$u}}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="mempool.space에서 새 탭으로 연다: {{.TxID}}"><code class="txid">{{.TxID}}</code></a>{{else}}<code class="txid" title="{{.TxID}}">{{.TxID}}</code>{{end}}</td><td class="cell-time">{{.Time}}{{if .Unconfirm}} <span class="badge badge--warn">미확인</span>{{end}}</td><td class="{{if eq (slice .Net.Sats 0 1) "-"}}net-out{{else}}net-in{{end}}">{{template "amount" .Net}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>

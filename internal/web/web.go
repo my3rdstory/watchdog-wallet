@@ -135,7 +135,7 @@ func newServer(o Options) (*server, error) {
 			BatchBlocks: o.ScanBatchBlocks, BatchPause: time.Duration(o.ScanBatchPauseMs) * time.Millisecond,
 			Node: SyncNodeFactory(o.DB, o.Secrets)})
 	}
-	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync", "addresses", "address_search", "utxos", "utxo_check", "transactions", "send", "sendop", "draft"} {
+	for _, name := range []string{"dashboard", "setup", "login", "settings", "node", "account_new", "account", "sync", "addresses", "address_search", "utxos", "utxo_check", "transactions", "send", "sendop", "draft", "drafts"} {
 		files := []string{"templates/layout.html", "templates/" + name + ".html"}
 		if name == "dashboard" {
 			files = append(files, "templates/sync_fragment.html", "templates/node_fragment.html")
@@ -149,7 +149,11 @@ func newServer(o Options) (*server, error) {
 		if name == "sync" {
 			files = append(files, "templates/sync_fragment.html")
 		}
-		t, err := template.ParseFS(appweb.FS, files...)
+		switch name {
+		case "account", "transactions", "addresses", "address_search", "utxos", "utxo_check":
+			files = append(files, "templates/account_head.html")
+		}
+		t, err := template.New("layout.html").Funcs(s.pageFuncs()).ParseFS(appweb.FS, files...)
 		if err != nil {
 			return nil, err
 		}
@@ -166,6 +170,11 @@ func newServer(o Options) (*server, error) {
 		return nil, err
 	}
 	s.fragments["node_fragment"] = nt
+	bt, err := template.ParseFS(appweb.FS, "templates/sync_bar.html")
+	if err != nil {
+		return nil, err
+	}
+	s.fragments["sync_bar"] = bt
 	if s.static, err = fs.Sub(appweb.FS, "static"); err != nil {
 		return nil, err
 	}
@@ -224,6 +233,7 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /sync", page(s.protect(s.syncGet)))
 	mux.Handle("GET /fragments/sync", page(s.protect(s.syncFragmentGet)))
 	mux.Handle("GET /fragments/node", page(s.protect(s.nodeFragmentGet)))
+	mux.Handle("GET /fragments/sync-bar", page(s.protect(s.syncBarGet)))
 	mux.Handle("GET /api/accounts/{id}/utxos", page(s.protect(s.apiUTXOs)))
 	mux.Handle("GET /api/accounts/{id}/transactions", page(s.protect(s.apiTransactions)))
 	mux.Handle("GET /api/sync/status", page(s.protect(s.apiSyncStatus)))
@@ -237,6 +247,7 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /send/merge", page(s.protect(s.mergeGet)))
 	mux.Handle("POST /send/merge", cop.Handler(page(s.protect(s.mergePost))))
 	mux.Handle("POST /send/drafts", cop.Handler(page(s.protect(s.draftPost))))
+	mux.Handle("GET /send/drafts", page(s.protect(s.draftsGet)))
 	mux.Handle("GET /send/drafts/{id}", page(s.protect(s.draftGet)))
 	mux.Handle("GET /send/drafts/{id}/psbt", page(s.protect(s.draftPSBTGet)))
 	mux.Handle("GET /send/drafts/{id}/qr.png", page(s.protect(s.draftQRGet)))
@@ -401,7 +412,10 @@ type pageData struct {
 
 	Dash     *dashView
 	AcctForm *accountForm
-	NoRPC    bool // RPC 설정이 없다
+	Head     *accountHead // 계정 화면들의 위쪽 공통 영역(render가 채운다)
+	RPCIn    *rpcForm     // 오류로 다시 그릴 때 RPC 폼에 채울 입력(비밀번호 칸은 늘 비운다)
+	TorIn    *torView     // 오류로 다시 그릴 때 Tor 폼에 채울 입력
+	NoRPC    bool         // RPC 설정이 없다
 	Acct     *accountView
 	Stale    bool // 노드에 연결하지 못했다(6.3.4절)
 	Sync     *syncView
@@ -411,10 +425,17 @@ type pageData struct {
 	Send     *sendView
 	SendOp   *sendOpView
 	Draft    *draftView
+	Drafts   *draftsPage
 	Tx       *txPage
+
+	Reloadable bool // 다시 읽어도 되는 화면(GET 200). render가 채운다
 }
 
 func (s *server) render(w http.ResponseWriter, status int, name string, d pageData) {
+	s.fillHead(name, &d)
+	// 200으로 그린 화면은 GET이다(POST는 성공하면 303으로 보내고, 실패만 다시 그린다).
+	// 동기화 뒤 app.js가 이 화면만 스스로 다시 읽는다.
+	d.Reloadable = status == http.StatusOK
 	var buf bytes.Buffer
 	if err := s.pages[name].ExecuteTemplate(&buf, "layout", d); err != nil {
 		s.log.Error("화면을 그리지 못했다", "page", name, "error", err)
@@ -792,6 +813,7 @@ func (s *server) apiStatus(w http.ResponseWriter, r *http.Request) {
 var contentTypes = map[string]string{
 	".css": "text/css; charset=utf-8",
 	".js":  "text/javascript; charset=utf-8",
+	".svg": "image/svg+xml",
 	".txt": "text/plain; charset=utf-8",
 }
 

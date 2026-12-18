@@ -104,7 +104,7 @@ func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if bodyErr {
-		s.renderDraft(w, ctx, http.StatusBadRequest, d, msgSignedBody)
+		s.renderDraftIn(w, ctx, http.StatusBadRequest, d, msgSignedBody, "")
 		return
 	}
 	switch {
@@ -116,16 +116,22 @@ func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if send.LooksSecretSigned(payload, file) {
-		s.renderDraft(w, ctx, http.StatusBadRequest, d, account.SecretMessage)
+		s.renderDraftIn(w, ctx, http.StatusBadRequest, d, account.SecretMessage, "")
 		return
+	}
+	// 비밀값 검사를 통과한 서명본 글은 오류로 다시 그릴 때 칸에 그대로 채운다(파일과 QR 그림은 브라우저가 다시 채우지 못한다).
+	keep := ""
+	if len(payload) <= 256*1024 {
+		keep = payload
 	}
 	sg, err := send.ClassifySigned(payload, file)
 	if err != nil {
 		msg := send.MsgSignedFormat
+		echo := keep
 		if errors.Is(err, send.ErrSignedSecret) {
-			msg = account.SecretMessage
+			msg, echo = account.SecretMessage, ""
 		}
-		s.renderDraft(w, ctx, http.StatusBadRequest, d, msg)
+		s.renderDraftIn(w, ctx, http.StatusBadRequest, d, msg, echo)
 		return
 	}
 
@@ -135,7 +141,7 @@ func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cl == nil {
-		s.renderDraft(w, ctx, status, d, msg)
+		s.renderDraftIn(w, ctx, status, d, msg, keep)
 		return
 	}
 	rctx, cancel := context.WithTimeout(ctx, s.rpcCheck)
@@ -148,14 +154,14 @@ func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 			// 앞 5바이트만 맞고 속이 깨진 PSBT에 코어가 RPC 오류 -22를 돌려주면 사람이 넣은 글의 잘못이다(PRD 6.7.8절 3단계).
 			var ce *corerpc.Error
 			if errors.As(err, &ce) && ce.Kind == corerpc.KindRPC && ce.Code == -22 {
-				s.renderDraft(w, ctx, http.StatusBadRequest, d, send.MsgSignedFormat)
+				s.renderDraftIn(w, ctx, http.StatusBadRequest, d, send.MsgSignedFormat, keep)
 				return
 			}
 			s.draftRPCFail(w, ctx, d, err, true)
 			return
 		}
 		if !complete {
-			s.renderDraft(w, ctx, http.StatusBadRequest, d, send.MsgSignedNotFinal)
+			s.renderDraftIn(w, ctx, http.StatusBadRequest, d, send.MsgSignedNotFinal, keep)
 			return
 		}
 		rawHex = hex
@@ -175,7 +181,7 @@ func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !send.SameTx(tx, dec) {
-		s.renderDraft(w, ctx, http.StatusBadRequest, d, send.MsgSignedMismatch)
+		s.renderDraftIn(w, ctx, http.StatusBadRequest, d, send.MsgSignedMismatch, keep)
 		return
 	}
 
@@ -208,7 +214,7 @@ func (s *server) draftSignedPost(w http.ResponseWriter, r *http.Request) {
 		if acc.RejectReason != "" {
 			msg += ": " + acc.RejectReason
 		}
-		s.renderDraft(w, ctx, http.StatusBadRequest, d, msg)
+		s.renderDraftIn(w, ctx, http.StatusBadRequest, d, msg, keep)
 		return
 	}
 

@@ -896,7 +896,7 @@ func TestDashboardMarkers(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO utxos(account_id,txid,vout,value_sats,address,branch,idx) VALUES(?,'tx0',0,1234,?,0,0)`, id2, addr); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO transactions(account_id,txid,received_sats,sent_sats,net_sats,first_seen_at) VALUES(?,'tx0',1234,0,1234,'2020-01-01T00:00:00Z')`, id2); err != nil {
+	if _, err := db.Exec(`INSERT INTO transactions(account_id,txid,received_sats,sent_sats,net_sats,first_seen_at) VALUES(?,'tx0',1234,0,1234,'2024-01-01T00:00:00Z')`, id2); err != nil {
 		t.Fatal(err)
 	}
 	// 계정 1은 첫 동기화를 마쳤고, 계정 2는 아직이다.
@@ -932,7 +932,7 @@ func TestDashboardMarkers(t *testing.T) {
 	if !strings.Contains(body, `data-dashboard-total-sats="9234"`) || !strings.Contains(body, amountHTML(9234)) {
 		t.Errorf("합계 없음\n%s", body)
 	}
-	// 최근 거래: 미확인 tx0 먼저, 그다음 높이 11, 10.
+	// 최근 거래: 거래 시각이 늦은 순. 2024년에 처음 본 미확인 tx0, 그다음 2023년 블록의 높이 11, 10.
 	var txids []string
 	for _, m := range regexp.MustCompile(`data-txid="([^"]*)"`).FindAllStringSubmatch(body, -1) {
 		txids = append(txids, m[1])
@@ -964,5 +964,5 @@ func TestDashboardEmpty(t *testing.T) {
 
 // amountHTML은 "amount" 템플릿이 그리는 금액 한 값이다. BTC 줄과 sats 줄 사이는 <br>이다(5.1절).
 func amountHTML(sats int64) string {
-	return `<span class="amount">` + formatBTC(sats) + `<br>` + formatSats(sats) + `</span>`
+	return `<span class="amount"><span class="amount__btc">` + formatBTC(sats) + `</span><br><span class="amount__sats">` + formatSats(sats) + `</span></span>`
 }

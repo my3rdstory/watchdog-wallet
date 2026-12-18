@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"strconv"
 	"time"
 )
 
@@ -888,6 +890,7 @@ ORDER BY u.address, u.value_sats DESC, u.txid, u.vout`, id)
 // TxRow는 거래 목록의 한 행이다.
 type TxRow struct {
 	TxID                            string
+	TxTime                          int64 // 거래 시각(유닉스 초). txTimeExpr을 보라
 	BlockHeight                     *int64
 	BlockHash                       *string
 	BlockTime                       *int64
@@ -911,15 +914,28 @@ func (t TxRow) InternalMove() bool {
 // FeePaidBySender는 sent==0인 거래다.
 func (t TxRow) FeePaidBySender() bool { return t.SentSats == 0 }
 
+// txTimeExpr은 transactions t 한 행의 «거래 시각»(유닉스 초)이다(PRD 5.4절).
+// 거래를 요청한 시점에 가장 가까운 값으로, 이 앱이 전파한 시각, 처음 본 시각(first_seen_at),
+// 블록 시각 가운데 가장 이른 것이다. 멤풀에서 먼저 본 거래는 처음 본 시각이,
+// 동기화로 뒤늦게 받은 옛 거래는 블록 시각이 된다.
+const txTimeExpr = `MIN(COALESCE(t.block_time, 9223372036854775807),
+  COALESCE(CAST(strftime('%s', t.first_seen_at) AS INTEGER), 9223372036854775807),
+  COALESCE((SELECT MIN(CAST(strftime('%s', d.broadcast_at) AS INTEGER)) FROM drafts d
+    WHERE d.account_id = t.account_id AND d.txid = t.txid AND d.broadcast_at IS NOT NULL), 9223372036854775807))`
+
+// txOrder는 거래 시각이 늦은 순, 같으면 미확인 먼저, 높이 큰 순, 거래 ID 순이다.
+const txOrder = `tx_time DESC, (t.block_height IS NOT NULL), t.block_height DESC, t.txid`
+
 // ListTransactions는 거래 묶음을 5.4절 순서로 돌려준다.
 func ListTransactions(ctx context.Context, db *sql.DB, accountID int64) ([]TxRow, error) {
 	return listTransactions(ctx, db, accountID)
 }
 
 func listTransactions(ctx context.Context, db queryer, accountID int64) ([]TxRow, error) {
-	rows, err := db.QueryContext(ctx, `SELECT txid, block_height, block_hash, block_time, received_sats, sent_sats, net_sats, fee_sats
-FROM transactions WHERE account_id = ?
-ORDER BY (block_height IS NOT NULL), block_height DESC, txid`, accountID)
+	rows, err := db.QueryContext(ctx, `SELECT t.txid, t.block_height, t.block_hash, t.block_time, t.received_sats, t.sent_sats, t.net_sats, t.fee_sats,
+  `+txTimeExpr+` AS tx_time
+FROM transactions t WHERE t.account_id = ?
+ORDER BY `+txOrder, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("거래를 읽지 못했다: %w", err)
 	}
@@ -929,7 +945,7 @@ ORDER BY (block_height IS NOT NULL), block_height DESC, txid`, accountID)
 		var t TxRow
 		var h, bt, fee sql.NullInt64
 		var bh sql.NullString
-		if err := rows.Scan(&t.TxID, &h, &bh, &bt, &t.ReceivedSats, &t.SentSats, &t.NetSats, &fee); err != nil {
+		if err := rows.Scan(&t.TxID, &h, &bh, &bt, &t.ReceivedSats, &t.SentSats, &t.NetSats, &fee, &t.TxTime); err != nil {
 			return nil, fmt.Errorf("거래를 읽지 못했다: %w", err)
 		}
 		if h.Valid {
@@ -1118,15 +1134,16 @@ type RecentTx struct {
 	TxID         string
 	BlockHeight  *int64
 	NetSats      int64
+	TxTime       int64 // 거래 시각(유닉스 초). txTimeExpr을 보라
 }
 
-// ListRecentTransactions는 deleting=0인 모든 계정의 거래 묶음을 미확인 먼저, 높이 큰 순,
-// 같은 높이는 거래 ID 오름차순, 같은 거래 ID는 계정 ID 오름차순으로 줄 세운 앞의 limit개를 돌려준다.
+// ListRecentTransactions는 deleting=0인 모든 계정의 거래 묶음을 거래 시각이 늦은 순(같으면 미확인 먼저,
+// 높이 큰 순, 거래 ID 오름차순, 계정 ID 오름차순)으로 줄 세운 앞의 limit개를 돌려준다.
 func ListRecentTransactions(ctx context.Context, db *sql.DB, limit int) ([]RecentTx, error) {
-	rows, err := db.QueryContext(ctx, `SELECT t.account_id, a.label, t.txid, t.block_height, t.net_sats
+	rows, err := db.QueryContext(ctx, `SELECT t.account_id, a.label, t.txid, t.block_height, t.net_sats, `+txTimeExpr+` AS tx_time
 FROM transactions t JOIN accounts a ON a.id = t.account_id
 WHERE a.deleting = 0
-ORDER BY (t.block_height IS NOT NULL), t.block_height DESC, t.txid, t.account_id
+ORDER BY `+txOrder+`, t.account_id
 LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("최근 거래를 읽지 못했다: %w", err)
@@ -1136,7 +1153,7 @@ LIMIT ?`, limit)
 	for rows.Next() {
 		var r RecentTx
 		var h sql.NullInt64
-		if err := rows.Scan(&r.AccountID, &r.AccountLabel, &r.TxID, &h, &r.NetSats); err != nil {
+		if err := rows.Scan(&r.AccountID, &r.AccountLabel, &r.TxID, &h, &r.NetSats, &r.TxTime); err != nil {
 			return nil, fmt.Errorf("최근 거래를 읽지 못했다: %w", err)
 		}
 		if h.Valid {
@@ -1238,4 +1255,22 @@ WHERE account_id = ? AND branch = ? AND idx = ?`, p.AccountID, a.Branch, a.Index
 		return wrap(err)
 	}
 	return nil
+}
+
+// DataStamp는 화면에 보이는 동기화 결과(출력, 지출, 거래 묶음, 수수료, 주소 사용, 초안 상태)가 바뀌었는지
+// 알아보는 짧은 지문이다. 값 자체는 뜻이 없고 바뀌었는지만 본다. 금액과 거래 ID는 담지 않는다.
+func DataStamp(ctx context.Context, db *sql.DB) (string, error) {
+	var s string
+	err := db.QueryRowContext(ctx, `SELECT
+  (SELECT count(*) || ':' || total(COALESCE(block_height, -1)) FROM utxos) || '/' ||
+  (SELECT count(*) || ':' || total(COALESCE(block_height, -1)) FROM spends) || '/' ||
+  (SELECT count(*) || ':' || total(COALESCE(block_height, -1)) || ':' || count(fee_sats) FROM transactions) || '/' ||
+  (SELECT count(*) FROM addresses WHERE used = 1) || '/' ||
+  (SELECT count(*) || ':' || total(id) || ':' || COALESCE(group_concat(status, ''), '') FROM drafts)`).Scan(&s)
+	if err != nil {
+		return "", fmt.Errorf("데이터 지문을 읽지 못했다: %w", err)
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(s))
+	return strconv.FormatUint(h.Sum64(), 36), nil
 }

@@ -1,0 +1,31 @@
+{{define "account_head"}}{{with .}}<div class="acct-head">
+<div class="page-head">
+<div><p class="panel__label">계정 · {{.ScriptName}}</p>{{if eq .Tab "summary"}}<h1 class="acct-head__name">{{.Label}}</h1>{{else}}<p class="acct-head__name"><a href="/accounts/{{.ID}}">{{.Label}}</a></p>{{end}}</div>
+<div class="page-head__actions">
+{{if .CanSend}}<a href="/send?account={{.ID}}" role="button">보내기</a>{{end}}
+<form method="post" action="/accounts/{{.ID}}/sync"><button type="submit" class="secondary">동기화</button></form>
+<form method="post" action="/accounts/{{.ID}}/sync/cancel"><button type="submit" class="secondary">취소</button></form>
+</div>
+</div>
+{{if .Stale}}<p class="notice">노드에 연결하지 못해 최신이 아닐 수 있다.</p>{{end}}
+{{if .Recollecting}}<p class="notice">다시 수집 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
+{{if not .FirstSynced}}<p class="notice">첫 동기화 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
+<div class="table-scroll">
+<table class="balance-table">
+<tbody>
+<tr><th scope="row">확정</th><td>{{template "amount" .Confirmed}}</td></tr>
+<tr><th scope="row">미확인</th><td>{{template "amount" .Unconfirmed}}</td></tr>
+<tr><th scope="row">합계</th><td>{{template "amount" .Total}}</td></tr>
+</tbody>
+</table>
+</div>
+<nav class="acct-tabs" aria-label="계정 메뉴">
+<a href="/accounts/{{.ID}}"{{if eq .Tab "summary"}} aria-current="page"{{end}}>요약</a>
+<a href="/accounts/{{.ID}}/transactions"{{if eq .Tab "transactions"}} aria-current="page"{{end}}>거래 목록</a>
+<a href="/accounts/{{.ID}}/utxos"{{if eq .Tab "utxos"}} aria-current="page"{{end}}>UTXO 목록</a>
+<a href="/accounts/{{.ID}}/addresses?branch=0"{{if eq .Tab "addr0"}} aria-current="page"{{end}}>입금 주소 목록</a>
+<a href="/accounts/{{.ID}}/addresses?branch=1"{{if eq .Tab "addr1"}} aria-current="page"{{end}}>잔돈 주소 목록</a>
+<a href="/accounts/{{.ID}}/utxos/check?kind=reused"{{if eq .Tab "check"}} aria-current="page"{{end}}>UTXO 점검</a>
+<a href="/send/drafts?account={{.ID}}">초안</a>
+</nav>
+</div>{{end}}{{end}}

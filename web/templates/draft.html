@@ -4,6 +4,10 @@
 <div class="page-head"><h1>초안 {{.ID}}</h1></div>
 <div class="subnav"><a href="/send?account={{.AccountID}}">전송 화면</a></div>
 {{if $.Error}}<div id="form-error" role="alert">{{$.Error}}</div>{{end}}
+{{if not .NoPSBT}}<ol class="draft-steps" aria-label="보내기 단계">
+{{range .Steps}}<li class="draft-steps__item is-{{.State}}"{{if eq .State "current"}} aria-current="step"{{end}}><span class="draft-steps__no" aria-hidden="true">{{if eq .State "done"}}✓{{else}}{{.No}}{{end}}</span><span class="draft-steps__label">{{.Label}}{{if eq .State "done"}}<span class="visually-hidden"> (마침)</span>{{end}}</span></li>
+{{end}}</ol>{{end}}
+{{if and .UnconfInputs (ne .Status "broadcast")}}<p id="draft-unconfirmed" class="notice">입력 {{.UnconfInputs}}개가 아직 확정되지 않은 내 잔돈이다. 앞 거래가 블록에 담겨야 이 거래도 담기고, 앞 거래가 바뀌거나 빠지면 이 초안은 쓸 수 없다. 수수료율을 넉넉히 주면 앞 거래도 함께 담기기 쉽다.</p>{{end}}
 <div class="split draft-top">
 <div>
 <div class="table-scroll">
@@ -23,7 +27,7 @@
 <table>
 <thead><tr><th>거래 ID:출력 번호</th><th>금액</th><th>주소 체인과 번호</th></tr></thead>
 <tbody>
-{{range .Inputs}}<tr><td><code>{{.TxID}}</code>:{{.Vout}}</td><td>{{template "amount" .Amount}}</td><td>{{.Branch}} #{{.Index}}</td></tr>
+{{range .Inputs}}<tr><td>{{template "txid" .TxID}}:{{.Vout}}</td><td>{{template "amount" .Amount}}</td><td>{{.Branch}} #{{.Index}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>
@@ -90,7 +94,7 @@
 <h2>서명본 들여오기</h2>
 <form method="post" action="/send/drafts/{{.ID}}/signed" enctype="multipart/form-data" id="signed-form">
 <label for="signed-payload">서명본(PSBT 글자나 원시 거래)</label>
-<textarea name="payload" id="signed-payload" class="psbt-text" rows="6"></textarea>
+<textarea name="payload" id="signed-payload" class="psbt-text" rows="6">{{.Payload}}</textarea>
 <label for="signed-file">서명본 파일</label>
 <input type="file" name="file" id="signed-file">
 <p><button type="button" id="qr-camera" class="secondary">카메라로 QR 읽기</button></p>
@@ -107,26 +111,30 @@
 <script src="/static/js/qr-scan.js" defer></script>
 {{end}}<script src="/static/js/bbqr-player.js" defer></script>
 {{end}}
-{{if .CanBroadcast}}<section id="broadcast">
+{{if and (not .NoPSBT) (ne .Status "broadcast")}}<section id="broadcast"{{if not .CanBroadcast}} data-broadcast-ready="false"{{end}}>
 <h2>전파</h2>
-<form method="post" action="/send/drafts/{{.ID}}/broadcast" data-confirm="서명한 거래를 내 노드로 전파한다. 전파한 거래는 되돌릴 수 없다. {{if .Compare.Recipients}}받는{{else}}출력{{end}} 주소와 금액을 다시 확인했는가?">
+{{if .CanBroadcast}}{{if and .ImportTried $.Error}}<p id="broadcast-stale">이전에 검증한 서명본이 남아 있다. 전파하면 그 서명본이 나간다</p>
+{{end}}<form method="post" action="/send/drafts/{{.ID}}/broadcast" data-confirm="서명한 거래를 내 노드로 전파한다. 전파한 거래는 되돌릴 수 없다. {{if .Compare.Recipients}}받는{{else}}출력{{end}} 주소와 금액을 다시 확인했는가?">
 <button type="submit">전파</button>
 </form>
-</section>
+{{else}}<p class="broadcast-wait"><button type="button" disabled aria-describedby="broadcast-hint">전파</button>
+<span id="broadcast-hint">서명본을 들여와 검증을 마치면 누를 수 있다</span></p>
+{{end}}</section>
 {{end}}{{if eq .Status "broadcast"}}<section id="broadcasted">
 <h2>전파함</h2>
 {{if .Already}}<p id="draft-already">이미 전파된 거래다</p>
 {{end}}<div class="table-scroll">
 <table>
 <tbody>
-<tr><th scope="row">거래 ID</th><td><code id="draft-txid">{{.TxID}}</code></td></tr>
+<tr><th scope="row">거래 ID</th><td>{{$u := txURL .TxID}}{{if $u}}<a class="txlink" href="{{$u}}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="mempool.space에서 새 탭으로 연다"><code id="draft-txid">{{.TxID}}</code></a>{{else}}<code id="draft-txid">{{.TxID}}</code>{{end}}</td></tr>
 <tr><th scope="row">전파 시각</th><td>{{.BroadcastAt}}</td></tr>
 </tbody>
 </table>
 </div>
 <p>내 노드의 거래 목록에서 확인한다: <a href="/accounts/{{.AccountID}}/transactions">거래 목록</a></p>
 </section>
-{{else}}<form method="post" action="/send/drafts/{{.ID}}/delete" data-confirm="이 초안을 지운다. 잡았던 UTXO와 주소가 풀린다. 계속하겠는가?">
+{{end}}{{if .CanDelete}}<form method="post" action="/send/drafts/{{.ID}}/delete" id="draft-delete" data-confirm="{{if eq .Status "broadcast"}}이 초안의 기록을 지운다. 전파한 거래는 그대로다. 계속하겠는가?{{else}}이 초안을 지운다. 잡았던 UTXO와 주소가 풀린다. 계속하겠는가?{{end}}">
+<input type="hidden" name="next" value="list">
 <button type="submit" class="secondary">초안 지우기</button>
 </form>
 {{end}}

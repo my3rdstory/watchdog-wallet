@@ -32,6 +32,7 @@ type addrPage struct {
 	Branch int
 	Rows   []addrRow
 	Next   string // 다음 쪽 링크. 마지막 쪽이면 빈 값
+	Q      string // 검색 칸에 다시 채울 검색어(비밀값 검사를 통과한 값만)
 }
 
 // searchView는 주소 검색 결과다.
@@ -63,7 +64,12 @@ func parseBranch(v string) (int, bool) {
 }
 
 func (s *server) renderAddrError(w http.ResponseWriter, status int, id int64, msg string) {
-	s.render(w, status, "address_search", pageData{LoggedIn: true, Error: msg, Addr: &addrPage{ID: id}})
+	s.renderAddrErrorQ(w, status, id, msg, "")
+}
+
+// renderAddrErrorQ는 검색어 q를 검색 칸에 다시 채워 오류를 그린다.
+func (s *server) renderAddrErrorQ(w http.ResponseWriter, status int, id int64, msg, q string) {
+	s.render(w, status, "address_search", pageData{LoggedIn: true, Error: msg, Addr: &addrPage{ID: id, Q: q}})
 }
 
 // renderAddrList는 주소 목록 화면을 그린다. msg가 있으면 #form-error에 넣는다(5.2절). 오류 화면은 행이 없다.
@@ -154,7 +160,7 @@ func (s *server) addrRPCFail(w http.ResponseWriter, id int64, err error, hideCor
 }
 
 // addressSearchGet은 GET /accounts/{id}/addresses/search?q=...이다(PRD 6.5.10절). 상태를 바꾸지 않는다.
-// 400 응답과 다시 그린 폼에는 검색어를 되풀이하지 않는다.
+// 오류 문구에는 검색어를 되풀이하지 않는다. 비밀값 검사를 통과한 검색어는 검색 칸에 다시 채운다.
 func (s *server) addressSearchGet(w http.ResponseWriter, r *http.Request) {
 	a, found, err := s.loadAccount(r)
 	if err != nil {
@@ -171,8 +177,9 @@ func (s *server) addressSearchGet(w http.ResponseWriter, r *http.Request) {
 		s.renderAddrError(w, http.StatusBadRequest, a.ID, account.SecretMessage)
 		return
 	}
+	qIn := keepField(q, maxSearchRunes*4)
 	if q == "" || utf8.RuneCountInString(q) > maxSearchRunes {
-		s.renderAddrError(w, http.StatusBadRequest, a.ID, msgNotMyNetwork)
+		s.renderAddrErrorQ(w, http.StatusBadRequest, a.ID, msgNotMyNetwork, qIn)
 		return
 	}
 	cl, status, msg, err := s.nodeClient(ctx)
@@ -181,7 +188,7 @@ func (s *server) addressSearchGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cl == nil {
-		s.renderAddrError(w, status, a.ID, msg)
+		s.renderAddrErrorQ(w, status, a.ID, msg, qIn)
 		return
 	}
 	// 검색 한 번의 RPC가 기한 하나를 함께 쓴다. 기한이 끝나면 502로 그린다(6.1.2절).
@@ -193,7 +200,7 @@ func (s *server) addressSearchGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !valid {
-		s.renderAddrError(w, http.StatusBadRequest, a.ID, msgNotMyNetwork)
+		s.renderAddrErrorQ(w, http.StatusBadRequest, a.ID, msgNotMyNetwork, qIn)
 		return
 	}
 	if norm != "" {
@@ -201,7 +208,7 @@ func (s *server) addressSearchGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view := func(sv *searchView) {
-		s.render(w, http.StatusOK, "address_search", pageData{LoggedIn: true, Addr: &addrPage{ID: a.ID}, Search: sv})
+		s.render(w, http.StatusOK, "address_search", pageData{LoggedIn: true, Addr: &addrPage{ID: a.ID, Q: qIn}, Search: sv})
 	}
 	info, inTable, err := store.FindAddress(ctx, s.opts.DB, a.ID, q)
 	if err != nil {
@@ -230,7 +237,7 @@ func (s *server) addressSearchGet(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if len(list) != end-start+1 {
-				s.renderAddrError(w, http.StatusBadGateway, a.ID, msgDeriveCount)
+				s.renderAddrErrorQ(w, http.StatusBadGateway, a.ID, msgDeriveCount, qIn)
 				return
 			}
 			for i, got := range list {

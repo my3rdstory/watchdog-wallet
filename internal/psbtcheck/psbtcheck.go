@@ -94,11 +94,11 @@ func VerifyUnsignedPSBT(dec *corerpc.DecodedPSBT, exp Expect) error {
 			return fail("입력 순서", i)
 		}
 		d := dec.Inputs[i]
-		if d.HasNonWitnessUTXO {
-			return fail("non_witness_utxo", i)
-		}
 		if !d.HasWitnessUTXO {
 			return fail("witness_utxo 없음", i)
+		}
+		if d.HasNonWitnessUTXO && !prevTxMatches(d, in) {
+			return fail("non_witness_utxo", i)
 		}
 		if d.WitnessSats != in.Sats {
 			return fail("witness_utxo 금액", i)
@@ -163,4 +163,21 @@ func ScanRanges(windowEnd0, windowEnd1 int, refs []Ref) (r0, r1 int) {
 		}
 	}
 	return r0, r1
+}
+
+// prevTxMatches는 non_witness_utxo(앞 거래 전체)가 이 입력의 거래이고, 그 출력이 witness_utxo와 같은 금액과
+// scriptPubKey인지 본다. 코어는 앞 거래를 찾을 수 있으면(멤풀의 미확인 앞 거래 등) 이 항목을 함께 넣는다.
+// 하드월렛 가운데에는 세그윗 입력에도 앞 거래 전체를 바라는 것이 있어 지우지 않고 맞는지만 확인한다.
+func prevTxMatches(d corerpc.DecodedPSBTInput, in Input) bool {
+	t := d.NonWitnessTx
+	if t == nil || t.TxID != in.TxID {
+		return false
+	}
+	for _, o := range t.Vout {
+		if o.N == in.Vout {
+			return o.Sats == in.Sats && o.Sats == d.WitnessSats && o.SPKHex != "" &&
+				strings.EqualFold(o.SPKHex, d.WitnessScript.Hex) && o.Address == in.Address
+		}
+	}
+	return false
 }

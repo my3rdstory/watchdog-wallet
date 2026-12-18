@@ -20,14 +20,14 @@
 {{end}}</tbody>
 </table>
 </div>
-{{else}}<p>고른 UTXO가 없으면 쓸 수 있는 UTXO에서 자동으로 고른다.</p>{{end}}
+{{else}}<p>고른 UTXO가 없으면 쓸 수 있는 UTXO에서 자동으로 고른다. 확정 UTXO를 먼저 쓰고, 모자라면 내 거래가 돌려준 미확인 잔돈도 쓴다.</p>{{end}}
 <label>받는 주소
-<input type="text" name="to_address" value="" maxlength="100" autocomplete="off" spellcheck="false" required>
+<input type="text" name="to_address" value="{{.To}}" maxlength="100" autocomplete="off" spellcheck="false" required>
 </label>
 <label>금액(sats)
-<input type="text" name="amount_sats" value="" inputmode="numeric" autocomplete="off">
+<input type="text" name="amount_sats" value="{{.Amount}}" inputmode="numeric" autocomplete="off">
 </label>
-<label><input type="checkbox" name="send_max" value="1"> 전부 보내기(수수료를 뺀 전액, 금액 칸은 무시한다)</label>
+<label><input type="checkbox" name="send_max" value="1"{{if .SendMax}} checked{{end}}> 전부 보내기(수수료를 뺀 전액, 금액 칸은 무시한다)</label>
 <label>수수료율(sat/vB)
 <input type="text" name="fee_rate_sat_vb" value="{{.Rate}}" inputmode="decimal" autocomplete="off">
 </label>
@@ -35,12 +35,12 @@
 <button type="submit">초안 만들기</button>
 </form>
 {{end}}
-<h2>초안</h2>
+<div class="panel__head"><h2>초안</h2><a href="/send/drafts?account={{.AccountID}}">초안 목록</a></div>
 <div class="table-scroll">
 <table>
-<thead><tr><th>번호</th><th>종류</th><th>상태</th><th>수수료</th><th>만든 시각</th><th></th></tr></thead>
+<thead><tr><th>번호</th><th>종류</th><th>상태</th><th>수수료</th><th>만든 시각</th><th></th><th></th></tr></thead>
 <tbody>
-{{range .Drafts}}<tr data-draft-id="{{.ID}}" data-draft-status="{{.Status}}"><td>{{.ID}}</td><td>{{.Kind}}</td><td>{{.StatusText}}</td><td>{{template "amount" .Fee}}</td><td>{{.Created}}</td><td><a href="/send/drafts/{{.ID}}">열기</a></td></tr>
+{{range .Drafts}}<tr data-draft-id="{{.ID}}" data-draft-status="{{.Status}}"><td>{{.ID}}</td><td>{{.Kind}}</td><td>{{.StatusText}}</td><td>{{template "amount" .Fee}}</td><td>{{.Created}}</td><td><a href="/send/drafts/{{.ID}}">열기</a></td><td>{{if .CanDelete}}<form method="post" action="/send/drafts/{{.ID}}/delete" class="inline-form" data-confirm="초안 {{.ID}}을 지운다. {{if eq .Status "broadcast"}}전파한 거래는 그대로 두고 기록만 지운다.{{else}}잡았던 UTXO와 주소가 풀린다.{{end}} 계속하겠는가?"><button type="submit" class="secondary btn-sm">지우기</button></form>{{end}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>

@@ -20,9 +20,9 @@ import (
 const (
 	msgSendAccountBad = "account는 계정 번호(정수)로 넣는다."
 	msgUTXOBad        = "utxo는 거래 ID(소문자 16진수 64자):출력 번호 꼴로 넣는다. 같은 UTXO를 두 번 넣지 않는다."
-	msgUTXONotUsable  = "고른 UTXO 가운데 쓸 수 없는 것이 있다(미확인, 쓰는 중, 다른 초안이 잡음)"
+	msgUTXONotUsable  = "고른 UTXO 가운데 쓸 수 없는 것이 있다(남이 보낸 미확인 출력, 쓰는 중, 다른 초안이 잡음)"
 	msgDraftConflict  = "다른 초안이 같은 UTXO를 잡았다. 다시 만든다"
-	msgDraftBroadcast = "전파한 초안은 지울 수 없다"
+	msgDraftBroadcast = "전파한 초안은 동기화가 그 거래를 거래 목록에 잡은 뒤에 지울 수 있다"
 	msgDraftNone      = "초안이 없다"
 	msgPSBTTooBig     = "PSBT가 너무 커서 여러 장 QR로 나눌 수 없다"
 	msgNoSuggestion   = "노드에서 수수료율을 받지 못했다. 직접 넣는다"
@@ -41,16 +41,42 @@ type sendView struct {
 	Source    string
 	UTXOs     []string // 고른 UTXO(txid:vout)
 	Drafts    []draftRow
+	To        string // 오류로 다시 그릴 때 넣었던 받는 주소
+	Amount    string // 오류로 다시 그릴 때 넣었던 금액
+	SendMax   bool   // 오류로 다시 그릴 때 «전부 보내기»를 골랐는지
+}
+
+// sendInput은 비밀값 검사를 통과한 전송 폼 입력이다. 오류로 다시 그릴 때 칸에 그대로 채운다.
+type sendInput struct {
+	To, Amount, Rate string
+	SendMax          bool
+}
+
+// formFlag는 체크 칸 값이 켜짐인지 본다(빈 값, 0, false, off는 꺼짐).
+func formFlag(vs []string) bool {
+	on := false
+	for _, v := range vs {
+		switch strings.ToLower(v) {
+		case "", "0", "false", "off":
+		default:
+			on = true
+		}
+	}
+	return on
 }
 
 // draftRow는 전송 화면의 초안 목록 한 줄이다.
 type draftRow struct {
-	ID         int64
-	Kind       string
-	Status     string
-	StatusText string
-	Fee        amount
-	Created    string
+	ID           int64
+	AccountID    int64
+	Label        string // 계정 이름(초안 목록 화면)
+	Kind         string
+	Status       string
+	StatusText   string
+	Fee          amount
+	Created      string
+	CanDelete    bool
+	UnconfInputs int
 }
 
 // draftView는 초안 화면의 값이다.
@@ -75,14 +101,19 @@ type draftView struct {
 	SingleQR  bool
 	BBQrCount int
 	FrameMS   int
-	Signed    bool // 상태가 signed
-	CanImport bool // 상태가 broadcast가 아니다
+	Signed    bool   // 상태가 signed
+	CanImport bool   // 상태가 broadcast가 아니다
+	Payload   string // 오류로 다시 그릴 때 서명본 칸에 다시 채울 글(비밀값 검사를 통과한 것만)
 	// testmempoolaccept의 가상 크기와 수수료(메모리에 있고 현재 txid와 맞을 때만), 이미 전파된 거래 표시
 	HasAccept    bool
 	AcceptVsize  int64
 	AcceptFee    amount
 	Already      bool
 	CanBroadcast bool // 상태가 signed
+	ImportTried  bool // 이 화면이 서명본 들여오기 실패로 다시 그린 것이다
+	CanDelete    bool // 지우기 단추를 보인다(전파한 초안은 동기화가 거래를 잡은 뒤)
+	UnconfInputs int  // 입력 가운데 아직 미확인인 내 잔돈의 수
+	Steps        []draftStep
 	Compare      compareView
 }
 
@@ -209,14 +240,18 @@ func (s *server) sendDrafts(ctx context.Context, accountID int64) ([]draftRow, e
 	}
 	rows := make([]draftRow, 0, len(list))
 	for _, d := range list {
-		rows = append(rows, draftRow{ID: d.ID, Kind: kindText(d.Kind), Status: d.Status, StatusText: statusText(d.Status),
-			Fee: btcAndSats(d.FeeSats), Created: localTime(&d.CreatedAt)})
+		rows = append(rows, toDraftRow(d, ""))
 	}
 	return rows, nil
 }
 
 // renderSend는 전송 화면을 status로 그린다. a가 nil이면 계정을 모르는 화면이다.
 func (s *server) renderSend(w http.ResponseWriter, ctx context.Context, status int, a *store.Account, utxos []store.Outpoint, sug *send.Suggestion, msg string) {
+	s.renderSendIn(w, ctx, status, a, utxos, sug, msg, nil)
+}
+
+// renderSendIn은 renderSend에 넣었던 값(in)을 칸에 다시 채운다.
+func (s *server) renderSendIn(w http.ResponseWriter, ctx context.Context, status int, a *store.Account, utxos []store.Outpoint, sug *send.Suggestion, msg string, in *sendInput) {
 	v := &sendView{NoAccount: a == nil}
 	if a != nil {
 		v.AccountID, v.Label = a.ID, a.Label
@@ -237,6 +272,9 @@ func (s *server) renderSend(w http.ResponseWriter, ctx context.Context, status i
 	}
 	if sug != nil {
 		v.Rate, v.Source, v.Message = sug.RateString(), sug.Source, sug.Message
+	}
+	if in != nil {
+		v.To, v.Amount, v.SendMax, v.Rate = in.To, in.Amount, in.SendMax, in.Rate
 	}
 	s.render(w, status, "send", pageData{LoggedIn: true, Error: msg, Send: v})
 }
@@ -318,10 +356,14 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 비밀값 검사를 통과한 입력은 오류로 다시 그릴 때 칸에 그대로 채운다.
+	in := &sendInput{To: keepField(form.Get("to_address"), 200), Amount: keepField(form.Get("amount_sats"), 64),
+		Rate: keepField(form.Get("fee_rate_sat_vb"), 64), SendMax: formFlag(form["send_max"])}
+
 	// 2. 계정
 	id, ok := parseAccountID(form.Get("account_id"))
 	if !ok {
-		s.renderSend(w, ctx, http.StatusBadRequest, nil, nil, nil, msgSendAccountBad)
+		s.renderSendIn(w, ctx, http.StatusBadRequest, nil, nil, nil, msgSendAccountBad, in)
 		return
 	}
 	a, err := store.GetAccount(ctx, s.opts.DB, id)
@@ -334,29 +376,20 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canSend(a) {
-		s.renderSend(w, ctx, http.StatusBadRequest, &a, nil, nil, send.ErrUnsupportedAcc.Error())
+		s.renderSendIn(w, ctx, http.StatusBadRequest, &a, nil, nil, send.ErrUnsupportedAcc.Error(), in)
 		return
 	}
 
 	// 3. 금액, 수수료율, utxo
 	bad := func(msg string, utxos []store.Outpoint) {
-		s.renderSend(w, ctx, http.StatusBadRequest, &a, utxos, nil, msg)
+		s.renderSendIn(w, ctx, http.StatusBadRequest, &a, utxos, nil, msg, in)
 	}
 	utxos, ok := parseOutpoints(form["utxo"])
 	if !ok {
 		bad(msgUTXOBad, nil)
 		return
 	}
-	sendMax := false
-	if vs, has := form["send_max"]; has {
-		for _, v := range vs {
-			switch strings.ToLower(v) {
-			case "", "0", "false", "off":
-			default:
-				sendMax = true
-			}
-		}
-	}
+	sendMax := formFlag(form["send_max"])
 	var amountSats int64
 	if !sendMax {
 		if amountSats, err = send.ParseAmount(form.Get("amount_sats")); err != nil {
@@ -386,13 +419,13 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cl == nil {
-		s.renderSend(w, ctx, status, &a, utxos, nil, msg)
+		s.renderSendIn(w, ctx, status, &a, utxos, nil, msg, in)
 		return
 	}
 	rctx, cancel := context.WithTimeout(ctx, s.rpcCheck)
 	defer cancel()
 	q := s.newDraftReq(w, r, ctx, rctx, a, utxos, cl, func(status int, msg string) {
-		s.renderSend(w, ctx, status, &a, utxos, nil, msg)
+		s.renderSendIn(w, ctx, status, &a, utxos, nil, msg, in)
 	})
 	fail := q.fail
 
@@ -516,7 +549,7 @@ func (s *server) draftPost(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if len(list) != 1 || list[0] == "" {
-				s.renderSend(w, ctx, http.StatusBadGateway, &a, utxos, nil, msgDeriveCount)
+				s.renderSendIn(w, ctx, http.StatusBadGateway, &a, utxos, nil, msgDeriveCount, in)
 				return
 			}
 			addr = list[0]
@@ -586,6 +619,7 @@ func (s *server) buildDraftView(ctx context.Context, d store.Draft) (*draftView,
 		}
 	}
 	v.CanBroadcast = d.Status == store.DraftStatusSigned
+	v.CanDelete, v.UnconfInputs = draftDeletable(d), d.UnconfInputs
 	if d.BroadcastAt != nil {
 		v.BroadcastAt = localTime(d.BroadcastAt)
 	}
@@ -593,6 +627,15 @@ func (s *server) buildDraftView(ctx context.Context, d store.Draft) (*draftView,
 }
 
 func (s *server) renderDraft(w http.ResponseWriter, ctx context.Context, status int, d store.Draft, msg string) {
+	s.drawDraft(w, ctx, status, d, msg, "", false)
+}
+
+// renderDraftIn은 서명본 들여오기가 실패했을 때 서명본 칸에 payload를 다시 채워 초안 화면을 그린다.
+func (s *server) renderDraftIn(w http.ResponseWriter, ctx context.Context, status int, d store.Draft, msg, payload string) {
+	s.drawDraft(w, ctx, status, d, msg, payload, true)
+}
+
+func (s *server) drawDraft(w http.ResponseWriter, ctx context.Context, status int, d store.Draft, msg, payload string, tried bool) {
 	v, err := s.buildDraftView(ctx, d)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -602,6 +645,9 @@ func (s *server) renderDraft(w http.ResponseWriter, ctx context.Context, status 
 		s.serverError(w, "초안 화면을 만들지 못했다", err)
 		return
 	}
+	v.Payload = payload
+	v.ImportTried = tried && msg != ""
+	v.Steps = draftSteps(v.Status, v.ImportTried)
 	s.render(w, status, "draft", pageData{LoggedIn: true, Error: msg, Draft: v})
 }
 
@@ -631,7 +677,7 @@ func (s *server) draftDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !limitBody(w, r, defaultBodyLimit) {
+	if !s.parseForm(w, r, defaultBodyLimit, "drafts", true) {
 		return
 	}
 	ctx := r.Context()
@@ -659,7 +705,7 @@ func (s *server) draftDelete(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "초안을 지우지 못했다", err)
 		return
 	}
-	http.Redirect(w, r, "/send?account="+strconv.FormatInt(acct, 10), http.StatusSeeOther)
+	http.Redirect(w, r, draftDeleteNext(r, acct), http.StatusSeeOther)
 }
 
 // ---- JSON API ----

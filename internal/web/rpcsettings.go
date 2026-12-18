@@ -50,7 +50,7 @@ func (s *server) loadRPCForm(r *http.Request) (*rpcForm, error) {
 	return f, nil
 }
 
-// renderSettings는 설정 화면을 그린다. RPC 폼은 늘 저장한 값으로 채운다.
+// renderSettings는 설정 화면을 그린다. RPC와 Tor 폼은 저장한 값으로 채우고, 오류로 다시 그리면 넣었던 값(비밀번호 칸 빼고)으로 채운다.
 func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status int, d pageData) {
 	f, err := s.loadRPCForm(r)
 	if err != nil {
@@ -59,6 +59,10 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 	}
 	if d.BlankRPC {
 		f = &rpcForm{DefaultPort: f.DefaultPort, HasPassword: f.HasPassword}
+	} else if d.RPCIn != nil {
+		in := *d.RPCIn
+		in.DefaultPort, in.HasPassword = f.DefaultPort, f.HasPassword
+		f = &in
 	}
 	d.RPC = f
 	tv, err := s.loadTorView(r)
@@ -68,6 +72,8 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 	}
 	if d.BlankTor {
 		tv.Enabled, tv.OnionHost = false, ""
+	} else if d.TorIn != nil {
+		tv.Enabled, tv.OnionHost = d.TorIn.Enabled, d.TorIn.OnionHost
 	}
 	d.Tor = tv
 	d.Access = s.accessInfo()
@@ -92,8 +98,12 @@ func (s *server) rpcPost(w http.ResponseWriter, r *http.Request) {
 	if !s.parseForm(w, r, defaultBodyLimit, "settings", true) {
 		return
 	}
+	// 넣은 값은 오류로 다시 그릴 때 칸에 그대로 채운다(비밀번호 칸은 빼고). 비밀값 검사에 걸리면 BlankRPC가 앞선다.
+	in := &rpcForm{Host: keepField(r.PostForm.Get("host"), 64), Port: keepField(r.PostForm.Get("port"), 16),
+		AuthMode: keepField(r.PostForm.Get("auth_mode"), 16), Username: keepField(r.PostForm.Get("username"), 256),
+		CookieFile: keepField(r.PostForm.Get("cookie_file"), 1024)}
 	bad := func(status int, msg string) {
-		s.renderSettings(w, r, status, pageData{LoggedIn: true, Error: msg, ErrorForm: "rpc"})
+		s.renderSettings(w, r, status, pageData{LoggedIn: true, Error: msg, ErrorForm: "rpc", RPCIn: in})
 	}
 	// 6.4.4절: 비밀번호 칸을 뺀 모든 글자 칸을 다른 검사보다 먼저 본다. 값은 어디에도 남기지 않는다.
 	for k, vs := range r.PostForm {

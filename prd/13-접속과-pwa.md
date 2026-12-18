@@ -91,7 +91,7 @@ HiddenServicePort 80 127.0.0.1:8780
 }
 ```
 
-- 아이콘은 저자가 만든 그림 파일 넷이고, 스타터 키트와 공개 저장소의 `web/static/icons/`에 들어 있다. 만드는 사람(에이전트 포함)은 아이콘을 새로 그리거나 바꾸지 않고 그대로 쓴다.
+- 아이콘은 저자가 만든 그림 파일 다섯이고, 스타터 키트와 공개 저장소의 `web/static/icons/`에 들어 있다. 비트코인 주황 사각형 안에 흰 와치독 머리(눈과 코는 뚫어 주황이 보인다)를 그린 같은 그림이다. 만드는 사람(에이전트 포함)은 아이콘을 새로 그리거나 바꾸지 않고 그대로 쓴다.
 
 | 파일 | 크기 | 쓰는 곳 |
 |---|---|---|
@@ -99,15 +99,16 @@ HiddenServicePort 80 127.0.0.1:8780
 | `icon-512.png` | 512×512 | manifest(`purpose: any`) |
 | `icon-maskable-512.png` | 512×512 | manifest(`purpose: maskable`) |
 | `apple-touch-icon-180.png` | 180×180 | iPhone 홈 화면(`apple-touch-icon` 링크). manifest에는 넣지 않는다 |
+| `watchdog.svg` | 벡터 | 브라우저 탭 아이콘(`<link rel="icon" type="image/svg+xml">`), `Content-Type: image/svg+xml`. 머리글의 로고 사각형도 같은 머리 모양을 인라인 SVG로 쓴다 |
 
-- 기본 템플릿에 `<link rel="manifest" href="/manifest.webmanifest">`, `<meta name="theme-color">`, `<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon-180.png">`를 둔다.
+- 기본 템플릿에 `<link rel="manifest" href="/manifest.webmanifest">`, `<meta name="theme-color">`, `<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon-180.png">`, `<link rel="icon" href="/static/icons/watchdog.svg" type="image/svg+xml">`를 둔다.
 - 휴대전화에 설치하는 일은 사람이 브라우저 메뉴로 한다. 와치독 월렛 화면에 설치 단추나 설치 안내 문구를 두지 않는다 (확인 필요: Android Chrome과 iOS Safari에서 이 manifest로 홈 화면 설치 메뉴가 뜨는지와 그 메뉴 이름. `prd/90`의 확인 21번).
 
 #### 6.11.2 서비스 워커
 
 - `GET /sw.js`, `Content-Type: text/javascript; charset=utf-8`, `Cache-Control: no-cache`. `app.js`가 `navigator.serviceWorker.register("/sw.js", {scope: "/"})`로 등록한다. 등록이 실패해도(HTTPS가 아닌 주소) 화면은 그대로 동작한다.
 - 캐시 이름: `watchdog-static-v<판 번호>`. 정적 파일을 바꾸면 판 번호를 올린다. `activate`에서 이름이 다른 캐시를 지운다.
-- 설치할 때 미리 캐시하는 것: `/offline.html`, `/manifest.webmanifest`, `/static/css/app.css`, `/static/js/app.js`, `/static/js/qr-scan.js`, `/static/js/bbqr-player.js`, `/static/vendor/htmx.min.js`, `/static/vendor/pico.min.css`, `/static/vendor/qr-decode.min.js`, `/static/icons/` 아래 PNG 넷(`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon-180.png`).
+- 설치할 때 미리 캐시하는 것: `/offline.html`, `/manifest.webmanifest`, `/static/css/app.css`, `/static/js/app.js`, `/static/js/unit.js`, `/static/js/qr-scan.js`, `/static/js/bbqr-player.js`, `/static/vendor/htmx.min.js`, `/static/vendor/pico.min.css`, `/static/vendor/qr-decode.min.js`, `/static/icons/` 아래 PNG 넷(`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon-180.png`)과 `watchdog.svg`.
 - 미리 캐시하는 목록의 경로는 모두 저장소에 있고 200으로 열려야 한다. 없는 파일이 하나라도 있으면 `cache.addAll`이 실패해 서비스 워커가 설치되지 않는다.
 - `fetch` 처리:
   - GET이 아니면 건드리지 않는다.

@@ -4,10 +4,10 @@
 <p>키 출처는 아래 두 칸에 넣거나, xpub 칸 앞에 <code>[지문/경로]</code> 꼴로 붙여도 된다.</p>
 {{if .NoRPC}}{{if not .Error}}<p>먼저 설정에서 RPC를 저장한다.</p>{{end}}<p><a href="/settings">설정</a>에서 RPC 접속 정보를 저장한다.</p>{{end}}
 {{if .Error}}<div id="form-error" role="alert">{{.Error}}</div>{{end}}
-{{$st := ""}}{{with .AcctForm}}{{$st = .ScriptType}}{{end}}
-<form method="post" action="/accounts" autocomplete="off">
+{{$f := .AcctForm}}{{$st := $f.ScriptType}}
+<form method="post" action="/accounts" autocomplete="off" data-coin="{{$f.Coin}}">
 <label>이름
-<input type="text" name="label" value="{{with .AcctForm}}{{.Label}}{{end}}" maxlength="60" autocomplete="off" spellcheck="false" required>
+<input type="text" name="label" value="{{$f.Label}}" maxlength="60" autocomplete="off" spellcheck="false" required>
 </label>
 <label>주소 종류
 <select name="script_type">
@@ -17,13 +17,14 @@
 </select>
 </label>
 <label>확장 공개 키
-<input type="text" name="xpub" value="" autocomplete="off" spellcheck="false" required>
+<input type="text" name="xpub" value="{{$f.XPub}}" autocomplete="off" spellcheck="false" required>
 </label>
 <label>마스터 지문(16진수 8자)
-<input type="text" name="fingerprint" value="" autocomplete="off" spellcheck="false" maxlength="8">
+<input type="text" name="fingerprint" value="{{$f.Fingerprint}}" autocomplete="off" spellcheck="false" maxlength="8">
 </label>
 <label>파생 경로
-<input type="text" name="path" value="" autocomplete="off" spellcheck="false" placeholder="84h/1h/0h">
+<input type="text" name="path" value="{{$f.Path}}" autocomplete="off" spellcheck="false" placeholder="84h/{{$f.Coin}}h/0h">
+<small>주소 종류와 네트워크에 맞춘 0번 계정 경로가 기본으로 들어 있다. 하드월렛이 다른 경로를 쓰면 고친다.</small>
 </label>
 <button type="submit">계정 등록</button>
 </form>

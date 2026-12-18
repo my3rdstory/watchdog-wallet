@@ -223,8 +223,8 @@ func TestSignedIncomplete400(t *testing.T) {
 	if e.countCalls("decoderawtransaction") != 0 {
 		t.Fatal("미완결인데 decoderawtransaction을 불렀다")
 	}
-	if strings.Contains(body, payload) {
-		t.Fatal("넣은 글을 되풀이했다")
+	if !echoOnlyInField(body, payload) || !strings.Contains(body, payload) {
+		t.Fatal("넣은 글이 서명본 칸 밖에 있거나 칸에 다시 채워지지 않았다")
 	}
 }
 
@@ -243,8 +243,8 @@ func TestSignedDifferentTx400(t *testing.T) {
 		wantStatus(t, name, r, 400)
 		wantErrDiv(t, name, body, "서명본이 이 초안과 다른 거래다")
 		e.wantUnchanged(t, id, name)
-		if strings.Contains(body, payload) {
-			t.Fatal("넣은 글을 되풀이했다")
+		if !echoOnlyInField(body, payload) {
+			t.Fatal("넣은 글을 서명본 칸 밖에 되풀이했다")
 		}
 	}
 }
@@ -255,11 +255,11 @@ func TestSignedBadFormat400AndNoEcho(t *testing.T) {
 	r, body := e.postSigned(id, "hello-unique-marker")
 	wantStatus(t, "hello", r, 400)
 	wantErrDiv(t, "hello", body, "PSBT나 원시 거래 형식이 아니다")
-	if strings.Contains(body, "hello-unique-marker") || strings.Contains(e.logs.String(), "hello-unique-marker") {
-		t.Fatal("넣은 글이 남았다")
+	if !echoOnlyInField(body, "hello-unique-marker") || strings.Contains(e.logs.String(), "hello-unique-marker") {
+		t.Fatal("넣은 글이 서명본 칸 밖이나 로그에 남았다")
 	}
-	if strings.Contains(body, "<textarea name=\"payload\" id=\"signed-payload\" class=\"psbt-text\" rows=\"6\"></textarea>") == false {
-		t.Fatal("payload 글상자가 비어 있지 않다")
+	if !strings.Contains(body, "<textarea name=\"payload\" id=\"signed-payload\" class=\"psbt-text\" rows=\"6\">hello-unique-marker</textarea>") {
+		t.Fatal("payload 글상자에 넣은 글이 다시 채워지지 않았다")
 	}
 	r, body = e.postSigned(id, "")
 	wantStatus(t, "빈 입력", r, 400)

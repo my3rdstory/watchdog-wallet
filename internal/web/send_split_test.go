@@ -100,7 +100,7 @@ func TestSplitBadInputs400(t *testing.T) {
 			t.Fatalf("%s: %d", c.what, code)
 		}
 		wantErrDiv(t, c.what, body, c.msg)
-		if strings.Contains(body, "9999") && c.what == "unit 작음" {
+		if !echoOnlyInField(body, "9999") && c.what == "unit 작음" {
 			t.Fatalf("%s: 입력값을 되풀이했다", c.what)
 		}
 	}

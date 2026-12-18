@@ -1,26 +1,7 @@
 {{define "content"}}
+{{template "account_head" $.Head}}
 {{with .Acct}}
-<div class="page-head">
-<div><p class="panel__label">계정 · {{.ScriptName}}</p><h1>{{.Label}}</h1></div>
-<div class="page-head__actions">
-{{if .CanSend}}<a href="/send?account={{.ID}}" role="button">보내기</a>{{end}}
-<form method="post" action="/accounts/{{.ID}}/sync"><button type="submit" class="secondary">동기화</button></form>
-<form method="post" action="/accounts/{{.ID}}/sync/cancel"><button type="submit" class="secondary">취소</button></form>
-</div>
-</div>
-{{if $.Stale}}<p class="notice">노드에 연결하지 못해 최신이 아닐 수 있다.</p>{{end}}
-<div class="subnav"><a href="/accounts/{{.ID}}/transactions">거래 목록</a> <a href="/accounts/{{.ID}}/utxos">UTXO 목록</a> <a href="/accounts/{{.ID}}/addresses?branch=0">입금 주소 목록</a> <a href="/accounts/{{.ID}}/addresses?branch=1">잔돈 주소 목록</a> <a href="/accounts/{{.ID}}/utxos/check?kind=reused">주소 재사용 점검</a> <a href="/accounts/{{.ID}}/utxos/check?kind=below-1000000">0.01 BTC 미만 점검</a> <a href="/accounts/{{.ID}}/utxos/check?kind=below-500000">0.005 BTC 미만 점검</a></div>
-{{if .Recollecting}}<p class="notice">다시 수집 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
-{{if not .FirstSynced}}<p class="notice">첫 동기화 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
-<div class="table-scroll">
-<table class="balance-table">
-<tbody>
-<tr><th scope="row">확정</th><td>{{template "amount" .Confirmed}}</td></tr>
-<tr><th scope="row">미확인</th><td>{{template "amount" .Unconfirmed}}</td></tr>
-<tr><th scope="row">합계</th><td>{{template "amount" .Total}}</td></tr>
-</tbody>
-</table>
-</div>
+<div class="subnav"><span class="subnav__label">UTXO 점검</span> <a href="/accounts/{{.ID}}/utxos/check?kind=reused">주소 재사용 점검</a> <a href="/accounts/{{.ID}}/utxos/check?kind=below-1000000">0.01 BTC 미만 점검</a> <a href="/accounts/{{.ID}}/utxos/check?kind=below-500000">0.005 BTC 미만 점검</a></div>
 <div class="split">
 <section>
 <h2>계정 정보</h2>

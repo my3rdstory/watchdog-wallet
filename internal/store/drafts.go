@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -26,7 +27,11 @@ type Outpoint struct {
 	Vout int
 }
 
-// SpendableUTXO는 6.7.2절을 만족하는 출력이다. 확정됐으므로 BlockHeight가 늘 있다.
+// UnconfirmedHeight는 미확인 출력의 BlockHeight 자리에 두는 값이다. 높이 오름차순으로 줄 세우면 맨 뒤로 간다.
+const UnconfirmedHeight = math.MaxInt64
+
+// SpendableUTXO는 6.7.2절을 만족하는 출력이다. 미확인(내 거래가 돌려준 잔돈)이면 Unconfirmed가 참이고
+// BlockHeight는 UnconfirmedHeight다.
 type SpendableUTXO struct {
 	TxID          string
 	Vout          int
@@ -34,12 +39,16 @@ type SpendableUTXO struct {
 	Address       string
 	Branch, Index int
 	BlockHeight   int64
+	Unconfirmed   bool
 }
 
 // spendableCond는 utxos u에 붙이는 6.7.2절 조건이다. 인자는 없다.
 // draftLock이 참이면 «active = 1인 draft_inputs 행이 없다» 조건을 포함한다.
 func spendableCond(draftLock bool) string {
-	c := `u.block_height IS NOT NULL
+	// 확정 출력이거나, 이 계정의 출력을 쓴 거래(내 거래)가 만든 미확인 출력이다.
+	// 남이 보낸 미확인 출력은 보낸 쪽이 바꿔치기할 수 있어 쓰지 않는다.
+	c := `(u.block_height IS NOT NULL
+  OR EXISTS (SELECT 1 FROM spends os WHERE os.account_id = u.account_id AND os.spend_txid = u.txid))
 AND NOT EXISTS (SELECT 1 FROM spends s WHERE s.account_id = u.account_id AND s.prev_txid = u.txid AND s.prev_vout = u.vout)
 AND NOT EXISTS (SELECT 1 FROM draft_inputs bi JOIN drafts bd ON bd.id = bi.draft_id
   WHERE bd.status = 'broadcast' AND bi.account_id = u.account_id AND bi.txid = u.txid AND bi.vout = u.vout
@@ -51,8 +60,8 @@ AND NOT EXISTS (SELECT 1 FROM draft_inputs li WHERE li.account_id = u.account_id
 	return c
 }
 
-// SpendableUTXOs는 계정의 쓸 수 있는 UTXO를 자동 선택 순서(block_height 오름차순, 금액 내림차순,
-// txid, vout 오름차순)로 돌려준다(PRD 6.7.2, 6.7.3절).
+// SpendableUTXOs는 계정의 쓸 수 있는 UTXO를 자동 선택 순서(확정 먼저, block_height 오름차순, 금액 내림차순,
+// txid, vout 오름차순. 미확인은 맨 뒤)로 돌려준다(PRD 6.7.2, 6.7.3절).
 func SpendableUTXOs(ctx context.Context, db *sql.DB, accountID int64) ([]SpendableUTXO, error) {
 	return spendableUTXOs(ctx, db, accountID)
 }
@@ -60,7 +69,7 @@ func SpendableUTXOs(ctx context.Context, db *sql.DB, accountID int64) ([]Spendab
 func spendableUTXOs(ctx context.Context, q queryer, accountID int64) ([]SpendableUTXO, error) {
 	rows, err := q.QueryContext(ctx, `SELECT u.txid, u.vout, u.value_sats, u.address, u.branch, u.idx, u.block_height
 FROM utxos u WHERE u.account_id = ? AND `+spendableCond(true)+`
-ORDER BY u.block_height, u.value_sats DESC, u.txid, u.vout`, accountID)
+ORDER BY (u.block_height IS NULL), u.block_height, u.value_sats DESC, u.txid, u.vout`, accountID)
 	if err != nil {
 		return nil, fmt.Errorf("쓸 수 있는 UTXO를 읽지 못했다: %w", err)
 	}
@@ -68,8 +77,13 @@ ORDER BY u.block_height, u.value_sats DESC, u.txid, u.vout`, accountID)
 	out := []SpendableUTXO{}
 	for rows.Next() {
 		var u SpendableUTXO
-		if err := rows.Scan(&u.TxID, &u.Vout, &u.ValueSats, &u.Address, &u.Branch, &u.Index, &u.BlockHeight); err != nil {
+		var h sql.NullInt64
+		if err := rows.Scan(&u.TxID, &u.Vout, &u.ValueSats, &u.Address, &u.Branch, &u.Index, &h); err != nil {
 			return nil, fmt.Errorf("쓸 수 있는 UTXO를 읽지 못했다: %w", err)
+		}
+		u.BlockHeight, u.Unconfirmed = h.Int64, !h.Valid
+		if u.Unconfirmed {
+			u.BlockHeight = UnconfirmedHeight
 		}
 		out = append(out, u)
 	}
@@ -283,6 +297,8 @@ type Draft struct {
 	CreatedAt     string
 	UpdatedAt     string
 	BroadcastAt   *string
+	TxSeen        bool // 동기화가 txid를 그 계정의 거래 묶음으로 잡았다
+	UnconfInputs  int  // 입력 가운데 아직 미확인인 출력(내 잔돈)의 수
 	Inputs        []DraftInput
 	Outputs       []DraftOutput
 }
@@ -398,7 +414,10 @@ VALUES(?, ?, ?, ?, ?, ?, ?)`, id, o.N, o.Address, o.ValueSats, o.Role, nullInt(o
 }
 
 const draftSelect = `SELECT d.id, d.account_id, d.kind, d.status, d.fee_rate_x10, d.vsize_estimate, d.fee_sats,
-  d.unsigned_psbt, d.single_qr, d.signed_tx_hex, d.txid, d.created_at, d.updated_at, d.broadcast_at
+  d.unsigned_psbt, d.single_qr, d.signed_tx_hex, d.txid, d.created_at, d.updated_at, d.broadcast_at,
+  EXISTS (SELECT 1 FROM transactions tt WHERE tt.account_id = d.account_id AND tt.txid = d.txid),
+  (SELECT count(*) FROM draft_inputs ui JOIN utxos uu ON uu.account_id = ui.account_id AND uu.txid = ui.txid AND uu.vout = ui.vout
+    WHERE ui.draft_id = d.id AND uu.block_height IS NULL)
 FROM drafts d JOIN accounts a ON a.id = d.account_id AND a.deleting = 0
 `
 
@@ -410,7 +429,7 @@ func scanDraft(rows *sql.Rows) ([]Draft, error) {
 		var psbt, hex, txid, bat sql.NullString
 		var sq int
 		if err := rows.Scan(&d.ID, &d.AccountID, &d.Kind, &d.Status, &d.FeeRateX10, &d.VsizeEstimate, &d.FeeSats,
-			&psbt, &sq, &hex, &txid, &d.CreatedAt, &d.UpdatedAt, &bat); err != nil {
+			&psbt, &sq, &hex, &txid, &d.CreatedAt, &d.UpdatedAt, &bat, &d.TxSeen, &d.UnconfInputs); err != nil {
 			return nil, fmt.Errorf("초안을 읽지 못했다: %w", err)
 		}
 		d.SingleQR = sq == 1
@@ -527,9 +546,21 @@ func ListDrafts(ctx context.Context, db *sql.DB, accountID int64, limit int) ([]
 	return readDrafts(ctx, db, q, args...)
 }
 
+// ListAllDrafts는 지우는 중이 아닌 모든 계정의 초안을 새것부터 limit개(<= 0이면 전부) 돌려준다.
+func ListAllDrafts(ctx context.Context, db *sql.DB, limit int) ([]Draft, error) {
+	q := draftSelect + `ORDER BY d.id DESC`
+	args := []any{}
+	if limit > 0 {
+		q += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	return readDrafts(ctx, db, q, args...)
+}
+
 // DeleteDraft는 초안을 지우고 그 계정 번호를 돌려준다(PRD 6.7.5절). draft_inputs와 draft_outputs는
 // ON DELETE CASCADE로 함께 지워져 잡았던 UTXO와 잔돈 주소가 풀린다.
-// 없거나 계정이 지우는 중이면 ErrDraftNotFound, 전파한 초안이면 ErrDraftBroadcast다.
+// 전파한 초안은 동기화가 그 거래를 거래 묶음으로 잡은 뒤에만 지운다(기록만 지운다. 거래는 이미 퍼졌다).
+// 없거나 계정이 지우는 중이면 ErrDraftNotFound, 아직 잡지 못한 전파 초안이면 ErrDraftBroadcast다.
 func DeleteDraft(ctx context.Context, db *sql.DB, id int64) (int64, error) {
 	wrap := func(err error) error { return fmt.Errorf("초안을 지우지 못했다: %w", err) }
 	tx, err := db.BeginTx(ctx, nil)
@@ -539,18 +570,21 @@ func DeleteDraft(ctx context.Context, db *sql.DB, id int64) (int64, error) {
 	defer tx.Rollback()
 	var accountID int64
 	var status string
-	err = tx.QueryRowContext(ctx, `SELECT d.account_id, d.status FROM drafts d JOIN accounts a ON a.id = d.account_id AND a.deleting = 0
-WHERE d.id = ?`, id).Scan(&accountID, &status)
+	var seen bool
+	err = tx.QueryRowContext(ctx, `SELECT d.account_id, d.status,
+  EXISTS (SELECT 1 FROM transactions t WHERE t.account_id = d.account_id AND t.txid = d.txid)
+FROM drafts d JOIN accounts a ON a.id = d.account_id AND a.deleting = 0
+WHERE d.id = ?`, id).Scan(&accountID, &status, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrDraftNotFound
 	}
 	if err != nil {
 		return 0, wrap(err)
 	}
-	if status == DraftStatusBroadcast {
+	if status == DraftStatusBroadcast && !seen {
 		return 0, ErrDraftBroadcast
 	}
-	if err := execOne(ctx, tx, `DELETE FROM drafts WHERE id = ? AND status <> 'broadcast'`, id); err != nil {
+	if err := execOne(ctx, tx, `DELETE FROM drafts WHERE id = ?`, id); err != nil {
 		return 0, wrap(err)
 	}
 	if err := tx.Commit(); err != nil {

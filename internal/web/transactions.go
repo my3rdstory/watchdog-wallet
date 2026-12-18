@@ -19,9 +19,10 @@ const (
 
 // txRowView는 거래 목록의 한 행이다. 값은 API와 같은 store.TxRow 메서드에서 온다.
 type txRowView struct {
+	No              int // 거래 번호: 가장 오래된 거래가 1번이다. 새 거래가 와도 앞 번호는 그대로다
 	TxID            string
 	Confirmations   string // 숫자 또는 «미확인»
-	BlockTime       string
+	TxTime          string // 거래 시각(현지 시각)
 	Received        amount
 	Sent            amount
 	Net             amount
@@ -45,16 +46,13 @@ type txPage struct {
 
 func toTxRowView(cursor int64, t store.TxRow) txRowView {
 	v := txRowView{
-		TxID: t.TxID, Confirmations: "미확인", BlockTime: "없음",
+		TxID: t.TxID, Confirmations: "미확인", TxTime: formatLocal(time.Unix(t.TxTime, 0)),
 		Received: btcAndSats(t.ReceivedSats), Sent: btcAndSats(t.SentSats), Net: btcAndSats(t.NetSats),
 		NetSats:         t.NetSats,
 		FeePaidBySender: t.FeePaidBySender(), Category: t.Category(), InternalMove: t.InternalMove(),
 	}
 	if t.BlockHeight != nil {
 		v.Confirmations = strconv.FormatInt(confirmations(cursor, t.BlockHeight), 10)
-	}
-	if t.BlockTime != nil {
-		v.BlockTime = formatLocal(time.Unix(*t.BlockTime, 0))
 	}
 	if t.FeeSats != nil {
 		v.Fee, v.FeeKnown = btcAndSats(*t.FeeSats), true
@@ -121,8 +119,10 @@ func (s *server) transactionsGet(w http.ResponseWriter, r *http.Request) {
 	}
 	tp.TotalCount = len(list)
 	from, to := pageSlice(page, len(list))
-	for _, t := range list[from:to] {
-		tp.Rows = append(tp.Rows, toTxRowView(cursor, t))
+	for i, t := range list[from:to] {
+		v := toTxRowView(cursor, t)
+		v.No = len(list) - (from + i) // 목록은 최신이 위라 맨 아래(가장 오래된 거래)가 1번이다
+		tp.Rows = append(tp.Rows, v)
 	}
 	tp.Next = nextPageLink(r, page, len(list))
 	s.renderTx(w, http.StatusOK, tp, "")

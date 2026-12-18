@@ -45,8 +45,9 @@ func (s *server) torPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bad := func(msg string) {
-		// 거부한 입력은 되풀이하지 않는다. 폼은 저장한 값으로 그린다.
-		s.renderSettings(w, r, http.StatusBadRequest, pageData{LoggedIn: true, Error: msg, ErrorForm: "tor"})
+		// 오류 문구에는 입력을 되풀이하지 않는다. 폼에는 넣었던 값을 다시 채운다(비밀값이면 BlankTor가 앞선다).
+		in := &torView{Enabled: formFlag(r.PostForm["enabled"]), OnionHost: keepField(r.PostForm.Get("onion_host"), 128)}
+		s.renderSettings(w, r, http.StatusBadRequest, pageData{LoggedIn: true, Error: msg, ErrorForm: "tor", TorIn: in})
 	}
 	// 6.4.4절: 모든 칸을 다른 검사보다 먼저 본다. 값은 DB와 로그와 응답에 남기지 않고 Tor 칸을 비워 그린다.
 	for _, vs := range r.PostForm {

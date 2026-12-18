@@ -70,7 +70,7 @@
 
 UTXO 객체: `{"txid","vout","value_sats","address","branch","index","block_height","confirmations","spent_by_mempool_txid","locked_by_draft_id"}`. 뒤의 둘은 해당이 없으면 `null`.
 
-거래 객체: `{"txid","block_height","block_hash","block_time","confirmations","received_sats","sent_sats","net_sats","fee_sats","fee_paid_by_sender","category","internal_move"}`. `category`는 `incoming` 또는 `outgoing`.
+거래 객체: `{"txid","block_height","block_hash","block_time","tx_time","confirmations","received_sats","sent_sats","net_sats","fee_sats","fee_paid_by_sender","category","internal_move"}`. `category`는 `incoming` 또는 `outgoing`. `tx_time`은 거래 시각(5.4절, UTC RFC 3339)이고 늘 값이 있다. 목록은 화면과 같은 순서다.
 
 `/api/sync/status`:
 

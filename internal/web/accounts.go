@@ -29,8 +29,41 @@ const (
 
 // accountForm은 등록 화면에 다시 채우는 값이다. xpub, 지문, 경로는 담지 않는다(5.2절).
 type accountForm struct {
-	Label      string
-	ScriptType string
+	Label       string
+	ScriptType  string
+	XPub        string
+	Fingerprint string
+	Path        string
+	Coin        string // BIP44 코인 번호: 메인넷 0, 그 밖 1. 파생 경로 기본값에 쓴다.
+}
+
+// coinType은 네트워크의 BIP44 코인 번호다.
+func coinType(network string) string {
+	if network == "mainnet" {
+		return "0"
+	}
+	return "1"
+}
+
+// defaultPath는 주소 종류와 네트워크에 맞춘 0번 계정의 파생 경로다(예: 84h/1h/0h).
+func defaultPath(scriptType, network string) string {
+	purpose := "84"
+	switch scriptType {
+	case account.NestedSegwit:
+		purpose = "49"
+	case account.Legacy:
+		purpose = "44"
+	}
+	return purpose + "h/" + coinType(network) + "h/0h"
+}
+
+// keepField는 비밀값 검사를 통과한 키 칸 값을 다시 그린 폼에 남길지 정한다. 너무 길거나 제어 문자가 있으면 비운다.
+func keepField(v string, max int) string {
+	v = strings.TrimSpace(v)
+	if len(v) > max || hasControl(v) {
+		return ""
+	}
+	return v
 }
 
 // dashAccount는 대시보드 계정 표의 한 줄이다. 잔액은 API와 같은 toAPIAccount 객체에서 온다.
@@ -49,10 +82,11 @@ type dashAccount struct {
 
 // dashTx는 최근 거래 한 줄이다.
 type dashTx struct {
-	TxID    string
-	Account string
-	Height  string
-	Net     amount
+	TxID      string
+	Account   string
+	Time      string // 거래 시각(현지 시각)
+	Unconfirm bool
+	Net       amount
 }
 
 // dashView는 대시보드가 그리는 값이다.
@@ -147,11 +181,8 @@ func (s *server) buildDashboard(ctx context.Context) (*dashView, error) {
 	}
 	v.Recent = []dashTx{}
 	for _, r := range recent {
-		h := "미확인"
-		if r.BlockHeight != nil {
-			h = strconv.FormatInt(*r.BlockHeight, 10)
-		}
-		v.Recent = append(v.Recent, dashTx{TxID: r.TxID, Account: r.AccountLabel, Height: h, Net: btcAndSats(r.NetSats)})
+		v.Recent = append(v.Recent, dashTx{TxID: r.TxID, Account: r.AccountLabel, Time: formatLocal(time.Unix(r.TxTime, 0)),
+			Unconfirm: r.BlockHeight == nil, Net: btcAndSats(r.NetSats)})
 	}
 	return v, nil
 }
@@ -275,8 +306,9 @@ func (s *server) nodeUnreachable() bool {
 func (s *server) renderAcctNew(w http.ResponseWriter, status int, d pageData) {
 	d.LoggedIn = true
 	if d.AcctForm == nil {
-		d.AcctForm = &accountForm{}
+		d.AcctForm = &accountForm{Path: defaultPath(account.NativeSegwit, s.opts.Network)}
 	}
+	d.AcctForm.Coin = coinType(s.opts.Network)
 	s.render(w, status, "account_new", d)
 }
 
@@ -326,8 +358,13 @@ func (s *server) accountPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 검사를 통과한 label과 script_type만 다시 그린 폼에 남긴다.
-	form := &accountForm{}
+	// 비밀값 검사를 통과했으니 넣은 공개 값은 다시 그린 폼에 남긴다(오류 문구에는 되풀이하지 않는다).
+	// label과 script_type은 검사를 통과했을 때만 남긴다.
+	form := &accountForm{
+		XPub:        keepField(r.PostForm.Get("xpub"), 1024),
+		Fingerprint: keepField(r.PostForm.Get("fingerprint"), 64),
+		Path:        keepField(r.PostForm.Get("path"), 256),
+	}
 	label := strings.TrimSpace(r.PostForm.Get("label"))
 	labelOK := false
 	if n := utf8.RuneCountInString(label); n >= 1 && n <= maxLabelRunes && !hasControl(label) {

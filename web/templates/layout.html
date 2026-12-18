@@ -1,4 +1,4 @@
-{{define "amount"}}<span class="amount">{{.BTC}}<br>{{.Sats}}</span>{{end}}
+{{define "amount"}}<span class="amount"><span class="amount__btc">{{.BTC}}</span><br><span class="amount__sats">{{.Sats}}</span></span>{{end}}
 {{define "layout"}}<!doctype html>
 <html lang="ko">
 <head>
@@ -8,19 +8,22 @@
 <title>와치독 월렛</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#1d2733">
+<link rel="icon" href="/static/icons/watchdog.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon-180.png">
+<script src="/static/js/unit.js"></script>
 <link rel="stylesheet" href="/static/vendor/pico.min.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <script src="/static/vendor/htmx.min.js" defer></script>
 <script src="/static/js/app.js" defer></script>
 </head>
-<body>
+<body{{if .Reloadable}} data-reloadable{{end}}>
 <header class="app-bar">
 <div class="container app-bar__inner">
-<a class="brand" href="/"><span class="brand__mark" aria-hidden="true">₿</span><span class="brand__name">와치독 월렛</span></a>
+<a class="brand" href="/"><span class="brand__mark" aria-hidden="true"><svg viewBox="120 90 272 345" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M166 100L205 193H307L346 100L375 232L361 262L377 305L347 353L322 362L314 397L276 423H236L198 397L190 362L165 353L135 305L151 262L137 232Z M184 268L232 290L220 300H196Z M328 268L280 290L292 300H316Z M238 343H274L256 365Z"/></svg></span><span class="brand__name">와치독 월렛</span></a>
 {{if .LoggedIn}}<nav class="app-nav" aria-label="주 메뉴">
 <ul>
 <li><a href="/" data-nav="/">대시보드</a></li>
+<li><a href="/send/drafts" data-nav="/send/drafts">초안</a></li>
 <li><a href="/sync" data-nav="/sync">동기화</a></li>
 <li><a href="/node" data-nav="/node">노드 상태</a></li>
 <li><a href="/settings" data-nav="/settings">설정</a></li>
@@ -32,6 +35,8 @@
 <main class="container{{if not .LoggedIn}} is-narrow{{end}}">
 {{template "content" .}}
 </main>
+{{if .LoggedIn}}<div id="sync-bar" class="sync-bar" hx-get="/fragments/sync-bar" hx-trigger="load" hx-swap="outerHTML"></div>{{end}}
 </body>
 </html>
 {{end}}
+{{define "txid"}}{{$u := txURL .}}{{if $u}}<a class="txlink" href="{{$u}}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="mempool.space에서 새 탭으로 연다"><code>{{.}}</code></a>{{else}}<code>{{.}}</code>{{end}}{{end}}

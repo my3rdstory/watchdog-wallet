@@ -391,6 +391,7 @@ func (e *Env) CheckBalance(ids []int) error {
 type appTx struct {
 	Txid    string `json:"txid"`
 	BlockH  optInt `json:"block_height"`
+	TxTime  string `json:"tx_time"`
 	NetSats optInt `json:"net_sats"`
 	FeeSats optInt `json:"fee_sats"`
 }

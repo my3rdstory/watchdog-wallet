@@ -189,3 +189,40 @@ func TestScanRanges(t *testing.T) {
 		}
 	}
 }
+
+// 미확인 앞 거래는 코어가 non_witness_utxo(앞 거래 전체)를 함께 넣는다. 앞 거래가 이 입력의 것이고
+// 그 출력이 witness_utxo와 같으면 받아들이고, 하나라도 다르면 어긋남이다.
+func TestVerifyNonWitnessUTXO(t *testing.T) {
+	withPrev := func() (*corerpc.DecodedPSBT, Expect) {
+		dec, exp := base(false)
+		dec.Inputs[0].WitnessScript.Hex = "0014a1"
+		dec.Inputs[0].HasNonWitnessUTXO = true
+		dec.Inputs[0].NonWitnessTx = &corerpc.DecodedTx{TxID: "aa", Vout: []corerpc.DecodedVout{
+			{N: 0, Sats: 60000000, Address: "addrA", SPKHex: "0014A1"},
+			{N: 1, Sats: 5, Address: "addrZ", SPKHex: "0014ff"},
+		}}
+		return dec, exp
+	}
+	dec, exp := withPrev()
+	if err := VerifyUnsignedPSBT(dec, exp); err != nil {
+		t.Fatalf("맞는 앞 거래를 거부했다: %v", err)
+	}
+	for name, mut := range map[string]func(*corerpc.DecodedPSBT){
+		"해석 못함":           func(d *corerpc.DecodedPSBT) { d.Inputs[0].NonWitnessTx = nil },
+		"다른 거래":           func(d *corerpc.DecodedPSBT) { d.Inputs[0].NonWitnessTx.TxID = "cc" },
+		"금액 다름":           func(d *corerpc.DecodedPSBT) { d.Inputs[0].NonWitnessTx.Vout[0].Sats++ },
+		"scriptPubKey 다름": func(d *corerpc.DecodedPSBT) { d.Inputs[0].NonWitnessTx.Vout[0].SPKHex = "0014a2" },
+		"주소 다름":           func(d *corerpc.DecodedPSBT) { d.Inputs[0].NonWitnessTx.Vout[0].Address = "addrX" },
+		"출력 번호 없음":        func(d *corerpc.DecodedPSBT) { d.Inputs[0].NonWitnessTx.Vout = d.Inputs[0].NonWitnessTx.Vout[1:] },
+		"spk 빈 값": func(d *corerpc.DecodedPSBT) {
+			d.Inputs[0].NonWitnessTx.Vout[0].SPKHex = ""
+			d.Inputs[0].WitnessScript.Hex = ""
+		},
+	} {
+		dec, exp := withPrev()
+		mut(dec)
+		if err := VerifyUnsignedPSBT(dec, exp); !errors.Is(err, ErrMismatch) || !strings.Contains(err.Error(), "non_witness_utxo") {
+			t.Errorf("%s: 어긋나야 한다 (%v)", name, err)
+		}
+	}
+}

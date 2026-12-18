@@ -591,7 +591,7 @@ func TestSendValidateAddressFailureHidesCore(t *testing.T) {
 		r, body := e.postDraft(e.form(e.native, "1000", "2.5"))
 		wantStatus(t, "validateaddress 실패", r, 502)
 		wantErrDiv(t, "validateaddress", body, c.want)
-		if strings.Contains(body, "fake core failure") || strings.Contains(body, e.dest) {
+		if strings.Contains(body, "fake core failure") || !echoOnlyInField(body, e.dest) {
 			t.Fatal("코어 문구나 주소가 본문에 있다")
 		}
 		if strings.Contains(e.logs.String(), "fake core failure") || strings.Contains(e.logs.String(), e.dest) {
@@ -624,7 +624,7 @@ func TestSendBadInputs400(t *testing.T) {
 		{"잔액 초과", func(f url.Values) { f.Set("amount_sats", "100000001") }, "쓸 수 있는 잔액이 모자란다"},
 		{"utxo 꼴", func(f url.Values) { f.Set("utxo", "nope") }, ""},
 		{"utxo 중복", func(f url.Values) { f["utxo"] = []string{tx64(1) + ":0", tx64(1) + ":0"} }, ""},
-		{"없는 utxo", func(f url.Values) { f.Set("utxo", tx64(77)+":0") }, "고른 UTXO 가운데 쓸 수 없는 것이 있다(미확인, 쓰는 중, 다른 초안이 잡음)"},
+		{"없는 utxo", func(f url.Values) { f.Set("utxo", tx64(77)+":0") }, "고른 UTXO 가운데 쓸 수 없는 것이 있다(남이 보낸 미확인 출력, 쓰는 중, 다른 초안이 잡음)"},
 		{"계정 칸 글자", func(f url.Values) { f.Set("account_id", "abc") }, ""},
 	}
 	for _, c := range cases {
@@ -633,7 +633,7 @@ func TestSendBadInputs400(t *testing.T) {
 		r, body := e.postDraft(f)
 		wantStatus(t, c.name, r, 400)
 		wantErrDiv(t, c.name, body, c.want)
-		if strings.Contains(body, "notanaddress") {
+		if !echoOnlyInField(body, "notanaddress") {
 			t.Fatalf("%s: 거부한 값을 되풀이했다", c.name)
 		}
 	}
@@ -660,7 +660,7 @@ func TestSendUnusableUTXOsRejected(t *testing.T) {
 		f["utxo"] = []string{good, bad}
 		r, body := e.postDraft(f)
 		wantStatus(t, bad, r, 400)
-		wantErrDiv(t, bad, body, "고른 UTXO 가운데 쓸 수 없는 것이 있다(미확인, 쓰는 중, 다른 초안이 잡음)")
+		wantErrDiv(t, bad, body, "고른 UTXO 가운데 쓸 수 없는 것이 있다(남이 보낸 미확인 출력, 쓰는 중, 다른 초안이 잡음)")
 	}
 	if e.draftCount(t) != 0 {
 		t.Fatal("초안이 생겼다")
@@ -876,13 +876,16 @@ func TestSendDeleteDraft(t *testing.T) {
 	r, _ = e.getp("/api/drafts/999")
 	wantStatus(t, "없는 초안 API", r, 404)
 
-	// 전파한 초안은 409
+	// 동기화가 아직 잡지 못한 전파 초안은 409
 	if _, err := e.s.opts.DB.Exec(`UPDATE drafts SET status = 'broadcast', txid = ?, broadcast_at = '2026-01-01T00:00:00Z' WHERE id = ?`, tx64(9), id); err != nil {
 		t.Fatal(err)
 	}
 	r, body := e.postDraftDelete(id)
 	wantStatus(t, "전파한 초안", r, 409)
-	wantErrDiv(t, "전파한 초안", body, "전파한 초안은 지울 수 없다")
+	wantErrDiv(t, "전파한 초안", body, "전파한 초안은 동기화가 그 거래를 거래 목록에 잡은 뒤에 지울 수 있다")
+	if strings.Contains(body, `id="draft-delete"`) {
+		t.Fatal("잡지 못한 전파 초안에 지우기 단추가 있다")
+	}
 	if e.draftCount(t) != 1 {
 		t.Fatal("전파한 초안이 지워졌다")
 	}

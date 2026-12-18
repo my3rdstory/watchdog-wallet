@@ -74,10 +74,11 @@ func TestServiceWorkerPrecacheListServes(t *testing.T) {
 		t.Fatal("sw.js에서 PRECACHE 목록을 찾지 못했다")
 	}
 	paths := regexp.MustCompile(`"(/[^"]*)"`).FindAllStringSubmatch(m[1], -1)
-	want := []string{"/offline.html", "/manifest.webmanifest", "/static/css/app.css", "/static/js/app.js",
+	want := []string{"/offline.html", "/manifest.webmanifest", "/static/css/app.css", "/static/js/app.js", "/static/js/unit.js",
 		"/static/js/qr-scan.js", "/static/js/bbqr-player.js", "/static/vendor/qr-decode.min.js",
 		"/static/vendor/htmx.min.js", "/static/vendor/pico.min.css", "/static/icons/icon-192.png",
-		"/static/icons/icon-512.png", "/static/icons/icon-maskable-512.png", "/static/icons/apple-touch-icon-180.png"}
+		"/static/icons/icon-512.png", "/static/icons/icon-maskable-512.png", "/static/icons/apple-touch-icon-180.png",
+		"/static/icons/watchdog.svg"}
 	var have []string
 	for _, p := range paths {
 		have = append(have, p[1])
@@ -87,7 +88,7 @@ func TestServiceWorkerPrecacheListServes(t *testing.T) {
 	if strings.Join(have, " ") != strings.Join(want, " ") {
 		t.Errorf("미리 캐시 목록이 다르다: %v", have)
 	}
-	for _, s := range []string{`const CACHE = "watchdog-static-v3";`, "caches.delete(", "n !== CACHE"} {
+	for _, s := range []string{`const CACHE = "watchdog-static-v10";`, "caches.delete(", "n !== CACHE"} {
 		if !strings.Contains(sw, s) {
 			t.Errorf("sw.js에 %q가 없다", s)
 		}
@@ -124,7 +125,7 @@ func TestLayoutHasPWAHead(t *testing.T) {
 	e0 := newEnv(t, nil)
 	pages["GET /setup"] = bodyOf(e0.do(req{method: "GET", path: "/setup"}))
 	for name, b := range pages {
-		for _, s := range []string{`<link rel="manifest" href="/manifest.webmanifest">`, `<meta name="theme-color" content="#1d2733">`, `<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon-180.png">`} {
+		for _, s := range []string{`<link rel="manifest" href="/manifest.webmanifest">`, `<meta name="theme-color" content="#1d2733">`, `<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon-180.png">`, `<link rel="icon" href="/static/icons/watchdog.svg" type="image/svg+xml">`} {
 			if !strings.Contains(b, s) {
 				t.Errorf("%s: %s가 없다", name, s)
 			}

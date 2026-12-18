@@ -1,12 +1,13 @@
 // 서비스 워커(PRD 6.11.2절). 정적 파일만 캐시에 두고, 화면과 API 응답은 캐시에 넣지 않는다.
 // 정적 파일을 바꾸면 판 번호를 올린다.
-const CACHE = "watchdog-static-v3";
+const CACHE = "watchdog-static-v10";
 
 const PRECACHE = [
   "/offline.html",
   "/manifest.webmanifest",
   "/static/css/app.css",
   "/static/js/app.js",
+  "/static/js/unit.js",
   "/static/js/qr-scan.js",
   "/static/js/bbqr-player.js",
   "/static/vendor/htmx.min.js",
@@ -16,6 +17,7 @@ const PRECACHE = [
   "/static/icons/icon-512.png",
   "/static/icons/icon-maskable-512.png",
   "/static/icons/apple-touch-icon-180.png",
+  "/static/icons/watchdog.svg",
 ];
 
 self.addEventListener("install", function (event) {

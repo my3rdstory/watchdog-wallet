@@ -37,13 +37,18 @@ type dashTx struct {
 	Account int
 	Txid    string
 	Height  *int64 // nil이면 미확인
+	Time    string // API의 tx_time(UTC RFC 3339라 글자 순이 시각 순이다)
 }
 
-// sortDashTx는 5.4절의 순서로 줄 세운 새 목록을 돌려준다: 미확인 먼저, 높이 큰 순, 같은 높이는 거래 ID 오름차순, 같은 거래 ID는 계정 ID 오름차순.
+// sortDashTx는 5.4절의 순서로 줄 세운 새 목록을 돌려준다: 거래 시각이 늦은 순, 같으면 미확인 먼저, 높이 큰 순,
+// 같은 높이는 거래 ID 오름차순, 같은 거래 ID는 계정 ID 오름차순.
 func sortDashTx(in []dashTx) []dashTx {
 	out := append([]dashTx(nil), in...)
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
+		if a.Time != b.Time {
+			return a.Time > b.Time
+		}
 		if (a.Height == nil) != (b.Height == nil) {
 			return a.Height == nil
 		}
@@ -221,7 +226,7 @@ func atDash02(e *Env) Result {
 			if err != nil {
 				return Fail("계정 %d의 거래 %s: %v", id, t.Txid, err)
 			}
-			all = append(all, dashTx{id, t.Txid, h})
+			all = append(all, dashTx{id, t.Txid, h, t.TxTime})
 		}
 	}
 	var bad []string

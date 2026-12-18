@@ -25,10 +25,10 @@
 </div>
 {{else}}<p>고른 UTXO가 없다. UTXO 목록에서 {{if .Split}}하나를{{else}}둘 이상을{{end}} 골라 다시 연다.</p>{{end}}
 {{if .Split}}<label>조각 금액(sats, 10,000 이상)
-<input type="text" name="unit_sats" value="" inputmode="numeric" autocomplete="off" required>
+<input type="text" name="unit_sats" value="{{.Unit}}" inputmode="numeric" autocomplete="off" required>
 </label>
 <label>조각 수(2~100, 비우면 가능한 최대)
-<input type="text" name="count" value="" inputmode="numeric" autocomplete="off">
+<input type="text" name="count" value="{{.Count}}" inputmode="numeric" autocomplete="off">
 </label>
 {{end}}<label>수수료율(sat/vB)
 <input type="text" name="fee_rate_sat_vb" value="{{.Rate}}" inputmode="decimal" autocomplete="off">

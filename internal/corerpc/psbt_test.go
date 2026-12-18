@@ -132,6 +132,22 @@ func TestDecodePSBTEdgeCases(t *testing.T) {
 	if err != nil || d.HasFee || !d.Inputs[0].HasNonWitnessUTXO || d.Inputs[0].HasWitnessUTXO {
 		t.Fatalf("%+v %v", d, err)
 	}
+	if tx := d.Inputs[0].NonWitnessTx; tx == nil || tx.TxID != "x" || len(tx.Vout) != 0 {
+		t.Fatalf("앞 거래 해석: %+v", tx)
+	}
+	// 앞 거래의 출력도 sats로 읽는다.
+	resp = `{"result":{"tx":{"vin":[],"vout":[]},"inputs":[{"non_witness_utxo":{"txid":"y","vout":[{"value":0.0005,"n":1,"scriptPubKey":{"hex":"0014ab","address":"tb1q"}}]}}],"outputs":[]},"error":null,"id":1}`
+	d, err = c.DecodePSBT(context.Background(), "p")
+	if err != nil || d.Inputs[0].NonWitnessTx == nil || d.Inputs[0].NonWitnessTx.Vout[0].Sats != 50000 || d.Inputs[0].NonWitnessTx.Vout[0].N != 1 ||
+		d.Inputs[0].NonWitnessTx.Vout[0].SPKHex != "0014ab" {
+		t.Fatalf("앞 거래 출력: %+v %v", d.Inputs[0].NonWitnessTx, err)
+	}
+	// 꼴이 틀린 앞 거래는 nil로 두어 대조에서 걸리게 한다.
+	resp = `{"result":{"tx":{"vin":[],"vout":[]},"inputs":[{"non_witness_utxo":"bad"}],"outputs":[]},"error":null,"id":1}`
+	d, err = c.DecodePSBT(context.Background(), "p")
+	if err != nil || !d.Inputs[0].HasNonWitnessUTXO || d.Inputs[0].NonWitnessTx != nil {
+		t.Fatalf("꼴 틀림: %+v %v", d, err)
+	}
 	// 소수점 아래 9자리는 오류이고 PSBT가 오류 문구에 들어가지 않는다.
 	resp = `{"result":{"tx":{"vin":[],"vout":[]},"inputs":[],"outputs":[],"fee":0.123456789},"error":null,"id":1}`
 	_, err = c.DecodePSBT(context.Background(), "SECRETPSBT")

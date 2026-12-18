@@ -1,4 +1,4 @@
-/* Pico CSS 위에 얹는 앱 스타일: 선과 면으로 나눈 화면, 강조 색은 비트코인 주황 하나 */
+/* Pico CSS 위에 얹는 앱 스타일: 옅은 그림자를 둔 면으로 나눈 화면, 강조 색은 비트코인 주황 하나 */
 
 /* ---------- 색과 크기 ---------- */
 :root {
@@ -13,7 +13,8 @@
   --pico-font-weight: 400;
   --pico-transition: 0.15s ease-in-out;
   --ww-orange: #f7931a;
-  --ww-radius: 10px;
+  --ww-radius: 14px;
+  --ww-sync-h: 22px;
   --ww-bar-h: 56px;
 }
 
@@ -32,6 +33,9 @@
   --ww-ok-soft: #e7f5ec;
   --ww-bad: #c63c3c;
   --ww-bad-soft: #fbeaea;
+  --ww-edge: rgba(24, 25, 27, 0.06);
+  --ww-shadow: 0 1px 2px rgba(24, 25, 27, 0.04), 0 8px 24px -12px rgba(24, 25, 27, 0.12);
+  --ww-sync-blue: #2f7df6;
   --pico-background-color: var(--ww-page);
   --pico-color: var(--ww-text);
   --pico-h1-color: var(--ww-text);
@@ -83,6 +87,9 @@
     --ww-ok-soft: rgba(60, 207, 124, 0.12);
     --ww-bad: #ff6b6b;
     --ww-bad-soft: rgba(255, 107, 107, 0.12);
+    --ww-edge: rgba(255, 255, 255, 0.06);
+    --ww-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+    --ww-sync-blue: #5b9bff;
     --pico-background-color: var(--ww-page);
     --pico-color: var(--ww-text);
     --pico-h1-color: var(--ww-text);
@@ -135,10 +142,9 @@ h1 {
 h2 {
   font-size: 1rem;
   font-weight: 650;
+  letter-spacing: -0.01em;
   margin-top: 1.75rem;
   margin-bottom: 0.75rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--ww-line);
 }
 
 h3 {
@@ -288,9 +294,14 @@ form small {
   border-radius: 7px;
   background: var(--ww-orange);
   color: #fff;
-  font-size: 1.05rem;
-  font-weight: 800;
   transform: rotate(-12deg);
+}
+
+.brand__mark svg {
+  display: block;
+  width: 19px;
+  height: 19px;
+  transform: rotate(12deg);
 }
 
 .app-nav {
@@ -329,20 +340,157 @@ form small {
 }
 
 .app-nav a[aria-current="page"] {
-  color: var(--ww-text);
+  color: var(--ww-accent-text);
   background: var(--ww-accent-soft);
-  box-shadow: inset 0 -2px 0 var(--ww-orange);
+}
+
+.app-nav form {
+  margin: 0;
 }
 
 .app-nav__logout {
-  margin-left: 0.5rem;
+  margin: 0 0 0 0.5rem;
   padding: 0.3rem 0.75rem;
   font-size: 0.85rem;
+  line-height: 1.4;
 }
 
 main.container {
   padding-top: 1.25rem;
-  padding-bottom: 3rem;
+  padding-bottom: calc(3rem + var(--ww-sync-h));
+}
+
+/* ---------- 금액 단위: unit.js가 html에 data-unit을 둔다. 스크립트가 없으면 두 줄 다 보인다 ---------- */
+:root[data-unit="btc"] .amount br,
+:root[data-unit="btc"] .amount__sats,
+:root[data-unit="sats"] .amount br,
+:root[data-unit="sats"] .amount__btc {
+  display: none;
+}
+
+.unit-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ww-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.unit-switch[hidden] {
+  display: none;
+}
+
+.unit-switch input[role="switch"] {
+  margin: 0;
+  width: 2.4em;
+  height: 1.35em;
+  border-radius: 999px;
+  --pico-switch-checked-background-color: var(--ww-orange);
+}
+
+.unit-switch input[role="switch"]:not(:checked) {
+  background-color: var(--ww-orange);
+  border-color: var(--ww-orange);
+}
+
+.unit-switch span {
+  opacity: 0.45;
+  transition: opacity var(--pico-transition);
+}
+
+:root[data-unit="btc"] .unit-switch__btc,
+:root[data-unit="sats"] .unit-switch__sats {
+  color: var(--ww-text);
+  opacity: 1;
+}
+
+/* ---------- 화면 아래 동기화 띠(데드섹 월렛과 같은 꼴): 선 하나와 그 위의 글자 ---------- */
+.sync-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  height: var(--ww-sync-h);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ww-surface) 88%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-top: 1px solid var(--ww-edge);
+}
+
+.sync-bar__fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, rgba(247, 147, 26, 0.10), rgba(247, 147, 26, 0.22));
+  box-shadow: inset 0 -2px 0 var(--ww-orange);
+  transition: width 1s linear;
+}
+
+/* 쉬는 동안의 카운트다운 선은 오른쪽에 붙어 오른쪽으로 줄어든다 */
+.sync-bar[data-mode="idle"] .sync-bar__fill {
+  left: auto;
+  right: 0;
+  background: linear-gradient(270deg, rgba(247, 147, 26, 0.10), rgba(247, 147, 26, 0.22));
+}
+
+.sync-bar[data-mode="sync"] .sync-bar__fill {
+  background: linear-gradient(90deg, rgba(47, 125, 246, 0.10), rgba(47, 125, 246, 0.24));
+  box-shadow: inset 0 -2px 0 var(--ww-sync-blue);
+  transition: width 0.6s ease-out;
+}
+
+.sync-bar[data-mode="queued"] .sync-bar__fill {
+  background: linear-gradient(90deg, transparent, rgba(47, 125, 246, 0.18), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  box-shadow: none;
+  animation: sync-bar-wait 1.6s ease-in-out infinite;
+}
+
+@keyframes sync-bar-wait {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
+
+.sync-bar__text {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 1rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ww-muted);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sync-bar[data-mode="sync"] .sync-bar__text {
+  color: var(--ww-text);
+}
+
+.sync-bar__text:hover {
+  color: var(--ww-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-bar__fill {
+    transition: none;
+    animation: none;
+  }
 }
 
 main.container.is-narrow {
@@ -356,7 +504,8 @@ main.is-narrow h1 {
 
 main.is-narrow form {
   background: var(--ww-surface);
-  border: 1px solid var(--ww-line);
+  box-shadow: var(--ww-shadow);
+  border: 1px solid var(--ww-edge);
   border-radius: var(--ww-radius);
   padding: 1.5rem;
 }
@@ -394,9 +543,10 @@ main.is-narrow form button {
 
 .panel {
   background: var(--ww-surface);
-  border: 1px solid var(--ww-line);
+  border: 1px solid var(--ww-edge);
   border-radius: var(--ww-radius);
-  padding: 1.1rem 1.25rem;
+  box-shadow: var(--ww-shadow);
+  padding: 1.15rem 1.3rem;
   margin: 0;
   min-width: 0;
 }
@@ -406,9 +556,7 @@ main.is-narrow form button {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.75rem;
-  margin: -0.15rem 0 0.75rem;
-  padding-bottom: 0.6rem;
-  border-bottom: 1px solid var(--ww-line);
+  margin: -0.1rem 0 0.8rem;
 }
 
 .panel__head h2 {
@@ -422,12 +570,19 @@ main.is-narrow form button {
 }
 
 .panel__head a {
-  font-size: 0.85rem;
+  font-size: 0.78rem;
+  font-weight: 550;
   color: var(--ww-muted);
+  text-decoration: none;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: var(--ww-surface-2);
+  transition: background var(--pico-transition), color var(--pico-transition);
 }
 
 .panel__head a:hover {
   color: var(--ww-accent-text);
+  background: var(--ww-accent-soft);
 }
 
 .panel__label {
@@ -569,7 +724,23 @@ main.is-narrow form button {
 .dash__balance {
   position: relative;
   overflow: hidden;
-  border-left: 4px solid var(--ww-orange);
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(247, 147, 26, 0.10), transparent 55%),
+    var(--ww-surface);
+}
+
+.dash__balance-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.2rem;
+}
+
+.dash__balance-head .panel__label {
+  margin: 0;
 }
 
 .dash__balance::after {
@@ -582,7 +753,7 @@ main.is-narrow form button {
   font-weight: 800;
   line-height: 1;
   color: var(--ww-orange);
-  opacity: 0.08;
+  opacity: 0.06;
   pointer-events: none;
 }
 
@@ -791,7 +962,8 @@ code.txid {
 
 main > .sync .sync__now {
   background: var(--ww-surface);
-  border: 1px solid var(--ww-line);
+  box-shadow: var(--ww-shadow);
+  border: 1px solid var(--ww-edge);
   border-radius: var(--ww-radius);
   padding: 1.1rem 1.25rem;
 }
@@ -822,11 +994,13 @@ main code {
   overflow-x: auto;
   margin-bottom: var(--pico-typography-spacing-vertical);
   background: var(--ww-surface);
-  border: 1px solid var(--ww-line);
+  box-shadow: var(--ww-shadow);
+  border: 1px solid var(--ww-edge);
   border-radius: var(--ww-radius);
 }
 
 .panel .table-scroll {
+  box-shadow: none;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -924,9 +1098,106 @@ pre {
   text-decoration: none;
 }
 
+.subnav a[aria-current="page"] {
+  border-color: var(--ww-orange);
+  background: var(--ww-accent-soft);
+  color: var(--ww-accent-text);
+  font-weight: 600;
+}
+
+.drafts-note {
+  color: var(--ww-muted);
+  font-size: 0.9rem;
+}
+
 .subnav a:hover {
   border-color: var(--ww-orange);
   color: var(--ww-accent-text);
+}
+
+.subnav__label {
+  align-self: center;
+  margin-right: 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ww-muted);
+}
+
+/* ---------- 계정 위쪽 공통 영역: 요약과 그 아래 화면이 함께 쓴다 ---------- */
+.acct-head {
+  margin-bottom: 1.25rem;
+}
+
+.acct-head .page-head {
+  margin-bottom: 0.9rem;
+}
+
+.acct-head .panel__label {
+  margin-bottom: 0.15rem;
+}
+
+.acct-head__name,
+.acct-head h1.acct-head__name {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.acct-head__name a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.acct-head .table-scroll {
+  margin-bottom: 0.9rem;
+}
+
+.acct-tabs {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-edge);
+  border-radius: 12px;
+  box-shadow: var(--ww-shadow);
+}
+
+.acct-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.acct-tabs a {
+  flex: 0 0 auto;
+  padding: 0.42rem 0.85rem;
+  border-radius: 9px;
+  color: var(--ww-muted);
+  font-size: 0.86rem;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--pico-transition), color var(--pico-transition);
+}
+
+.acct-tabs a:hover {
+  color: var(--ww-text);
+  background: var(--ww-surface-2);
+}
+
+.acct-tabs a[aria-current="page"] {
+  color: var(--ww-accent-text);
+  background: var(--ww-accent-soft);
+}
+
+/* 계정 아래 화면의 제목(거래 목록, UTXO 등)은 위쪽 영역보다 작게 */
+.acct-head ~ h1 {
+  font-size: 1.15rem;
+  margin: 0 0 0.75rem;
 }
 
 .actions {
@@ -945,7 +1216,9 @@ pre {
 
 /* 계정 요약: 잔액 표를 가로 세 칸으로 보인다(마크업은 th/td 표 그대로) */
 .table-scroll:has(> .balance-table) {
-  border-left: 4px solid var(--ww-orange);
+  background:
+    radial-gradient(120% 160% at 100% 0%, rgba(247, 147, 26, 0.08), transparent 55%),
+    var(--ww-surface);
 }
 
 .balance-table tbody {
@@ -1016,10 +1289,10 @@ button.danger:hover {
 }
 
 .notice {
-  padding: 0.6rem 0.9rem;
-  border-left: 3px solid var(--ww-orange);
+  padding: 0.65rem 0.95rem;
+  border: 1px solid rgba(247, 147, 26, 0.22);
   background: var(--ww-accent-soft);
-  border-radius: 0 var(--pico-border-radius) var(--pico-border-radius) 0;
+  border-radius: 10px;
   font-size: 0.9rem;
 }
 
@@ -1031,26 +1304,26 @@ button.danger:hover {
 #form-error {
   margin-bottom: 1rem;
   padding: 0.65rem 0.9rem;
-  border: 1px solid var(--ww-bad);
-  border-left-width: 3px;
+  border: 1px solid color-mix(in srgb, var(--ww-bad) 35%, transparent);
   background: var(--ww-bad-soft);
   color: var(--ww-bad);
-  border-radius: var(--pico-border-radius);
+  border-radius: 10px;
   font-size: 0.9rem;
 }
 
 #sync-notice {
-  padding: 0.6rem 0.9rem;
-  border-left: 3px solid var(--ww-orange);
+  padding: 0.65rem 0.95rem;
+  border: 1px solid rgba(247, 147, 26, 0.22);
   background: var(--ww-accent-soft);
-  border-radius: 0 var(--pico-border-radius) var(--pico-border-radius) 0;
+  border-radius: 10px;
 }
 
 /* 입력 폼은 읽기 좋은 폭의 패널로(표가 든 폼은 표가 가로를 다 쓰게 그대로 둔다) */
 main > form:has(input:not([type="hidden"]), select, textarea):not(:has(table)) {
   max-width: 640px;
   background: var(--ww-surface);
-  border: 1px solid var(--ww-line);
+  box-shadow: var(--ww-shadow);
+  border: 1px solid var(--ww-edge);
   border-radius: var(--ww-radius);
   padding: 1.25rem 1.25rem 1.1rem;
   margin-bottom: 1rem;
@@ -1059,6 +1332,71 @@ main > form:has(input:not([type="hidden"]), select, textarea):not(:has(table)) {
 main > form:has(input:not([type="hidden"]), select, textarea):not(:has(table)) > button[type="submit"] {
   width: auto;
   margin-bottom: 0;
+}
+
+/* ---------- 설정: 칸마다 카드, 넓은 화면은 두 열 ---------- */
+.settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.settings__col {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.settings__card {
+  min-width: 0;
+  background: var(--ww-surface);
+  box-shadow: var(--ww-shadow);
+  border: 1px solid var(--ww-edge);
+  border-radius: var(--ww-radius);
+  padding: 1.25rem 1.25rem 1.1rem;
+}
+
+.settings__card > h2 {
+  margin-top: 0;
+}
+
+.settings__card > p {
+  color: var(--ww-muted);
+  font-size: 0.92rem;
+}
+
+.settings__card form > button[type="submit"] {
+  width: auto;
+  margin-bottom: 0;
+}
+
+.settings__card pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
+.settings__card code {
+  overflow-wrap: anywhere;
+}
+
+.settings__card [hidden] {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .settings {
+    display: flex;
+    flex-direction: column;
+  }
+  .settings__col {
+    display: contents;
+  }
+  .settings__card--rpc { order: 1; }
+  .settings__card--password { order: 2; }
+  .settings__card--tor { order: 3; }
+  .settings__card--access { order: 4; }
 }
 
 /* ---------- 좁은 화면 ---------- */
@@ -1163,12 +1501,13 @@ main > form:has(input:not([type="hidden"]), select, textarea):not(:has(table)) >
   margin-top: 1.5rem;
   padding: 1.1rem 1.25rem;
   background: var(--ww-surface);
-  border: 1px solid var(--ww-line);
+  box-shadow: var(--ww-shadow);
+  border: 1px solid var(--ww-edge);
   border-radius: var(--ww-radius);
 }
 
 #compare {
-  border-left: 4px solid var(--ww-orange);
+  box-shadow: 0 0 0 1px rgba(247, 147, 26, 0.35), var(--ww-shadow);
 }
 
 #compare h2,
@@ -1253,4 +1592,281 @@ main.is-narrow > form > button[type="submit"] {
   .page-head__actions [role="button"] {
     width: 100%;
   }
+}
+
+/* ---------- 오류 토스트: app.js가 #form-error에 is-toast를 단다 ---------- */
+#form-error.is-toast {
+  position: fixed;
+  top: calc(var(--ww-bar-h) + 14px);
+  left: 50%;
+  z-index: 50;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0.75rem 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--ww-bad) 30%, transparent);
+  border-radius: 12px;
+  background: var(--ww-surface);
+  color: var(--ww-bad);
+  box-shadow: 0 12px 32px -12px rgba(24, 25, 27, 0.35), 0 2px 6px rgba(24, 25, 27, 0.08);
+  font-weight: 600;
+  cursor: pointer;
+  transform: translate(-50%, 0);
+  animation: toast-in 0.22s ease-out;
+}
+
+#form-error.is-toast.is-leaving {
+  opacity: 0;
+  transform: translate(-50%, -8px);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, -8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* ---------- 주소 복사 ---------- */
+code.copyable {
+  cursor: copy;
+  transition: background var(--pico-transition), color var(--pico-transition);
+}
+
+code.copyable:hover,
+code.copyable:focus-visible {
+  background: var(--ww-accent-soft);
+  color: var(--ww-accent-text);
+  outline: none;
+}
+
+.copy-cell {
+  position: relative;
+}
+
+.copy-toast {
+  position: absolute;
+  left: 0.5rem;
+  top: 50%;
+  z-index: 5;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--ww-text);
+  color: var(--ww-surface);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-50%);
+  animation: copy-in 0.15s ease-out;
+}
+
+.copy-toast.is-leaving {
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+@keyframes copy-in {
+  from { opacity: 0; transform: translateY(-30%); }
+  to { opacity: 1; transform: translateY(-50%); }
+}
+
+.copy-scratch {
+  position: fixed;
+  top: -1000px;
+  left: -1000px;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #form-error.is-toast,
+  .copy-toast {
+    animation: none;
+  }
+}
+
+/* 거래 목록의 번호 열 */
+th.cell-no,
+td.cell-no {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ww-muted);
+}
+
+/* 초안 화면의 보내기 단계 표시 */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.draft-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0;
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 1rem;
+  list-style: none;
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-edge);
+  border-radius: var(--ww-radius);
+  box-shadow: var(--ww-shadow);
+  counter-reset: none;
+}
+
+.draft-steps__item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ww-muted);
+  font-size: 0.9rem;
+}
+
+.draft-steps__item + .draft-steps__item::before {
+  content: "";
+  width: 1.75rem;
+  height: 2px;
+  margin: 0 0.6rem;
+  background: var(--ww-line-strong);
+  border-radius: 1px;
+}
+
+.draft-steps__item.is-done + .draft-steps__item::before {
+  background: var(--ww-ok);
+}
+
+.draft-steps__no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 2px solid var(--ww-line-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.draft-steps__item.is-done {
+  color: var(--ww-text);
+}
+
+.draft-steps__item.is-done .draft-steps__no {
+  background: var(--ww-ok);
+  border-color: var(--ww-ok);
+  color: #fff;
+}
+
+.draft-steps__item.is-current {
+  color: var(--ww-accent-text);
+  font-weight: 700;
+}
+
+.draft-steps__item.is-current .draft-steps__no {
+  background: var(--ww-orange);
+  border-color: var(--ww-orange);
+  color: #fff;
+  box-shadow: 0 0 0 4px var(--ww-accent-soft);
+}
+
+@media (max-width: 640px) {
+  .draft-steps {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .draft-steps__item + .draft-steps__item::before {
+    display: none;
+  }
+}
+
+/* 검증 전에는 꺼 둔 전파 단추 */
+.broadcast-wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  margin: 0;
+}
+
+#broadcast button:disabled {
+  background: var(--ww-line);
+  border-color: var(--ww-line-strong);
+  color: var(--ww-muted);
+  opacity: 1;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+#broadcast-hint {
+  color: var(--ww-muted);
+  font-size: 0.9rem;
+}
+
+#broadcast-stale {
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  background: var(--ww-accent-soft);
+  color: var(--ww-accent-text);
+  font-size: 0.9rem;
+}
+
+/* 표 안의 지우기 단추 폼 */
+.inline-form {
+  display: inline;
+  margin: 0;
+}
+
+.inline-form button {
+  margin: 0;
+  width: auto;
+}
+
+/* 거래 ID 링크(mempool.space 새 탭) */
+a.txlink {
+  text-decoration: none;
+}
+
+a.txlink code {
+  color: var(--ww-accent-text);
+  cursor: pointer;
+}
+
+a.txlink:hover code,
+a.txlink:focus-visible code {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* 동기화로 내용이 바뀌었는데 입력 중이라 다시 읽지 않았을 때의 안내 */
+.refresh-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--ww-sync-h) + 0.75rem);
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.55rem 0.75rem 0.55rem 1rem;
+  border: 1px solid var(--ww-edge);
+  border-radius: 12px;
+  background: var(--ww-surface);
+  box-shadow: 0 8px 28px -10px rgba(24, 25, 27, 0.35);
+  font-size: 0.9rem;
+}
+
+.refresh-toast button {
+  margin: 0;
+  width: auto;
 }

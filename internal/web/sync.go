@@ -347,6 +347,7 @@ type apiTx struct {
 	BlockHeight     *int64  `json:"block_height"`
 	BlockHash       *string `json:"block_hash"`
 	BlockTime       *string `json:"block_time"`
+	TxTime          string  `json:"tx_time"` // 거래 시각(PRD 5.4절). 목록은 이 값이 늦은 순이다
 	Confirmations   int64   `json:"confirmations"`
 	ReceivedSats    int64   `json:"received_sats"`
 	SentSats        int64   `json:"sent_sats"`
@@ -377,7 +378,8 @@ func (s *server) apiTransactions(w http.ResponseWriter, r *http.Request) {
 		o := apiTx{TxID: t.TxID, BlockHeight: t.BlockHeight, BlockHash: t.BlockHash,
 			Confirmations: confirmations(cursor, t.BlockHeight),
 			ReceivedSats:  t.ReceivedSats, SentSats: t.SentSats, NetSats: t.NetSats, FeeSats: t.FeeSats,
-			FeePaidBySender: t.FeePaidBySender(), Category: t.Category(), InternalMove: t.InternalMove()}
+			FeePaidBySender: t.FeePaidBySender(), Category: t.Category(), InternalMove: t.InternalMove(),
+			TxTime: time.Unix(t.TxTime, 0).UTC().Format(time.RFC3339)}
 		if t.BlockTime != nil {
 			ts := time.Unix(*t.BlockTime, 0).UTC().Format(time.RFC3339)
 			o.BlockTime = &ts

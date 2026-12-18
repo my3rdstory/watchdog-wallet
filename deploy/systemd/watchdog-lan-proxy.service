@@ -1,0 +1,20 @@
+# 와치독 월렛 LAN HTTPS 중계의 틀. setup.sh lan이 __로 감싼 값을 채워
+# /etc/systemd/system/watchdog-lan-proxy-<네트워크>.service 로 둔다.
+[Unit]
+Description=Watchdog Wallet LAN HTTPS proxy (__NET__, __LISTEN__ -> 127.0.0.1:__PORT__)
+After=network-online.target watchdog-wallet@__NET__.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+ExecStart=/opt/watchdog-wallet/bin/watchdog-lan-proxy serve -listen __LISTEN__ -upstream http://127.0.0.1:__PORT__ -dir __CERTDIR__
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

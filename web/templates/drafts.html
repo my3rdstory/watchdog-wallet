@@ -1,0 +1,22 @@
+{{define "content"}}
+{{with .Drafts}}
+<div class="page-head"><h1>초안 목록</h1></div>
+{{if $.Error}}<div id="form-error" role="alert">{{$.Error}}</div>{{end}}
+<nav class="subnav" aria-label="계정 고르기"><a href="/send/drafts"{{if not .Account}} aria-current="page"{{end}}>모든 계정</a>
+{{range .Filters}}<a href="/send/drafts?account={{.ID}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+{{end}}</nav>
+<p class="drafts-note">새 초안은 계정 화면의 «보내기»나 UTXO 목록의 «나누기», «합치기»로 만든다. 전파한 초안은 동기화가 그 거래를 거래 목록에 잡은 뒤에 기록을 지울 수 있다.</p>
+{{if .Rows}}
+<div class="table-scroll">
+<table class="drafts-table">
+<thead><tr><th>번호</th>{{if not .Account}}<th>계정</th>{{end}}<th>종류</th><th>상태</th><th>수수료</th><th>만든 시각</th><th></th><th></th></tr></thead>
+<tbody>
+{{$acct := .Account}}{{range .Rows}}<tr data-draft-id="{{.ID}}" data-draft-status="{{.Status}}"><td>{{.ID}}</td>{{if not $acct}}<td><a href="/accounts/{{.AccountID}}">{{.Label}}</a></td>{{end}}<td>{{.Kind}}</td><td>{{.StatusText}}{{if and .UnconfInputs (ne .Status "broadcast")}} <span class="badge badge--warn">미확인 입력</span>{{end}}</td><td>{{template "amount" .Fee}}</td><td>{{.Created}}</td><td><a href="/send/drafts/{{.ID}}">열기</a></td><td>{{if .CanDelete}}<form method="post" action="/send/drafts/{{.ID}}/delete" class="inline-form" data-confirm="초안 {{.ID}}을 지운다. {{if eq .Status "broadcast"}}전파한 거래는 그대로 두고 기록만 지운다.{{else}}잡았던 UTXO와 주소가 풀린다.{{end}} 계속하겠는가?"><input type="hidden" name="next" value="{{if $acct}}list-account{{else}}list{{end}}"><button type="submit" class="secondary btn-sm">지우기</button></form>{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}
+<p class="placeholder empty">초안이 없다.</p>
+{{end}}
+{{end}}
+{{end}}

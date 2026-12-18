@@ -55,18 +55,18 @@ func TestTorSettingsPost(t *testing.T) {
 			t.Errorf("%s: form-error 개수", name)
 		}
 		for _, v := range f["onion_host"] {
-			if v != "" && v != host && strings.Contains(body, v) {
-				t.Errorf("%s: 넣은 값이 응답에 있다", name)
+			if v != "" && v != host && !echoOnlyInField(body, v) {
+				t.Errorf("%s: 넣은 값이 onion 칸 밖에 있다", name)
 			}
 		}
 	}
-	// 400은 저장값을 바꾸지 않고, 다시 그린 폼에는 저장한 값만 보인다.
+	// 400은 저장값을 바꾸지 않고, 다시 그린 폼에는 넣었던 값을 채운다(오류 문구에는 되풀이하지 않는다).
 	ts, _ = store.GetTorSettings(ctx, e.s.opts.DB)
 	if !ts.Enabled || ts.OnionHost != host {
 		t.Fatalf("400 뒤 저장값이 바뀌었다: %+v", ts)
 	}
 	_, _, body := e.torPost(tok, url.Values{"enabled": {"on"}, "onion_host": {strings.Repeat("q", 60)}})
-	if strings.Contains(body, strings.Repeat("q", 60)) || !strings.Contains(body, `value="`+host+`"`) {
+	if !strings.Contains(body, `value="`+strings.Repeat("q", 60)+`"`) || !echoOnlyInField(body, strings.Repeat("q", 60)) {
 		t.Error("다시 그린 폼의 onion 칸")
 	}
 

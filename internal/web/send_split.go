@@ -129,7 +129,12 @@ type sendOpView struct {
 	Source    string
 	UTXOs     []string
 	Why       string
+	Unit      string // 오류로 다시 그릴 때 넣었던 조각 금액
+	Count     string // 오류로 다시 그릴 때 넣었던 조각 수
 }
+
+// opInput은 비밀값 검사를 통과한 나누기·합치기 폼 입력이다.
+type opInput struct{ Unit, Count, Rate string }
 
 func opKindName(split bool) string {
 	if split {
@@ -139,6 +144,11 @@ func opKindName(split bool) string {
 }
 
 func (s *server) renderOp(w http.ResponseWriter, status int, split bool, a *store.Account, utxos []store.Outpoint, sug *send.Suggestion, msg string) {
+	s.renderOpIn(w, status, split, a, utxos, sug, msg, nil)
+}
+
+// renderOpIn은 renderOp에 넣었던 값(in)을 칸에 다시 채운다.
+func (s *server) renderOpIn(w http.ResponseWriter, status int, split bool, a *store.Account, utxos []store.Outpoint, sug *send.Suggestion, msg string, in *opInput) {
 	v := &sendOpView{Split: split, NoAccount: a == nil, Why: msgSplitWhy}
 	if a != nil {
 		v.AccountID, v.Label = a.ID, a.Label
@@ -149,6 +159,9 @@ func (s *server) renderOp(w http.ResponseWriter, status int, split bool, a *stor
 	}
 	if sug != nil {
 		v.Rate, v.Source, v.Message = sug.RateString(), sug.Source, sug.Message
+	}
+	if in != nil {
+		v.Unit, v.Count, v.Rate = in.Unit, in.Count, in.Rate
 	}
 	s.render(w, status, "sendop", pageData{LoggedIn: true, Error: msg, SendOp: v})
 }
@@ -241,10 +254,14 @@ func (s *server) opPost(w http.ResponseWriter, r *http.Request, split bool) {
 		}
 	}
 
+	// 비밀값 검사를 통과한 입력은 오류로 다시 그릴 때 칸에 그대로 채운다.
+	in := &opInput{Unit: keepField(form.Get("unit_sats"), 64), Count: keepField(form.Get("count"), 64),
+		Rate: keepField(form.Get("fee_rate_sat_vb"), 64)}
+
 	// 2. 계정
 	id, ok := parseAccountID(form.Get("account_id"))
 	if !ok {
-		s.renderOp(w, http.StatusBadRequest, split, nil, nil, nil, msgSendAccountBad)
+		s.renderOpIn(w, http.StatusBadRequest, split, nil, nil, nil, msgSendAccountBad, in)
 		return
 	}
 	a, err := store.GetAccount(ctx, s.opts.DB, id)
@@ -257,13 +274,13 @@ func (s *server) opPost(w http.ResponseWriter, r *http.Request, split bool) {
 		return
 	}
 	if !canSend(a) {
-		s.renderOp(w, http.StatusBadRequest, split, &a, nil, nil, legacyOpMsg(split))
+		s.renderOpIn(w, http.StatusBadRequest, split, &a, nil, nil, legacyOpMsg(split), in)
 		return
 	}
 
 	// 3. 입력 검사
 	bad := func(msg string, utxos []store.Outpoint) {
-		s.renderOp(w, http.StatusBadRequest, split, &a, utxos, nil, msg)
+		s.renderOpIn(w, http.StatusBadRequest, split, &a, utxos, nil, msg, in)
 	}
 	utxos, ok := parseOutpoints(form["utxo"])
 	if !ok {
@@ -313,13 +330,13 @@ func (s *server) opPost(w http.ResponseWriter, r *http.Request, split bool) {
 		return
 	}
 	if cl == nil {
-		s.renderOp(w, status, split, &a, utxos, nil, msg)
+		s.renderOpIn(w, status, split, &a, utxos, nil, msg, in)
 		return
 	}
 	rctx, cancel := context.WithTimeout(ctx, s.rpcCheck)
 	defer cancel()
 	q := s.newDraftReq(w, r, ctx, rctx, a, utxos, cl, func(status int, msg string) {
-		s.renderOp(w, status, split, &a, utxos, nil, msg)
+		s.renderOpIn(w, status, split, &a, utxos, nil, msg, in)
 	})
 	minX10, err := cl.GetMempoolMinFee(rctx)
 	if err != nil {

@@ -92,6 +92,7 @@ type DecodedPSBTInput struct {
 	WitnessSats       int64
 	WitnessScript     PSBTScript
 	HasNonWitnessUTXO bool
+	NonWitnessTx      *DecodedTx // non_witness_utxo를 해석한 앞 거래. 없거나 해석하지 못하면 nil
 	Derivs            []PSBTDeriv
 	HasRedeemScript   bool
 	RedeemScriptHex   string
@@ -297,6 +298,15 @@ func (c *Client) DecodePSBT(ctx context.Context, psbt string) (*DecodedPSBT, err
 		x := DecodedPSBTInput{
 			HasNonWitnessUTXO: hasRaw(in.NonWitnessUTXO),
 			Derivs:            convDerivs(in.Derivs),
+		}
+		if x.HasNonWitnessUTXO {
+			// 앞 거래 전체다(미확인 앞 거래는 코어가 멤풀에서 찾아 넣는다). 꼴이 틀리면 nil로 두어 대조에서 걸리게 한다.
+			var prev rawTx
+			if json.Unmarshal(in.NonWitnessUTXO, &prev) == nil {
+				if t, err := convTx(&prev); err == nil {
+					x.NonWitnessTx = t
+				}
+			}
 		}
 		if in.WitnessUTXO != nil {
 			sats, err := ParseBTC(in.WitnessUTXO.Amount)

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
@@ -308,6 +309,25 @@ func TestAccountNewForm(t *testing.T) {
 	if strings.Contains(b, `id="form-error"`) {
 		t.Error("오류가 없는데 form-error가 있다")
 	}
+	// 파생 경로 칸은 0번 계정 기본값으로 시작한다(regtest 코인 번호 1).
+	if !strings.Contains(b, `name="path" value="84h/1h/0h"`) || !strings.Contains(b, `data-coin="1"`) {
+		t.Error("파생 경로 기본값이 없다")
+	}
+}
+
+func TestDefaultPath(t *testing.T) {
+	for _, c := range []struct{ st, net, want string }{
+		{account.NativeSegwit, "mainnet", "84h/0h/0h"},
+		{account.NestedSegwit, "mainnet", "49h/0h/0h"},
+		{account.Legacy, "mainnet", "44h/0h/0h"},
+		{account.NativeSegwit, "testnet4", "84h/1h/0h"},
+		{account.Legacy, "testnet4", "44h/1h/0h"},
+		{account.NativeSegwit, "regtest", "84h/1h/0h"},
+	} {
+		if got := defaultPath(c.st, c.net); got != c.want {
+			t.Errorf("defaultPath(%s, %s) = %s, 기대 %s", c.st, c.net, got, c.want)
+		}
+	}
 }
 
 func TestAccountSecretRejected(t *testing.T) {
@@ -389,8 +409,15 @@ func TestAccountRejections(t *testing.T) {
 		r, b := e.reg(f)
 		wantStatus(t, x.name, r, 400)
 		wantErrDiv(t, x.name, b, x.want)
-		if strings.Contains(b, tpub) || strings.Contains(b, "d34db33f") {
-			t.Fatalf("%s: 거부한 xpub나 지문을 되풀이했다", x.name)
+		if m := regexp.MustCompile(`(?s)<div id="form-error" role="alert">(.*?)</div>`).FindStringSubmatch(b); m == nil ||
+			strings.Contains(m[1], tpub) || strings.Contains(m[1], "d34db33f") {
+			t.Fatalf("%s: 오류 문구에 xpub나 지문을 되풀이했다", x.name)
+		}
+		// 키 칸은 넣은 값 그대로 다시 채운다.
+		for _, k := range []string{"xpub", "fingerprint", "path"} {
+			if v := strings.TrimSpace(f.Get(k)); !strings.Contains(b, `name="`+k+`" value="`+template.HTMLEscapeString(v)+`"`) {
+				t.Errorf("%s: %s 칸이 다시 채워지지 않았다", x.name, k)
+			}
 		}
 	}
 	if e.count(t) != 0 || e.core.count("getdescriptorinfo") != 0 {
@@ -421,7 +448,7 @@ func TestAccountRPCFailures(t *testing.T) {
 	r, b := e.reg(acctForm(tpub))
 	wantStatus(t, "hasprivatekeys", r, 400)
 	wantErrDiv(t, "hasprivatekeys", b, account.SecretMessage)
-	if strings.Contains(b, "시험 계정") || e.count(t) != 0 {
+	if strings.Contains(b, "시험 계정") || strings.Contains(b, tpub) || strings.Contains(b, "d34db33f") || e.count(t) != 0 {
 		t.Fatal("폼이 비지 않았거나 저장됐다")
 	}
 
@@ -452,7 +479,9 @@ func TestAccountRPCFailures(t *testing.T) {
 		}
 		wantStatus(t, c.want, r, 502)
 		wantErrDiv(t, c.want, b, c.want)
-		if strings.Contains(b, "fake core failure") || strings.Contains(b, "is not valid") || strings.Contains(b, tpub) || e.count(t) != 0 {
+		errText := regexp.MustCompile(`(?s)<div id="form-error" role="alert">(.*?)</div>`).FindStringSubmatch(b)
+		if strings.Contains(b, "fake core failure") || strings.Contains(b, "is not valid") || errText == nil || strings.Contains(errText[1], tpub) ||
+			strings.Count(b, tpub) != 1 || !strings.Contains(b, `name="xpub" value="`+tpub+`"`) || e.count(t) != 0 {
 			t.Fatalf("%s: 코어 문구나 키가 응답에 있거나 저장됐다", c.want)
 		}
 		code := -5

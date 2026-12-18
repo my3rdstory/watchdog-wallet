@@ -46,7 +46,7 @@ func TestSendCreatePSBTFailureHidesAddress(t *testing.T) {
 	r, body := e.postDraft(e.form(e.native, "30000000", "2.5"))
 	wantStatus(t, "createpsbt 실패", r, 502)
 	wantErrDiv(t, "createpsbt", body, "createpsbt: RPC 오류(코드 -8)")
-	if strings.Contains(body, "fake core failure") || strings.Contains(body, e.dest) {
+	if strings.Contains(body, "fake core failure") || !echoOnlyInField(body, e.dest) {
 		t.Fatal("코어 문구나 주소가 본문에 있다")
 	}
 	if strings.Contains(e.logs.String(), "fake core failure") || strings.Contains(e.logs.String(), e.dest) {

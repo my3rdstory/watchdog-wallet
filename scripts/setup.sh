@@ -12,6 +12,7 @@
 #   sudo ~/watchdog-install/setup.sh core <bitcoin-…-linux-gnu.tar.gz> <SHA256SUMS>
 #   sudo ~/watchdog-install/setup.sh wallet <mainnet|testnet4> <실행 파일>
 #   sudo ~/watchdog-install/setup.sh tor <mainnet|testnet4>
+#   sudo ~/watchdog-install/setup.sh lan <mainnet|testnet4> <LAN 주소> <LAN 대역> <중계 실행 파일>
 #   --yes 를 붙이면 확인 질문을 건너뛴다.
 #
 # 원칙:
@@ -158,6 +159,8 @@ usage() {
   sudo setup.sh wallet <mainnet|testnet4> <실행 파일>
                                         와치독 월렛 서비스 등록과 tailscale serve
   sudo setup.sh tor <mainnet|testnet4>  Tor 히든 서비스
+  sudo setup.sh lan <mainnet|testnet4> <LAN 주소> <LAN 대역> <중계 실행 파일>
+                                        LAN 주소의 HTTPS 중계(install.sh가 부른다)
 
   --yes    확인 질문을 건너뛴다
 EOF
@@ -1133,6 +1136,135 @@ record_tor() {
 }
 
 # ===========================================================================
+# lan: LAN 주소의 HTTPS 중계(tools/lan-proxy)
+#   앱은 127.0.0.1에만 묶인다. 중계가 같은 포트 번호로 LAN 주소 하나를 열어 TLS를 끝내고
+#   앱으로 넘긴다. 평문 http는 같은 주소의 https로 넘긴다. 인증서는 작업 계정이
+#   install.sh(또는 watchdog-lan-proxy certs)로 미리 만든다.
+# ===========================================================================
+
+LAN_NET=""; LAN_IP=""; LAN_CIDR=""; LAN_BIN=""; LAN_PORT=""; LAN_CERTDIR=""; LAN_DATA=""
+LAN_UNIT=""; LAN_CHANGED=0; LAN_WL_RESTART=0
+
+prepare_lan() {
+  [ "${#ARGS[@]}" -eq 4 ] || die "lan은 인자 넷을 받는다: <mainnet|testnet4> <LAN 주소> <LAN 대역> <중계 실행 파일>"
+  LAN_NET=${ARGS[0]}
+  case "$LAN_NET" in mainnet) LAN_PORT=8780 ;; testnet4) LAN_PORT=48780 ;; *) die "네트워크는 mainnet이나 testnet4다: $LAN_NET" ;; esac
+  LAN_IP=${ARGS[1]}; LAN_CIDR=${ARGS[2]}
+  [[ "$LAN_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "LAN 주소가 IPv4 꼴이 아니다: $LAN_IP"
+  [[ "$LAN_CIDR" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$ ]] || die "LAN 대역이 a.b.c.d/n 꼴이 아니다: $LAN_CIDR"
+  case "$LAN_IP" in 127.*|0.*) die "LAN 주소로 루프백이나 0.0.0.0을 쓰지 않는다: $LAN_IP" ;; esac
+  ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -Fx "$LAN_IP" >/dev/null \
+    || die "이 서버에 $LAN_IP 주소가 없다."
+  LAN_BIN=$(realpath -- "${ARGS[3]}" 2>/dev/null || true)
+  [ -f "$LAN_BIN" ] || die "중계 실행 파일이 없다: ${ARGS[3]}"
+  [ "$(head -c 4 "$LAN_BIN" | od -An -tx1 | tr -d ' \n')" = 7f454c46 ] || die "리눅스 실행 파일(ELF)이 아니다: $LAN_BIN"
+  LAN_CERTDIR="$WORK_HOME/.config/watchdog-wallet/lan-tls"
+  local f
+  for f in ca.crt server.crt server.key; do
+    [ -f "$LAN_CERTDIR/$f" ] || die "인증서 파일이 없다: $LAN_CERTDIR/$f (작업 계정으로 watchdog-lan-proxy certs -dir $LAN_CERTDIR -ip $LAN_IP)"
+  done
+  LAN_DATA="$WORK_HOME/.local/share/watchdog-wallet/$LAN_NET"
+  [ -d "$LAN_DATA" ] || die "와치독 월렛 데이터 폴더가 없다($LAN_DATA). 먼저 setup.sh wallet $LAN_NET 을 실행한다."
+  LAN_UNIT="/etc/systemd/system/watchdog-lan-proxy-$LAN_NET.service"
+  find_template watchdog-lan-proxy.service >/dev/null || die "deploy/systemd/watchdog-lan-proxy.service를 찾지 못했다."
+  say "넘겨받은 중계 실행 파일: $LAN_BIN"
+  say "  SHA-256: $(sha256_of "$LAN_BIN")"
+  if ! svc_active "watchdog-lan-proxy-$LAN_NET" \
+     && ss -ltnH "sport = :$LAN_PORT" 2>/dev/null | awk '{print $4}' | grep -E "^($LAN_IP|0\.0\.0\.0|\*|\[::\]):$LAN_PORT\$" >/dev/null; then
+    die "$LAN_IP:$LAN_PORT 을 다른 프로그램이 쓰고 있다."
+  fi
+}
+
+lan_origin() { echo "https://$LAN_IP:$LAN_PORT"; }
+
+lan_unit_render() {
+  local t; t=$(find_template watchdog-lan-proxy.service)
+  sed -e "s|__USER__|$WORK_USER|g" -e "s|__NET__|$LAN_NET|g" -e "s|__LISTEN__|$LAN_IP:$LAN_PORT|g" \
+      -e "s|__PORT__|$LAN_PORT|g" -e "s|__CERTDIR__|$LAN_CERTDIR|g" "$t"
+}
+
+lan_bin_desc() { echo "중계 실행 파일을 $WL_PREFIX/bin/watchdog-lan-proxy에 둔다(root 소유, 0755. 서비스가 돌고 있으면 바꾼 뒤 다시 시작한다)"; }
+lan_bin_check() { [ -f "$WL_PREFIX/bin/watchdog-lan-proxy" ] && [ "$(sha256_of "$WL_PREFIX/bin/watchdog-lan-proxy")" = "$(sha256_of "$LAN_BIN")" ]; }
+lan_bin_do() {
+  install -d -m 0755 -o root -g root "$WL_PREFIX" "$WL_PREFIX/bin"
+  [ ! -e "$WL_PREFIX/bin/watchdog-lan-proxy" ] || backup_file "$WL_PREFIX/bin/watchdog-lan-proxy"
+  install -m 0755 -o root -g root "$LAN_BIN" "$WL_PREFIX/bin/watchdog-lan-proxy"
+  LAN_CHANGED=1
+}
+
+lan_env_desc() { echo "데이터 폴더의 watchdog.env에 WATCHDOG_TRUSTED_ORIGINS=$(lan_origin) 을 넣어 앱이 LAN 주소를 받게 한다(작업 계정 소유 0600. 앱이 돌고 있으면 다시 시작한다)"; }
+lan_env_check() {
+  [ -f "$LAN_DATA/watchdog.env" ] || return 1
+  grep -E '^[[:space:]]*WATCHDOG_TRUSTED_ORIGINS[[:space:]]*=' "$LAN_DATA/watchdog.env" | tail -n 1 \
+    | cut -d= -f2- | tr ',' '\n' | tr -d ' ' | grep -Fx "$(lan_origin)" >/dev/null
+}
+lan_env_do() {
+  # 다른 줄은 그대로 두고 TRUSTED_ORIGINS 줄에 출처를 더한다. 옛 파일은 .old-<시각>으로 남긴다.
+  as_user sh -c '
+    umask 077
+    f="$1/watchdog.env"; origin=$2; stamp=$3
+    if [ -f "$f" ]; then cp -p -- "$f" "$f.old-$stamp"; fi
+    cur=$( [ -f "$f" ] && grep -E "^[[:space:]]*WATCHDOG_TRUSTED_ORIGINS[[:space:]]*=" "$f" | tail -n 1 | cut -d= -f2- | tr -d " " || true)
+    if [ -n "$cur" ]; then new="$cur,$origin"; else new=$origin; fi
+    { [ -f "$f" ] && grep -vE "^[[:space:]]*WATCHDOG_TRUSTED_ORIGINS[[:space:]]*=" "$f" || true
+      echo "WATCHDOG_TRUSTED_ORIGINS=$new"; } > "$f.tmp"
+    mv -- "$f.tmp" "$f"
+  ' sh "$LAN_DATA" "$(lan_origin)" "$(now_stamp)"
+  if svc_active "watchdog-wallet@$LAN_NET"; then LAN_WL_RESTART=1; fi
+}
+
+lan_unit_desc() { echo "$LAN_UNIT 을 둔다($LAN_IP:$LAN_PORT → 127.0.0.1:$LAN_PORT, 작업 계정 $WORK_USER 로 돈다)"; }
+lan_unit_check() { lan_unit_render > "$TMPD/lan.service"; same_content "$LAN_UNIT" "$TMPD/lan.service"; }
+lan_unit_do() {
+  lan_unit_render > "$TMPD/lan.service"
+  [ ! -e "$LAN_UNIT" ] || backup_file "$LAN_UNIT"
+  install -m 0644 -o root -g root "$TMPD/lan.service" "$LAN_UNIT"
+  systemctl daemon-reload
+  LAN_CHANGED=1
+}
+
+lan_start_desc() { echo "watchdog-lan-proxy-$LAN_NET 서비스를 켜고 부팅 때도 저절로 켜지게 한다(앱 설정을 바꿨으면 watchdog-wallet@$LAN_NET 도 다시 시작한다)"; }
+lan_start_check() { [ "$LAN_CHANGED" -eq 0 ] && [ "$LAN_WL_RESTART" -eq 0 ] && svc_enabled "watchdog-lan-proxy-$LAN_NET" && svc_active "watchdog-lan-proxy-$LAN_NET"; }
+lan_start_do() {
+  if [ "$LAN_WL_RESTART" -eq 1 ]; then systemctl restart "watchdog-wallet@$LAN_NET"; fi
+  systemctl enable "watchdog-lan-proxy-$LAN_NET"
+  if svc_active "watchdog-lan-proxy-$LAN_NET"; then systemctl restart "watchdog-lan-proxy-$LAN_NET"; else systemctl start "watchdog-lan-proxy-$LAN_NET"; fi
+}
+
+lan_ufw_rule() { echo "ufw allow from $LAN_CIDR to $LAN_IP port $LAN_PORT proto tcp"; }
+lan_ufw_desc() { echo "방화벽 ufw가 켜져 있으면 LAN 대역에서만 $LAN_IP:$LAN_PORT 을 연다($(lan_ufw_rule))"; }
+lan_ufw_check() {
+  firewalld_active && { SKIP_REASON="firewalld가 켜져 있다. 사람이 $LAN_PORT/tcp를 LAN 대역에만 연다"; return 3; }
+  have ufw || { SKIP_REASON="ufw가 없다"; return 3; }
+  is_root || return 2
+  [ "$(ufw status 2>/dev/null | head -n 1)" = "Status: active" ] || { SKIP_REASON="ufw가 꺼져 있다"; return 3; }
+  ufw show added 2>/dev/null | grep -F "$(lan_ufw_rule)" >/dev/null
+}
+lan_ufw_do() {
+  # shellcheck disable=SC2046
+  ufw $(lan_ufw_rule | cut -d' ' -f2-) comment "watchdog-wallet $LAN_NET LAN"
+}
+
+lan_code() { curl -s -o /dev/null -m 5 --cacert "$LAN_CERTDIR/ca.crt" -w '%{http_code}' "$(lan_origin)/healthz" 2>/dev/null || true; }
+lan_health_desc() { echo "$(lan_origin)/healthz 가 로컬 CA로 검증한 HTTPS로 200을 돌려줄 때까지 30초 기다린다"; }
+lan_health_check() { [ "$(lan_code)" = 200 ]; }
+lan_health_do() {
+  local i
+  for i in $(seq 1 30); do [ "$(lan_code)" = 200 ] && { say "  200"; return 0; }; sleep 1; done
+  journalctl -u "watchdog-lan-proxy-$LAN_NET" -n 30 --no-pager 2>&1 | sed 's/^/  /' || true
+  die "$(lan_origin)/healthz 가 200을 돌려주지 않았다. 위 로그를 본다."
+}
+
+record_lan() {
+  say "기록: LAN HTTPS 중계"
+  say "  주소: $(lan_origin) (http://$LAN_IP:$LAN_PORT 은 https로 넘어간다)"
+  say "  서비스: $(systemctl is-active "watchdog-lan-proxy-$LAN_NET" 2>/dev/null || true), 부팅 때 $(systemctl is-enabled "watchdog-lan-proxy-$LAN_NET" 2>/dev/null || true)"
+  say "  묶인 주소: $(ss -ltnH "sport = :$LAN_PORT" 2>/dev/null | awk '{print $4}' | tr '\n' ' ')"
+  say "  /healthz: $(lan_code)"
+  say "  접속할 기기에 설치할 CA 인증서: $LAN_CERTDIR/ca.crt (ca.key는 서버 밖으로 꺼내지 않는다)"
+}
+
+# ===========================================================================
 # 하위 명령 묶기
 # ===========================================================================
 
@@ -1149,6 +1281,10 @@ preview_vars() {
       TOR_NET="${ARGS[0]:-<네트워크>}"
       case "$TOR_NET" in mainnet) TOR_PORT=8780 ;; testnet4) TOR_PORT=48780 ;; *) TOR_PORT="<앱 포트>" ;; esac
       TOR_HSDIR="/var/lib/tor/watchdog-wallet-$TOR_NET/" ;;
+    lan)
+      LAN_NET="${ARGS[0]:-<네트워크>}"; LAN_IP="${ARGS[1]:-<LAN 주소>}"; LAN_CIDR="${ARGS[2]:-<LAN 대역>}"
+      case "$LAN_NET" in mainnet) LAN_PORT=8780 ;; testnet4) LAN_PORT=48780 ;; *) LAN_PORT="<앱 포트>" ;; esac
+      LAN_UNIT="/etc/systemd/system/watchdog-lan-proxy-$LAN_NET.service" ;;
   esac
 }
 
@@ -1159,6 +1295,7 @@ set_steps() {
     core)      STEPS=(core_bin core_user core_conf core_group core_cliconf core_unit core_start) ;;
     wallet)    STEPS=(wl_bin wl_unit wl_data wl_start wl_health wl_serve) ;;
     tor)       STEPS=(tor_repo tor_pkg tor_conf tor_restart tor_host) ;;
+    lan)       STEPS=(lan_bin lan_env lan_unit lan_start lan_ufw lan_health) ;;
     *) usage; die "모르는 하위 명령: ${SUB:-없음}" ;;
   esac
 }
