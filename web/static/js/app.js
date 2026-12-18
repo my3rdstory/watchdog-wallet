@@ -48,3 +48,15 @@ document.addEventListener("click", function (e) {
     fallback();
   }
 });
+
+// 위쪽 메뉴: 지금 화면의 메뉴에 aria-current를 단다(대시보드는 "/"만, 나머지는 앞부분이 같으면).
+(function () {
+  var path = window.location.pathname;
+  var links = document.querySelectorAll(".app-nav a[data-nav]");
+  for (var i = 0; i < links.length; i++) {
+    var nav = links[i].getAttribute("data-nav");
+    if (nav === "/" ? (path === "/" || path.indexOf("/accounts") === 0 || path.indexOf("/send") === 0) : path.indexOf(nav) === 0) {
+      links[i].setAttribute("aria-current", "page");
+    }
+  }
+})();

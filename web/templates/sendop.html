@@ -7,7 +7,7 @@
 {{if .NoAccount}}
 <p><a href="/">대시보드</a></p>
 {{else}}
-<p><a href="/accounts/{{.AccountID}}">{{.Label}}</a> · <a href="/accounts/{{.AccountID}}/utxos">UTXO 목록</a></p>
+<div class="subnav"><a href="/accounts/{{.AccountID}}">{{.Label}}</a> <a href="/accounts/{{.AccountID}}/utxos">UTXO 목록</a></div>
 {{if not .Legacy}}
 <p id="split-merge-why">{{.Why}}</p>
 <form method="post" action="{{if .Split}}/send/split{{else}}/send/merge{{end}}" autocomplete="off">

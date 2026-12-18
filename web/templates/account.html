@@ -1,7 +1,29 @@
 {{define "content"}}
 {{with .Acct}}
-<h1>{{.Label}}</h1>
-{{if $.Stale}}<p>노드에 연결하지 못해 최신이 아닐 수 있다.</p>{{end}}
+<div class="page-head">
+<div><p class="panel__label">계정 · {{.ScriptName}}</p><h1>{{.Label}}</h1></div>
+<div class="page-head__actions">
+{{if .CanSend}}<a href="/send?account={{.ID}}" role="button">보내기</a>{{end}}
+<form method="post" action="/accounts/{{.ID}}/sync"><button type="submit" class="secondary">동기화</button></form>
+<form method="post" action="/accounts/{{.ID}}/sync/cancel"><button type="submit" class="secondary">취소</button></form>
+</div>
+</div>
+{{if $.Stale}}<p class="notice">노드에 연결하지 못해 최신이 아닐 수 있다.</p>{{end}}
+<div class="subnav"><a href="/accounts/{{.ID}}/transactions">거래 목록</a> <a href="/accounts/{{.ID}}/utxos">UTXO 목록</a> <a href="/accounts/{{.ID}}/addresses?branch=0">입금 주소 목록</a> <a href="/accounts/{{.ID}}/addresses?branch=1">잔돈 주소 목록</a> <a href="/accounts/{{.ID}}/utxos/check?kind=reused">주소 재사용 점검</a> <a href="/accounts/{{.ID}}/utxos/check?kind=below-1000000">0.01 BTC 미만 점검</a> <a href="/accounts/{{.ID}}/utxos/check?kind=below-500000">0.005 BTC 미만 점검</a></div>
+{{if .Recollecting}}<p class="notice">다시 수집 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
+{{if not .FirstSynced}}<p class="notice">첫 동기화 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
+<div class="table-scroll">
+<table class="balance-table">
+<tbody>
+<tr><th scope="row">확정</th><td>{{template "amount" .Confirmed}}</td></tr>
+<tr><th scope="row">미확인</th><td>{{template "amount" .Unconfirmed}}</td></tr>
+<tr><th scope="row">합계</th><td>{{template "amount" .Total}}</td></tr>
+</tbody>
+</table>
+</div>
+<div class="split">
+<section>
+<h2>계정 정보</h2>
 <div class="table-scroll">
 <table>
 <tbody>
@@ -14,18 +36,8 @@
 </tbody>
 </table>
 </div>
-<h2>잔액</h2>
-{{if .Recollecting}}<p>다시 수집 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
-{{if not .FirstSynced}}<p>첫 동기화 중, 잔액이 아직 모자랄 수 있다</p>{{end}}
-<div class="table-scroll">
-<table>
-<tbody>
-<tr><th scope="row">확정</th><td>{{template "amount" .Confirmed}}</td></tr>
-<tr><th scope="row">미확인</th><td>{{template "amount" .Unconfirmed}}</td></tr>
-<tr><th scope="row">합계</th><td>{{template "amount" .Total}}</td></tr>
-</tbody>
-</table>
-</div>
+</section>
+<section>
 <h2>동기화 상태</h2>
 <div class="table-scroll">
 <table>
@@ -41,32 +53,37 @@
 </tbody>
 </table>
 </div>
-<form method="post" action="/accounts/{{.ID}}/sync"><button type="submit">동기화</button></form>
-<form method="post" action="/accounts/{{.ID}}/sync/cancel"><button type="submit" class="secondary">취소</button></form>
-<p><a href="/accounts/{{.ID}}/addresses?branch=0">입금 주소 목록</a> · <a href="/accounts/{{.ID}}/addresses?branch=1">잔돈 주소 목록</a></p>
-<p><a href="/accounts/{{.ID}}/transactions">거래 목록</a> · <a href="/accounts/{{.ID}}/utxos">UTXO 목록</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=reused">주소 재사용 점검</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=below-1000000">0.01 BTC 미만 점검</a> · <a href="/accounts/{{.ID}}/utxos/check?kind=below-500000">0.005 BTC 미만 점검</a></p>
-{{if .CanSend}}<p><a href="/send?account={{.ID}}" role="button">보내기</a></p>{{end}}
+</section>
+</div>
+<div class="split">
+<section>
 <h2>입금 주소</h2>
 <div class="table-scroll">
 <table>
 <thead><tr><th>번호</th><th>주소</th><th>사용</th></tr></thead>
 <tbody>
-{{range .External}}<tr data-address="{{.Address}}" data-index="{{.Index}}" data-used="{{.Used}}"><td>{{.Index}}</td><td><code>{{.Address}}</code></td><td>{{if .Used}}사용함{{else}}아직 안 씀{{end}}</td></tr>
+{{range .External}}<tr data-address="{{.Address}}" data-index="{{.Index}}" data-used="{{.Used}}"><td>{{.Index}}</td><td><code>{{.Address}}</code></td><td>{{if .Used}}<span class="badge">사용함</span>{{else}}<span class="badge badge--ok">아직 안 씀</span>{{end}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>
+</section>
+<section>
 <h2>잔돈 주소</h2>
 <div class="table-scroll">
 <table>
 <thead><tr><th>번호</th><th>주소</th><th>사용</th></tr></thead>
 <tbody>
-{{range .Internal}}<tr data-address="{{.Address}}" data-index="{{.Index}}" data-used="{{.Used}}"><td>{{.Index}}</td><td><code>{{.Address}}</code></td><td>{{if .Used}}사용함{{else}}아직 안 씀{{end}}</td></tr>
+{{range .Internal}}<tr data-address="{{.Address}}" data-index="{{.Index}}" data-used="{{.Used}}"><td>{{.Index}}</td><td><code>{{.Address}}</code></td><td>{{if .Used}}<span class="badge">사용함</span>{{else}}<span class="badge badge--ok">아직 안 씀</span>{{end}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>
+</section>
+</div>
+<section class="danger-zone">
 <h2>계정 지우기</h2>
 <form method="post" action="/accounts/{{.ID}}/delete" data-confirm="이 계정을 지운다. 주소와 기록이 함께 지워진다. 계속하겠는가?">
-<button type="submit" class="secondary">계정 지우기</button>
+<button type="submit" class="secondary danger">계정 지우기</button>
 </form>
+</section>
 {{end}}
 {{end}}

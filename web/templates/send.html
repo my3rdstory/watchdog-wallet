@@ -5,7 +5,7 @@
 {{if .NoAccount}}
 <p><a href="/">대시보드</a></p>
 {{else}}
-<p><a href="/accounts/{{.AccountID}}">{{.Label}}</a> · <a href="/accounts/{{.AccountID}}/utxos">UTXO 목록</a></p>
+<div class="subnav"><a href="/accounts/{{.AccountID}}">{{.Label}}</a> <a href="/accounts/{{.AccountID}}/utxos">UTXO 목록</a></div>
 {{if not .Legacy}}
 <form method="post" action="/send/drafts" autocomplete="off">
 <input type="hidden" name="account_id" value="{{.AccountID}}">

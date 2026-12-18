@@ -1,9 +1,11 @@
 {{define "content"}}
 {{with .Draft}}
 <section data-draft-id="{{.ID}}" data-draft-status="{{.Status}}">
-<h1>초안 {{.ID}}</h1>
-<p><a href="/send?account={{.AccountID}}">전송 화면</a></p>
+<div class="page-head"><h1>초안 {{.ID}}</h1></div>
+<div class="subnav"><a href="/send?account={{.AccountID}}">전송 화면</a></div>
 {{if $.Error}}<div id="form-error" role="alert">{{$.Error}}</div>{{end}}
+<div class="split draft-top">
+<div>
 <div class="table-scroll">
 <table>
 <tbody>
@@ -34,6 +36,8 @@
 {{end}}</tbody>
 </table>
 </div>
+</div>
+<div>
 {{if .NoPSBT}}<p id="draft-no-psbt" data-single-qr="false">서명 전 PSBT가 없는 초안이다. 지우고 다시 만든다</p>{{else}}
 <section id="compare">
 <h2>하드월렛에서 대조할 항목</h2>
@@ -52,20 +56,32 @@
 </div>
 <p>하드월렛 화면의 {{if .Compare.Recipients}}받는 주소와 금액을{{else}}출력 주소와 금액, 경로를{{end}} 이 목록과 글자 하나까지 견준 뒤에만 서명한다</p>
 </section>
+{{end}}
+</div>
+</div>
+{{if not .NoPSBT}}
 <section id="export"{{if not .SingleQR}} data-single-qr="false"{{end}}>
 <h2>내보내기</h2>
-<h3>텍스트</h3>
-<textarea id="psbt-text" class="psbt-text" readonly rows="6">{{.PSBTText}}</textarea>
-<p><button type="button" data-copy-target="psbt-text">복사</button></p>
-<h3>파일</h3>
-<p><a href="/send/drafts/{{.ID}}/psbt" download>PSBT 파일 내려받기</a></p>
+<div class="export-grid">
+<div class="export-item">
 <h3>단일 QR</h3>
 {{if .SingleQR}}<img class="qr-image qr-single" src="/send/drafts/{{.ID}}/qr.png" alt="서명 전 PSBT 단일 QR" width="320" height="320">
 {{else}}<p>단일 QR에 담기지 않는다. 아래 여러 장 QR이나 파일을 쓴다</p>
-{{end}}<h3>여러 장 QR</h3>
+{{end}}</div>
+<div class="export-item">
+<h3>여러 장 QR</h3>
 <div id="bbqr-player" data-bbqr-count="{{.BBQrCount}}" data-bbqr-base="/send/drafts/{{.ID}}/bbqr/" data-frame-ms="{{.FrameMS}}">
 <img class="qr-image qr-bbqr" id="bbqr-frame" src="/send/drafts/{{.ID}}/bbqr/0.png" alt="서명 전 PSBT 여러 장 QR의 한 장" width="320" height="320">
-<p><span id="bbqr-counter">1 / {{.BBQrCount}}</span> <button type="button" id="bbqr-toggle">일시정지</button></p>
+<p class="bbqr-controls"><span id="bbqr-counter">1 / {{.BBQrCount}}</span> <button type="button" id="bbqr-toggle" class="secondary btn-sm">일시정지</button></p>
+</div>
+</div>
+<div class="export-item export-text">
+<h3>텍스트</h3>
+<textarea id="psbt-text" class="psbt-text" readonly rows="6">{{.PSBTText}}</textarea>
+<p><button type="button" data-copy-target="psbt-text" class="secondary btn-sm">복사</button></p>
+<h3>파일</h3>
+<p><a href="/send/drafts/{{.ID}}/psbt" download>PSBT 파일 내려받기</a></p>
+</div>
 </div>
 </section>
 {{if .Signed}}<p id="draft-signed-note">검증을 마쳤다. 전파하기 전에 {{if .Compare.Recipients}}받는{{else}}출력{{end}} 주소와 금액을 다시 확인한다{{if .HasAccept}}</p>
@@ -77,7 +93,7 @@
 <textarea name="payload" id="signed-payload" class="psbt-text" rows="6"></textarea>
 <label for="signed-file">서명본 파일</label>
 <input type="file" name="file" id="signed-file">
-<p><button type="button" id="qr-camera">카메라로 QR 읽기</button></p>
+<p><button type="button" id="qr-camera" class="secondary">카메라로 QR 읽기</button></p>
 <p id="qr-camera-note"></p>
 <video id="qr-video" class="qr-video" playsinline muted hidden></video>
 <label for="qr-images">QR 그림 파일(PNG, JPEG, WebP)</label>

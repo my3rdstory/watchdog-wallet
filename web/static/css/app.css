@@ -1,17 +1,819 @@
-/* Pico CSS 위에 얹는 앱 스타일 */
+/* Pico CSS 위에 얹는 앱 스타일: 선과 면으로 나눈 화면, 강조 색은 비트코인 주황 하나 */
+
+/* ---------- 색과 크기 ---------- */
+:root {
+  --pico-font-size: 93.75%;
+  --pico-font-family-sans-serif: system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+  --pico-border-radius: 6px;
+  --pico-spacing: 1rem;
+  --pico-typography-spacing-vertical: 0.85rem;
+  --pico-form-element-spacing-vertical: 0.55rem;
+  --pico-form-element-spacing-horizontal: 0.85rem;
+  --pico-line-height: 1.55;
+  --pico-font-weight: 400;
+  --pico-transition: 0.15s ease-in-out;
+  --ww-orange: #f7931a;
+  --ww-radius: 10px;
+  --ww-bar-h: 56px;
+}
+
+:root:not([data-theme="dark"]),
+[data-theme="light"] {
+  --ww-page: #f4f4f2;
+  --ww-surface: #ffffff;
+  --ww-surface-2: #f8f8f6;
+  --ww-line: #e4e4e0;
+  --ww-line-strong: #cfcfca;
+  --ww-text: #18191b;
+  --ww-muted: #6c7077;
+  --ww-accent-text: #b25a00;
+  --ww-accent-soft: #fff3e3;
+  --ww-ok: #1e8e4e;
+  --ww-ok-soft: #e7f5ec;
+  --ww-bad: #c63c3c;
+  --ww-bad-soft: #fbeaea;
+  --pico-background-color: var(--ww-page);
+  --pico-color: var(--ww-text);
+  --pico-h1-color: var(--ww-text);
+  --pico-h2-color: var(--ww-text);
+  --pico-h3-color: var(--ww-text);
+  --pico-muted-color: var(--ww-muted);
+  --pico-muted-border-color: var(--ww-line);
+  --pico-table-border-color: var(--ww-line);
+  --pico-card-background-color: var(--ww-surface);
+  --pico-code-background-color: var(--ww-surface-2);
+  --pico-code-color: var(--ww-text);
+  --pico-form-element-background-color: var(--ww-surface);
+  --pico-form-element-border-color: var(--ww-line-strong);
+  --pico-form-element-focus-color: var(--ww-orange);
+  --pico-form-element-active-border-color: var(--ww-orange);
+  --pico-primary: var(--ww-accent-text);
+  --pico-primary-background: var(--ww-orange);
+  --pico-primary-border: var(--ww-orange);
+  --pico-primary-underline: rgba(247, 147, 26, 0.55);
+  --pico-primary-hover: #8f4700;
+  --pico-primary-hover-background: #e8850c;
+  --pico-primary-hover-border: #e8850c;
+  --pico-primary-hover-underline: var(--ww-orange);
+  --pico-primary-focus: rgba(247, 147, 26, 0.3);
+  --pico-primary-inverse: #1a1205;
+  --pico-secondary: var(--ww-muted);
+  --pico-secondary-background: var(--ww-surface);
+  --pico-secondary-border: var(--ww-line-strong);
+  --pico-secondary-hover: var(--ww-text);
+  --pico-secondary-hover-background: var(--ww-surface-2);
+  --pico-secondary-hover-border: var(--ww-text);
+  --pico-secondary-focus: rgba(24, 25, 27, 0.15);
+  --pico-secondary-inverse: var(--ww-text);
+  --pico-mark-background-color: var(--ww-accent-soft);
+}
+
+@media only screen and (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --ww-page: #0f1012;
+    --ww-surface: #17181b;
+    --ww-surface-2: #1d1f23;
+    --ww-line: #2a2c31;
+    --ww-line-strong: #3a3d43;
+    --ww-text: #ececea;
+    --ww-muted: #9a9ea6;
+    --ww-accent-text: #ffa940;
+    --ww-accent-soft: rgba(247, 147, 26, 0.12);
+    --ww-ok: #3ccf7c;
+    --ww-ok-soft: rgba(60, 207, 124, 0.12);
+    --ww-bad: #ff6b6b;
+    --ww-bad-soft: rgba(255, 107, 107, 0.12);
+    --pico-background-color: var(--ww-page);
+    --pico-color: var(--ww-text);
+    --pico-h1-color: var(--ww-text);
+    --pico-h2-color: var(--ww-text);
+    --pico-h3-color: var(--ww-text);
+    --pico-muted-color: var(--ww-muted);
+    --pico-muted-border-color: var(--ww-line);
+    --pico-table-border-color: var(--ww-line);
+    --pico-card-background-color: var(--ww-surface);
+    --pico-code-background-color: var(--ww-surface-2);
+    --pico-code-color: var(--ww-text);
+    --pico-form-element-background-color: var(--ww-surface-2);
+    --pico-form-element-border-color: var(--ww-line-strong);
+    --pico-form-element-focus-color: var(--ww-orange);
+    --pico-form-element-active-border-color: var(--ww-orange);
+    --pico-primary: var(--ww-accent-text);
+    --pico-primary-background: var(--ww-orange);
+    --pico-primary-border: var(--ww-orange);
+    --pico-primary-underline: rgba(247, 147, 26, 0.55);
+    --pico-primary-hover: #ffc078;
+    --pico-primary-hover-background: #ffa940;
+    --pico-primary-hover-border: #ffa940;
+    --pico-primary-hover-underline: var(--ww-orange);
+    --pico-primary-focus: rgba(247, 147, 26, 0.35);
+    --pico-primary-inverse: #1a1205;
+    --pico-secondary: var(--ww-muted);
+    --pico-secondary-background: transparent;
+    --pico-secondary-border: var(--ww-line-strong);
+    --pico-secondary-hover: var(--ww-text);
+    --pico-secondary-hover-background: var(--ww-surface-2);
+    --pico-secondary-hover-border: var(--ww-text);
+    --pico-secondary-focus: rgba(236, 236, 234, 0.15);
+    --pico-secondary-inverse: var(--ww-text);
+    --pico-mark-background-color: var(--ww-accent-soft);
+  }
+}
+
+/* ---------- 바탕 글자 ---------- */
+body {
+  font-feature-settings: "tnum" 1;
+}
+
+h1 {
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-bottom: 1rem;
+}
+
+h2 {
+  font-size: 1rem;
+  font-weight: 650;
+  margin-top: 1.75rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--ww-line);
+}
+
+h3 {
+  font-size: 0.9rem;
+  font-weight: 650;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+  color: var(--ww-muted);
+}
+
+:where(a:not([role="button"])) {
+  text-underline-offset: 3px;
+}
+
+small,
+.muted {
+  color: var(--ww-muted);
+}
+
 .placeholder {
   color: var(--pico-muted-color);
 }
 
-main.container {
-  padding-top: 1rem;
+.nowrap {
+  white-space: nowrap;
 }
 
+/* 버튼: 꽉 찬 주황 하나(주 동작)와 선 단추(나머지) */
+button,
+[type="submit"],
+[type="button"],
+[role="button"] {
+  font-weight: 600;
+  font-size: 0.92rem;
+  box-shadow: none;
+}
+
+.secondary,
+button.secondary,
+[role="button"].secondary {
+  font-weight: 500;
+}
+
+.btn-sm,
+button.btn-sm {
+  padding: 0.25rem 0.7rem;
+  font-size: 0.82rem;
+}
+
+form {
+  margin-bottom: 0;
+}
+
+/* 문단 안에 나란히 둔 단추(UTXO 목록의 보내기, 나누기, 합치기 등)는 내용 폭으로 */
+main p > button,
+main p > [type="submit"],
+main p > [role="button"] {
+  width: auto;
+  margin: 0 0.4rem 0.4rem 0;
+}
+
+/* 다음 쪽 */
+a[data-page-next] {
+  display: inline-block;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--ww-line-strong);
+  border-radius: 999px;
+  background: var(--ww-surface);
+  color: var(--ww-text);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+a[data-page-next]::after {
+  content: " →";
+}
+
+a[data-page-next]:hover {
+  border-color: var(--ww-orange);
+}
+
+/* 입력 칸 */
+input:not([type="checkbox"], [type="radio"], [type="file"]),
+select,
+textarea {
+  box-shadow: none;
+}
+
+label {
+  font-size: 0.9rem;
+  font-weight: 550;
+}
+
+label > small,
+form small {
+  font-weight: 400;
+}
+
+/* ---------- 위쪽 띠와 메뉴 ---------- */
+.app-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--ww-surface);
+  border-bottom: 1px solid var(--ww-line);
+  padding: 0;
+}
+
+.app-bar::before {
+  content: "";
+  display: block;
+  height: 3px;
+  background: var(--ww-orange);
+}
+
+.app-bar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: var(--ww-bar-h);
+  padding-top: 0;
+  padding-bottom: 0;
+  flex-wrap: wrap;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--ww-text);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 1.02rem;
+  letter-spacing: -0.01em;
+}
+
+.brand:hover {
+  color: var(--ww-text);
+}
+
+.brand__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--ww-orange);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 800;
+  transform: rotate(-12deg);
+}
+
+.app-nav {
+  display: block;
+}
+
+.app-nav ul {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  flex-wrap: wrap;
+}
+
+.app-nav li {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-nav a {
+  display: block;
+  margin: 0;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--pico-border-radius);
+  color: var(--ww-muted);
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 550;
+}
+
+.app-nav a:hover {
+  color: var(--ww-text);
+  background: var(--ww-surface-2);
+}
+
+.app-nav a[aria-current="page"] {
+  color: var(--ww-text);
+  background: var(--ww-accent-soft);
+  box-shadow: inset 0 -2px 0 var(--ww-orange);
+}
+
+.app-nav__logout {
+  margin-left: 0.5rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+main.container {
+  padding-top: 1.25rem;
+  padding-bottom: 3rem;
+}
+
+main.container.is-narrow {
+  max-width: 440px;
+  padding-top: 12vh;
+}
+
+main.is-narrow h1 {
+  font-size: 1.3rem;
+}
+
+main.is-narrow form {
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-line);
+  border-radius: var(--ww-radius);
+  padding: 1.5rem;
+}
+
+main.is-narrow form button {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+/* ---------- 쪽 머리와 패널 ---------- */
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.page-head h1 {
+  margin: 0;
+}
+
+.page-head__actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.page-head__actions > *,
+.page-head__actions button,
+.page-head__actions [role="button"] {
+  margin: 0;
+}
+
+.panel {
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-line);
+  border-radius: var(--ww-radius);
+  padding: 1.1rem 1.25rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.panel__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: -0.15rem 0 0.75rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--ww-line);
+}
+
+.panel__head h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.panel__head a {
+  font-size: 0.85rem;
+  color: var(--ww-muted);
+}
+
+.panel__head a:hover {
+  color: var(--ww-accent-text);
+}
+
+.panel__label {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ww-muted);
+}
+
+.panel > :last-child,
+.panel .table-scroll:last-child {
+  margin-bottom: 0;
+}
+
+.empty {
+  margin: 0.5rem 0 0;
+  padding: 1.25rem;
+  text-align: center;
+  border: 1px dashed var(--ww-line-strong);
+  border-radius: var(--pico-border-radius);
+}
+
+/* 상태 점과 배지 */
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ww-line-strong);
+  flex: none;
+}
+
+.node-card.is-up .status-dot {
+  background: var(--ww-ok);
+  box-shadow: 0 0 0 3px var(--ww-ok-soft);
+}
+
+.node-card.is-down .status-dot {
+  background: var(--ww-bad);
+  box-shadow: 0 0 0 3px var(--ww-bad-soft);
+}
+
+.node-card.is-down [data-node-error] strong {
+  color: var(--ww-bad);
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--ww-line-strong);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ww-muted);
+  white-space: nowrap;
+}
+
+.badge--ok {
+  border-color: transparent;
+  background: var(--ww-ok-soft);
+  color: var(--ww-ok);
+}
+
+.badge--warn {
+  border-color: transparent;
+  background: var(--ww-accent-soft);
+  color: var(--ww-accent-text);
+}
+
+/* 수치 칸(노드 요약) */
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 0;
+  margin: 0;
+}
+
+.stats > div {
+  padding: 0.15rem 1.1rem;
+  border-left: 1px solid var(--ww-line);
+  min-width: 0;
+}
+
+.stats > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.stats dt {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ww-muted);
+  margin: 0 0 0.2rem;
+}
+
+.stats dd {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* ---------- 금액: BTC 줄을 크게, sats 줄을 작고 옅게("amount" 템플릿) ---------- */
+.amount {
+  display: inline-block;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--ww-muted);
+}
+
+.amount::first-line {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ww-text);
+}
+
+.net-in .amount::first-line {
+  color: var(--ww-ok);
+}
+
+.net-out .amount::first-line {
+  color: var(--ww-text);
+}
+
+/* ---------- 대시보드: 넓은 화면에서 한 화면 격자 ---------- */
+.dash {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dash__node .panel {
+  height: 100%;
+}
+
+.dash__balance {
+  position: relative;
+  overflow: hidden;
+  border-left: 4px solid var(--ww-orange);
+}
+
+.dash__balance::after {
+  content: "₿";
+  position: absolute;
+  right: 1.25rem;
+  top: 50%;
+  transform: translateY(-50%) rotate(-12deg);
+  font-size: 6.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--ww-orange);
+  opacity: 0.08;
+  pointer-events: none;
+}
+
+.balance-total {
+  margin: 0;
+}
+
+.balance-total strong {
+  font-weight: 400;
+}
+
+.balance-total .amount {
+  font-size: 1rem;
+  line-height: 1.3;
+  font-weight: 500;
+}
+
+.balance-total .amount::first-line {
+  font-size: 2.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ww-text);
+}
+
+.balance-meta {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
+  color: var(--ww-muted);
+}
+
+.dash-table th,
+.dash-table td {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+
+.dash-table td:first-child,
+.dash-table td.muted {
+  white-space: nowrap;
+}
+
+small.sub {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--ww-muted);
+  white-space: nowrap;
+}
+
+.dash-table td.when {
+  font-size: 0.8rem;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+/* 최근 거래는 BTC 줄만 보여 한 화면에 들어오게 한다(sats 줄은 계정의 거래 목록에서 본다) */
+.dash__recent .amount {
+  height: 1.35em;
+  overflow: hidden;
+  vertical-align: top;
+}
+
+.dash__recent td {
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+
+.dash-table .note {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  color: var(--ww-accent-text);
+  white-space: normal;
+}
+
+.row-link {
+  font-weight: 650;
+  color: var(--ww-text);
+  text-decoration: none;
+}
+
+.row-link:hover {
+  color: var(--ww-accent-text);
+  text-decoration: underline;
+}
+
+code.txid {
+  display: inline-block;
+  max-width: 34ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.table-scroll td code.txid {
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .dash {
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    grid-template-areas:
+      "balance node"
+      "accounts sync"
+      "recent recent";
+    align-items: start;
+  }
+  .dash__balance { grid-area: balance; align-self: stretch; }
+  .dash__node { grid-area: node; align-self: stretch; }
+  .dash__accounts { grid-area: accounts; }
+  .dash__sync { grid-area: sync; align-self: stretch; }
+  .dash__recent { grid-area: recent; }
+}
+
+/* ---------- 동기화 조각 ---------- */
+.sync__now h2 {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ww-muted);
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.35rem;
+}
+
+.sync__now {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.sync__block > p,
+.sync__running p {
+  margin: 0 0 0.2rem;
+  font-size: 0.9rem;
+}
+
+.sync__running {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.2rem;
+}
+
+.sync__running p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.sync__now {
+  gap: 0.75rem;
+}
+
+.sync[data-sync-running]:not([data-sync-running=""]) .sync__running .status-dot {
+  background: var(--ww-orange);
+  animation: ww-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes ww-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(247, 147, 26, 0.5); }
+  50% { box-shadow: 0 0 0 5px rgba(247, 147, 26, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync[data-sync-running]:not([data-sync-running=""]) .sync__running .status-dot {
+    animation: none;
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+}
+
+.chips li {
+  list-style: none;
+  margin: 0;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--ww-line-strong);
+  border-radius: 999px;
+  font-size: 0.82rem;
+}
+
+.sync__detail {
+  margin-top: 1.5rem;
+}
+
+.sync__detail h2 {
+  margin-top: 1.75rem;
+}
+
+/* 대시보드에서는 계정별 상태와 최근 실행을 줄이고 동기화 화면으로 보낸다 */
+.dash .sync__detail {
+  display: none;
+}
+
+/* 동기화 화면: 진행 상황을 두 칸으로 */
+@media (min-width: 768px) {
+  main > .sync .sync__now,
+  #sync-notice ~ .sync .sync__now {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+main > .sync .sync__now {
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-line);
+  border-radius: var(--ww-radius);
+  padding: 1.1rem 1.25rem;
+}
+
+.cell-action {
+  text-align: right;
+  width: 1%;
+}
+
+.cell-action button {
+  margin: 0;
+}
+
+/* ---------- 표: 면 위에 선으로 나눈 줄 ---------- */
 /* 좁은 화면(PRD 5.1절): 폭 360px에서도 쪽이 가로로 넘치지 않는다 */
 /* 긴 글자(주소, 거래 ID, xpub, descriptor, 해시)는 칸 안에서 접는다. 표 밖의 일반 글자는 Pico의 break-word에 맡긴다 */
 main code {
   max-width: 100%;
   overflow-wrap: anywhere;
+  font-size: 0.82em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
 }
 
 /* 표는 가로 스크롤 상자 안에 둔다. 새 표도 <div class="table-scroll">로 감싼다 */
@@ -19,10 +821,66 @@ main code {
   max-width: 100%;
   overflow-x: auto;
   margin-bottom: var(--pico-typography-spacing-vertical);
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-line);
+  border-radius: var(--ww-radius);
+}
+
+.panel .table-scroll {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  margin-left: -0.25rem;
+  margin-right: -0.25rem;
 }
 
 .table-scroll > table {
   margin-bottom: 0;
+  width: 100%;
+}
+
+table {
+  --pico-background-color: transparent;
+  font-size: 0.88rem;
+}
+
+th,
+td {
+  padding: 0.6rem 0.75rem;
+  background: transparent;
+  border-bottom: 1px solid var(--ww-line);
+  vertical-align: middle;
+}
+
+thead th {
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ww-muted);
+  background: var(--ww-surface-2);
+  border-bottom: 1px solid var(--ww-line);
+  white-space: nowrap;
+}
+
+.panel thead th {
+  background: transparent;
+}
+
+tbody tr:last-child th,
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+tbody tr:hover td {
+  background: var(--ww-surface-2);
+}
+
+tbody th[scope="row"] {
+  width: 11rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ww-muted);
+  white-space: nowrap;
 }
 
 /* 표 안의 긴 값에는 최소 폭을 줘서 표가 넓어지면 상자 안에서 밀리게 한다(한 글자 폭으로 줄지 않게) */
@@ -36,28 +894,236 @@ main code {
   word-break: keep-all;
 }
 
-/* 금액: BTC 줄과 sats 줄 두 줄, 줄 안에서는 접히지 않는다("amount" 템플릿) */
-.amount {
-  display: inline-block;
-  white-space: nowrap;
-}
-
 /* 설정 화면의 명령 예는 상자 안에서 옆으로 민다 */
 pre {
   max-width: 100%;
   overflow-x: auto;
+  border: 1px solid var(--ww-line);
+  border-radius: var(--pico-border-radius);
+  padding: 0.75rem 1rem;
+  font-size: 0.82rem;
 }
 
-/* 위쪽 메뉴는 좁으면 줄을 바꾼다 */
-header nav,
-header nav ul {
+/* ---------- 계정 하위 화면의 바로 가기 줄 ---------- */
+.subnav {
+  display: flex;
+  justify-content: flex-start;
   flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 1.25rem;
 }
 
-/* 초안 화면: 하드월렛 대조 항목, 내보내기, 서명본 들여오기(PRD 6.7.5~6.7.8절) */
+.subnav a {
+  display: inline-block;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--ww-line-strong);
+  border-radius: 999px;
+  background: var(--ww-surface);
+  color: var(--ww-text);
+  font-size: 0.84rem;
+  text-decoration: none;
+}
+
+.subnav a:hover {
+  border-color: var(--ww-orange);
+  color: var(--ww-accent-text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0 1rem;
+}
+
+.actions button,
+.actions [role="button"],
+.actions form {
+  margin: 0;
+}
+
+/* 계정 요약: 잔액 표를 가로 세 칸으로 보인다(마크업은 th/td 표 그대로) */
+.table-scroll:has(> .balance-table) {
+  border-left: 4px solid var(--ww-orange);
+}
+
+.balance-table tbody {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.balance-table tr {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--ww-line);
+}
+
+.balance-table tr:first-child {
+  border-left: 0;
+}
+
+.balance-table tr:last-child {
+  background: var(--ww-accent-soft);
+}
+
+.balance-table tbody tr:hover td {
+  background: transparent;
+}
+
+.balance-table th[scope="row"],
+.balance-table td {
+  width: auto;
+  border: 0;
+  padding: 0.15rem 1.1rem;
+}
+
+.balance-table th[scope="row"] {
+  padding-top: 0.85rem;
+  font-size: 0.78rem;
+}
+
+.balance-table td {
+  padding-bottom: 0.85rem;
+}
+
+.balance-table .amount::first-line {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+/* 두 칸 나눔(계정 정보와 동기화 상태, 입금 주소와 잔돈 주소) */
+.split {
+  display: grid;
+  gap: 0 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.split > section {
+  min-width: 0;
+}
+
+button.danger:hover {
+  color: var(--ww-bad);
+  border-color: var(--ww-bad);
+  background: var(--ww-bad-soft);
+}
+
+.notice {
+  padding: 0.6rem 0.9rem;
+  border-left: 3px solid var(--ww-orange);
+  background: var(--ww-accent-soft);
+  border-radius: 0 var(--pico-border-radius) var(--pico-border-radius) 0;
+  font-size: 0.9rem;
+}
+
+.danger-zone {
+  margin-top: 2.5rem;
+}
+
+/* 폼 오류 */
+#form-error {
+  margin-bottom: 1rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--ww-bad);
+  border-left-width: 3px;
+  background: var(--ww-bad-soft);
+  color: var(--ww-bad);
+  border-radius: var(--pico-border-radius);
+  font-size: 0.9rem;
+}
+
+#sync-notice {
+  padding: 0.6rem 0.9rem;
+  border-left: 3px solid var(--ww-orange);
+  background: var(--ww-accent-soft);
+  border-radius: 0 var(--pico-border-radius) var(--pico-border-radius) 0;
+}
+
+/* 입력 폼은 읽기 좋은 폭의 패널로(표가 든 폼은 표가 가로를 다 쓰게 그대로 둔다) */
+main > form:has(input:not([type="hidden"]), select, textarea):not(:has(table)) {
+  max-width: 640px;
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-line);
+  border-radius: var(--ww-radius);
+  padding: 1.25rem 1.25rem 1.1rem;
+  margin-bottom: 1rem;
+}
+
+main > form:has(input:not([type="hidden"]), select, textarea):not(:has(table)) > button[type="submit"] {
+  width: auto;
+  margin-bottom: 0;
+}
+
+/* ---------- 좁은 화면 ---------- */
+@media (max-width: 767px) {
+  .app-bar__inner {
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+  }
+  .app-nav {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .app-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .app-nav ul {
+    flex-wrap: nowrap;
+  }
+  .app-nav a {
+    white-space: nowrap;
+    padding: 0.35rem 0.6rem;
+  }
+  .app-nav__logout {
+    white-space: nowrap;
+  }
+  .balance-total .amount::first-line {
+    font-size: 1.9rem;
+  }
+  .dash__balance::after {
+    font-size: 4.5rem;
+  }
+  .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .stats > div:nth-child(3) {
+    grid-column: 1 / -1;
+    border-left: 0;
+    padding-left: 0;
+    padding-top: 0.6rem;
+  }
+  .balance-table tbody {
+    grid-template-columns: 1fr;
+  }
+  .balance-table tr {
+    border-left: 0;
+    border-top: 1px solid var(--ww-line);
+  }
+  .balance-table tr:first-child {
+    border-top: 0;
+  }
+  tbody th[scope="row"] {
+    width: auto;
+  }
+}
+
+/* ---------- 초안 화면: 하드월렛 대조 항목, 내보내기, 서명본 들여오기(PRD 6.7.5~6.7.8절) ---------- */
 .spaced-address {
   overflow-wrap: anywhere;
   word-spacing: 0.15em;
+}
+
+#compare .spaced-address {
+  font-size: 0.95em;
+  font-weight: 600;
 }
 
 .psbt-text {
@@ -65,6 +1131,7 @@ header nav ul {
   max-width: 100%;
   overflow-wrap: anywhere;
   font-family: var(--pico-font-family-monospace);
+  font-size: 0.8rem;
 }
 
 .qr-image {
@@ -73,6 +1140,9 @@ header nav ul {
   height: auto;
   background: #fff;
   image-rendering: pixelated;
+  padding: 10px;
+  border: 1px solid var(--ww-line);
+  border-radius: var(--ww-radius);
 }
 
 .qr-video {
@@ -83,4 +1153,104 @@ header nav ul {
 #signed-form input[type="file"],
 #signed-form progress {
   max-width: 100%;
+}
+
+#compare,
+#export,
+#import,
+#broadcast,
+#broadcasted {
+  margin-top: 1.5rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-line);
+  border-radius: var(--ww-radius);
+}
+
+#compare {
+  border-left: 4px solid var(--ww-orange);
+}
+
+#compare h2,
+#export h2,
+#import h2,
+#broadcast h2,
+#broadcasted h2 {
+  margin-top: 0;
+}
+
+#compare .table-scroll,
+#export .table-scroll,
+#broadcasted .table-scroll {
+  border: 0;
+  background: transparent;
+}
+
+/* 초안 화면 배치: 넓은 화면에서 요약·입출력과 대조 항목을 나란히, 내보내기는 세 칸 */
+.draft-top #compare {
+  margin-top: 0;
+}
+
+.draft-top > div > h2:first-child {
+  margin-top: 0;
+}
+
+.export-grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 900px) {
+  .export-grid {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.export-item h3 {
+  margin-top: 0;
+}
+
+.export-item .qr-image {
+  width: 260px;
+}
+
+.bbqr-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.6rem 0 0;
+}
+
+.bbqr-controls button {
+  margin: 0;
+}
+
+#signed-form button[type="submit"],
+#broadcast button[type="submit"],
+form[action$="/delete"] button[type="submit"] {
+  width: auto;
+}
+
+form[action$="/delete"] {
+  margin-top: 1.5rem;
+}
+
+/* 로그인과 비밀번호 만들기: 단추를 폭 전체로 */
+main.is-narrow > form > button[type="submit"] {
+  width: 100%;
+}
+
+@media (max-width: 767px) {
+  .page-head__actions {
+    width: 100%;
+  }
+  .page-head__actions > * {
+    flex: 1 1 0;
+  }
+  .page-head__actions button,
+  .page-head__actions [role="button"] {
+    width: 100%;
+  }
 }

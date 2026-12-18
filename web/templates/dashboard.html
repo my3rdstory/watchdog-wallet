@@ -1,36 +1,57 @@
 {{define "content"}}
+<div class="page-head">
 <h1>대시보드</h1>
-{{with .Node}}{{template "node_fragment" .}}{{end}}
-{{with .Sync}}{{template "sync_fragment" .}}{{end}}
-<p><a href="/accounts/new" role="button">계정 등록</a></p>
+<div class="page-head__actions">
+<a href="/accounts/new" role="button" class="secondary">계정 등록</a>
 <form method="post" action="/sync/all"><button type="submit">전체 동기화</button></form>
+</div>
+</div>
+<div class="dash">
 {{with .Dash}}
+<section class="panel dash__balance">
+<p class="panel__label">전체 잔액</p>
+<p class="balance-total"><strong data-dashboard-total-sats="{{.TotalSats}}">{{template "amount" .Total}}</strong></p>
+<p class="balance-meta">계정 {{len .Accounts}}개 · 확정 잔액과 미확인 잔액의 합</p>
+</section>
+{{end}}
+<div class="dash__node">{{with .Node}}{{template "node_fragment" .}}{{end}}</div>
+{{with .Dash}}
+<section class="panel dash__accounts">
+<div class="panel__head"><h2>계정</h2></div>
 {{if .Accounts}}
 <div class="table-scroll">
-<table>
-<thead><tr><th>계정</th><th>주소 종류</th><th>확정 잔액</th><th>미확인 잔액</th><th>첫 동기화</th><th>마지막 동기화</th></tr></thead>
+<table class="dash-table">
+<thead><tr><th>계정</th><th>확정 잔액</th><th>미확인 잔액</th><th>첫 동기화</th><th>마지막 동기화</th></tr></thead>
 <tbody>
-{{range .Accounts}}<tr data-account-id="{{.ID}}" data-total-sats="{{.TotalSats}}" data-confirmed-sats="{{.ConfirmedSats}}"><td><a href="/accounts/{{.ID}}">{{.Label}}</a></td><td>{{.ScriptName}}</td><td>{{template "amount" .Confirmed}}{{if .Note}} <small>{{.Note}}</small>{{end}}</td><td>{{template "amount" .Unconfirmed}}</td><td>{{if .FirstSynced}}마침{{else}}아직{{end}}</td><td>{{.LastSynced}}</td></tr>
+{{range .Accounts}}<tr data-account-id="{{.ID}}" data-total-sats="{{.TotalSats}}" data-confirmed-sats="{{.ConfirmedSats}}"><td><a class="row-link" href="/accounts/{{.ID}}">{{.Label}}</a><small class="sub">{{.ScriptName}}</small></td><td>{{template "amount" .Confirmed}}{{if .Note}} <small class="note">{{.Note}}</small>{{end}}</td><td>{{template "amount" .Unconfirmed}}</td><td>{{if .FirstSynced}}<span class="badge badge--ok">마침</span>{{else}}<span class="badge">아직</span>{{end}}</td><td class="muted when">{{.LastSynced}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>
-<p>합계: <strong data-dashboard-total-sats="{{.TotalSats}}">{{template "amount" .Total}}</strong></p>
 {{else}}
-<p class="placeholder">등록한 계정이 없다.</p>
-<p>합계: <strong data-dashboard-total-sats="{{.TotalSats}}">{{template "amount" .Total}}</strong></p>
+<p class="placeholder empty">등록한 계정이 없다.</p>
 {{end}}
-<h2>최근 거래</h2>
+</section>
+{{end}}
+<section class="panel dash__sync">
+<div class="panel__head"><h2>동기화</h2><a href="/sync">기록 보기</a></div>
+{{with .Sync}}{{template "sync_fragment" .}}{{end}}
+</section>
+{{with .Dash}}
+<section class="panel dash__recent">
+<div class="panel__head"><h2>최근 거래</h2></div>
 {{if .Recent}}
 <div class="table-scroll">
-<table>
+<table class="dash-table">
 <thead><tr><th>계정</th><th>거래 ID</th><th>확인 높이</th><th>순증감</th></tr></thead>
 <tbody>
-{{range .Recent}}<tr data-txid="{{.TxID}}"><td>{{.Account}}</td><td><code>{{.TxID}}</code></td><td>{{.Height}}</td><td>{{template "amount" .Net}}</td></tr>
+{{range .Recent}}<tr data-txid="{{.TxID}}"><td>{{.Account}}</td><td><code class="txid" title="{{.TxID}}">{{.TxID}}</code></td><td>{{if eq .Height "미확인"}}<span class="badge badge--warn">미확인</span>{{else}}{{.Height}}{{end}}</td><td class="{{if eq (slice .Net.Sats 0 1) "-"}}net-out{{else}}net-in{{end}}">{{template "amount" .Net}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>
 {{else}}
-<p class="placeholder">거래가 없다.</p>
+<p class="placeholder empty">거래가 없다.</p>
 {{end}}
+</section>
 {{end}}
+</div>
 {{end}}

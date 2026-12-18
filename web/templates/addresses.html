@@ -1,7 +1,7 @@
 {{define "content"}}
 {{with .Addr}}
 <h1>{{if eq .Branch 0}}입금 주소{{else}}잔돈 주소{{end}}</h1>
-<p><a href="/accounts/{{.ID}}">계정 요약</a> · <a href="/accounts/{{.ID}}/addresses?branch=0">입금 주소</a> · <a href="/accounts/{{.ID}}/addresses?branch=1">잔돈 주소</a></p>
+<div class="subnav"><a href="/accounts/{{.ID}}">계정 요약</a> <a href="/accounts/{{.ID}}/addresses?branch=0">입금 주소</a> <a href="/accounts/{{.ID}}/addresses?branch=1">잔돈 주소</a></div>
 {{if $.Error}}<div id="form-error" role="alert">{{$.Error}}</div>{{end}}
 {{template "addrsearchform" .}}
 <div class="table-scroll">

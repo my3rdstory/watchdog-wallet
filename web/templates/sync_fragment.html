@@ -1,27 +1,34 @@
-{{define "sync_fragment"}}<div id="sync-fragment" data-sync-running="{{.RunningID}}" hx-get="/fragments/sync" hx-trigger="every {{.Every}}" hx-swap="outerHTML">
+{{define "sync_fragment"}}<div id="sync-fragment" class="sync" data-sync-running="{{.RunningID}}" hx-get="/fragments/sync" hx-trigger="every {{.Every}}" hx-swap="outerHTML">
+<div class="sync__now">
+<div class="sync__block">
 <h2>진행 중</h2>
-<p id="sync-running">{{.Running}}</p>
-{{if .NextAuto}}<p id="sync-next-auto">다음 자동 동기화: <time datetime="{{.NextAttr}}">{{.NextAuto}}</time></p>{{end}}
+<div class="sync__running"><span class="status-dot" aria-hidden="true"></span><p id="sync-running">{{.Running}}</p></div>
+{{if .NextAuto}}<p id="sync-next-auto" class="muted">다음 자동 동기화: <time datetime="{{.NextAttr}}">{{.NextAuto}}</time></p>{{end}}
+</div>
+<div class="sync__block">
 <h2>대기 줄</h2>
 {{if .Queue}}
-<ul id="sync-queue">
+<ul id="sync-queue" class="chips">
 {{range .Queue}}<li>{{.Label}} <small>{{.Trigger}}</small></li>
 {{end}}</ul>
 {{else}}
-<p>비어 있다.</p>
+<p class="muted">비어 있다.</p>
 {{end}}
+</div>
+</div>
+<div class="sync__detail">
 <h2>계정</h2>
 {{if .Accounts}}
 <div class="table-scroll">
 <table id="sync-accounts">
 <thead><tr><th>계정</th><th>상태</th><th></th></tr></thead>
 <tbody>
-{{range .Accounts}}<tr><td>{{.Label}}</td><td>{{.State}}</td><td><form method="post" action="/accounts/{{.ID}}/sync/cancel"><button type="submit" class="secondary">취소</button></form></td></tr>
+{{range .Accounts}}<tr><td>{{.Label}}</td><td>{{.State}}</td><td class="cell-action"><form method="post" action="/accounts/{{.ID}}/sync/cancel"><button type="submit" class="secondary btn-sm">취소</button></form></td></tr>
 {{end}}</tbody>
 </table>
 </div>
 {{else}}
-<p>계정이 없다.</p>
+<p class="muted">계정이 없다.</p>
 {{end}}
 <h2>최근 실행</h2>
 {{if .Runs}}
@@ -34,6 +41,7 @@
 </table>
 </div>
 {{else}}
-<p>실행 기록이 없다.</p>
+<p class="muted">실행 기록이 없다.</p>
 {{end}}
+</div>
 </div>{{end}}

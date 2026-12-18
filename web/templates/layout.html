@@ -15,18 +15,21 @@
 <script src="/static/js/app.js" defer></script>
 </head>
 <body>
-<header class="container">
-<nav>
-<ul><li><strong>와치독 월렛</strong></li></ul>
-{{if .LoggedIn}}<ul>
-<li><a href="/sync">동기화</a></li>
-<li><a href="/node">노드 상태</a></li>
-<li><a href="/settings">설정</a></li>
-<li><form method="post" action="/logout"><button type="submit" class="secondary">로그아웃</button></form></li>
-</ul>{{end}}
-</nav>
+<header class="app-bar">
+<div class="container app-bar__inner">
+<a class="brand" href="/"><span class="brand__mark" aria-hidden="true">₿</span><span class="brand__name">와치독 월렛</span></a>
+{{if .LoggedIn}}<nav class="app-nav" aria-label="주 메뉴">
+<ul>
+<li><a href="/" data-nav="/">대시보드</a></li>
+<li><a href="/sync" data-nav="/sync">동기화</a></li>
+<li><a href="/node" data-nav="/node">노드 상태</a></li>
+<li><a href="/settings" data-nav="/settings">설정</a></li>
+<li><form method="post" action="/logout"><button type="submit" class="secondary app-nav__logout">로그아웃</button></form></li>
+</ul>
+</nav>{{end}}
+</div>
 </header>
-<main class="container">
+<main class="container{{if not .LoggedIn}} is-narrow{{end}}">
 {{template "content" .}}
 </main>
 </body>

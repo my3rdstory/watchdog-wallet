@@ -1,12 +1,16 @@
-{{define "node_fragment"}}<section id="node-summary" hx-get="/fragments/node" hx-trigger="every 30s" hx-swap="outerHTML">
-<h2>노드</h2>
+{{define "node_fragment"}}<section id="node-summary" class="panel node-card {{if not .Configured}}is-unset{{else if not .Reachable}}is-down{{else}}is-up{{end}}" hx-get="/fragments/node" hx-trigger="every 30s" hx-swap="outerHTML">
+<div class="panel__head"><h2><span class="status-dot" aria-hidden="true"></span>노드</h2><a href="/node">노드 상태</a></div>
 {{if not .Configured}}
-<p data-node-blocks="">RPC 설정이 없다. <a href="/settings">설정</a>에서 RPC 접속 정보를 저장한다. <a href="/node">노드 상태</a></p>
+<p data-node-blocks="">RPC 설정이 없다. <a href="/settings">설정</a>에서 RPC 접속 정보를 저장한다.</p>
 {{else if not .Reachable}}
 <p data-node-error="{{.Error}}" data-node-blocks=""><strong>{{.Error}}</strong></p>
-<p>마지막 시도: <time datetime="{{.AttemptedAt}}">{{.AttemptedLocal}}</time> <a href="/node">노드 상태</a></p>
-<p>노드에 연결하지 못해 최신이 아닐 수 있다.</p>
+<p class="muted">마지막 시도: <time datetime="{{.AttemptedAt}}">{{.AttemptedLocal}}</time></p>
+<p class="muted">노드에 연결하지 못해 최신이 아닐 수 있다.</p>
 {{else}}
-<p data-node-blocks="{{.Blocks}}">chain {{.Chain}}, 블록 {{.Blocks}}, 코어 버전 {{.Version}} {{.Subversion}} <a href="/node">노드 상태</a></p>
+<dl class="stats" data-node-blocks="{{.Blocks}}">
+<div><dt>chain</dt><dd>{{.Chain}}</dd></div>
+<div><dt>블록</dt><dd>{{.Blocks}}</dd></div>
+<div><dt>코어 버전</dt><dd>{{.Subversion}}</dd></div>
+</dl>
 {{end}}
 </section>{{end}}
