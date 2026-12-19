@@ -304,3 +304,10 @@ func TestTrustedOriginsHostRejected(t *testing.T) {
 		t.Errorf("%v %v", c, err)
 	}
 }
+
+func TestTorPort(t *testing.T) {
+	c := &Config{Port: 8780}
+	if TorPort(8780) != 8781 || c.TorListenAddr() != "127.0.0.1:8781" {
+		t.Fatalf("Tor 전용 포트 %d %s", TorPort(8780), c.TorListenAddr())
+	}
+}

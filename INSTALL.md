@@ -61,7 +61,7 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 | I02 | `sudo ~/watchdog-install/setup.sh tailscale` | `plan tailscale` 출력 보이기 | 결과 줄, 세 기기 연결, MagicDNS 이름, HTTPS 인증서 |
 | I04, O3 | `sudo ~/watchdog-install/setup.sh core <tar.gz> <SHA256SUMS>` | 서명과 해시 검증(I03), `plan core …` 출력 보이기 | 결과 줄, 서비스, 설정 줄, 쿠키 권한, RPC 묶인 주소, 비밀번호 파일 권한. 다시 로그인한 뒤 동기화 진행 |
 | I05, O4 | `sudo ~/watchdog-install/setup.sh wallet mainnet <실행 파일>` | 클론과 배포 빌드, `plan wallet …` 출력 보이기 | 결과 줄, 서비스, 로그, `/healthz`, 묶인 주소, `tailscale serve` |
-| O5 | `sudo ~/watchdog-install/setup.sh tor mainnet` | `plan tor mainnet` 출력 보이기 | 결과 줄, Tor 서비스, 히든 서비스 설정 두 줄 |
+| O5 | `sudo ~/watchdog-install/setup.sh tor mainnet` | `plan tor mainnet` 출력 보이기 | 결과 줄, Tor 서비스, 히든 서비스 설정 두 줄, Tor 전용 포트 |
 
 ## 정한 값
 
@@ -80,8 +80,9 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 | 코어 설정 | `server=1`, `prune=0`, `blockfilterindex=1`, `txindex=0`, `rpcbind=127.0.0.1`, `rpcallowip=127.0.0.1`, `rpcport=8332`, `rpccookieperms=group`, `rpcauth=watchdog:…` |
 | 작업 계정의 `bitcoin-cli` | 작업 계정을 `bitcoind` 그룹에 넣고, `~/.bitcoin/bitcoin.conf`에 `rpccookiefile=/var/lib/bitcoind/.cookie` 한 줄을 둔다. 쿠키 파일은 640 bitcoind:bitcoind. 다시 로그인한 뒤부터 인자 없는 `bitcoin-cli`가 메인넷 노드에 연결된다 |
 | 와치독 월렛용 RPC | 사용자 `watchdog`, 비밀번호 파일 `~/.config/watchdog-wallet/rpc-mainnet.pass` (0600, 작업 계정 소유) |
-| 와치독 월렛 | 실행 파일 `/opt/watchdog-wallet/bin/watchdog-wallet`, 서비스 파일 `/etc/systemd/system/watchdog-wallet@.service`, 서비스 `watchdog-wallet@mainnet`, 앱 포트 `127.0.0.1:8780`, HTTPS 443(`tailscale serve`) |
-| 와치독 월렛 데이터 폴더 | `~/.local/share/watchdog-wallet/mainnet` (0700) |
+| 와치독 월렛 | 실행 파일 `/opt/watchdog-wallet/bin/watchdog-wallet`, 서비스 파일 `/etc/systemd/system/watchdog-wallet@.service`, 서비스 `watchdog-wallet@mainnet`, 앱 포트 `127.0.0.1:8780`, HTTPS 443(`tailscale serve`), Tor 전용 포트 `127.0.0.1:8781`(앱 포트 + 1. Tor 히든 서비스만 이 포트에 잇는다) |
+| 와치독 월렛 데이터 폴더 | `~/.local/share/watchdog-wallet/mainnet` (0700). 첫 비밀번호를 정하기 전에는 첫 실행 토큰 파일 `setup-token`(0600)이 여기에 있고, 비밀번호를 만들면 지워진다 |
+| Tor 히든 서비스 | `HiddenServiceDir /var/lib/tor/watchdog-wallet-mainnet/`, `HiddenServicePort 80 127.0.0.1:8781` |
 | `setup.sh`가 쓰는 시스템 폴더 | `/var/backups/watchdog-install/`(바꾸기 전 파일과 옛 실행 파일의 사본), `/var/lib/watchdog-install/`(Tailscale 로그인을 이 스크립트가 했다는 표시) |
 | 백업 폴더 | `~/watchdog-backup/<시각>` |
 | 작업 계정 | 사람이 SSH로 로그인해 에이전트를 돌리는 계정. 책은 계정 이름 `bitcoin`, 서버 이름 `fullnode`를 쓴다(홈 폴더 `/home/bitcoin`). 코어의 서비스 계정 `bitcoind`와 이름이 같으면 `setup.sh core`가 사전 확인에서 멈춘다. 와치독 월렛 서비스(`watchdog-wallet@mainnet`)는 작업 계정으로 돈다 |
@@ -142,7 +143,7 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 - **에이전트가 할 일**: `~/watchdog-install/setup.sh plan tailscale`의 출력을 보이고, 실행할 명령 `sudo ~/watchdog-install/setup.sh tailscale`과 사람이 할 일 목록을 보인 뒤 멈춘다.
 - **원래 Tailscale이 있던 서버**: 시작할 때 이미 로그인돼 있으면 `setup.sh`는 로그인과 operator 지정을 건너뛴다(`plan`에 `건너뛴다`로 나온다). 그 서버에서는 에이전트의 `tailscale status`와 `tailscale serve status`가 sudo 없이 읽히지 않을 수 있다. 그때는 아래 끝 확인을 기록의 값으로 한다.
 - **사람이 멈추는 곳**:
-  1. 다른 터미널 창에서 `sudo ~/watchdog-install/setup.sh tailscale`을 실행하고 `yes`를 입력한다. 화면에 나온 로그인 주소를 노트북 브라우저로 열어 로그인한다. 이 주소는 기록에 남지 않고 대화에 넣지 않는다.
+  1. 다른 터미널 창에서 `sudo ~/watchdog-install/setup.sh tailscale`을 실행하고 `yes`를 입력한다. 화면에 나온 로그인 주소를 노트북 브라우저로 열어 로그인한다. 이 주소는 기록에 남지 않고 대화에 넣지 않는다. 터미널 없이 실행되면(에이전트의 명령 실행 등) `setup.sh`는 `tailscale up`을 실행하지 않고 «터미널이 없어 Tailscale 로그인 주소를 화면에만 보일 수 없다»로 멈춘다. 그때는 터미널 창에서 `sudo tailscale up`을 직접 실행해 로그인한 뒤 같은 명령을 다시 실행한다.
   2. 노트북과 휴대전화에 Tailscale 앱을 설치하고 같은 계정으로 로그인한다.
   3. Tailscale 관리 화면에서 MagicDNS와 HTTPS 인증서를 켠다. 인증서를 켜면 기기 이름과 tailnet 이름이 공개 인증서 기록에 실린다.
   4. 끝나면 «끝났어»라고 말한다.
@@ -166,8 +167,8 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
   2. `~/watchdog-install/core/<판>/`에 내 장비의 아키텍처에 맞는 `bitcoin-<판>-<아키텍처>-linux-gnu.tar.gz`, `SHA256SUMS`, `SHA256SUMS.asc`를 `https://bitcoincore.org/bin/bitcoin-core-<판>/`에서 받는다.
   3. `https://github.com/bitcoin-core/guix.sigs`를 `~/watchdog-install/core/guix.sigs`에 받고, `SHA256SUMS.asc`에 서명한 키와 그 `builder-keys/`를 견줘 서명자 후보(이름과 키 지문)를 보이고 멈춘다.
   4. 사람이 고른 서명자의 키만 들여와 `gpg --verify SHA256SUMS.asc SHA256SUMS`를 실행하고, `sha256sum --ignore-missing --check SHA256SUMS`를 실행한다. 두 출력에서 판정할 줄을 그대로 보이고 멈춘다.
-- **사람이 멈추는 곳**: 판은 고르지 않는다. 들여올 서명자를 고른다. 고른 서명자마다 `Good signature` 줄과 키 지문, 내 파일의 `OK` 줄을 직접 읽고 판정한다. 키가 신뢰 표시가 없다는 gpg 경고는 판정에 쓰지 않는다.
-- **끝 확인**: 고른 서명자 모두 `Good signature`, 받은 tar.gz의 줄이 `OK`, 사람이 통과라고 말함.
+- **사람이 멈추는 곳**: 판은 고르지 않는다. 들여올 서명자를 서로 다른 사람으로 3명 이상 고른다. 고른 서명자마다 `Good signature` 줄과 키 지문, 내 파일의 `OK` 줄을 직접 읽고 판정한다. 키가 신뢰 표시가 없다는 gpg 경고는 판정에 쓰지 않는다.
+- **끝 확인**: 서로 다른 서명자 3명 이상의 `Good signature`(같은 키 지문의 서명은 한 번만 센다. 만료, 폐기된 키의 서명은 세지 않는다), 받은 tar.gz의 줄이 `OK`, 사람이 통과라고 말함. 설치 프로그램의 기준(«좋은 서명(Good signature, 서로 다른 서명자) N개»가 3 이상)과 같다.
 - **다음에 사람이 할 일**: I04 요청문을 보낸다.
 
 ## I04 코어 설치
@@ -230,9 +231,10 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 |---|---|---|
 | 결과 줄 | 가장 새 `setup-wallet-*.log`의 `결과:` 줄 | `결과: 완료 (…)` |
 | 서비스 | `systemctl is-active watchdog-wallet@mainnet` | `active` |
-| 로그 | `journalctl -u watchdog-wallet@mainnet -n 20 --no-pager` (읽히지 않으면 같은 기록의 저널 줄) | 시작 줄, 오류 없음 |
+| 로그 | `journalctl -u watchdog-wallet@mainnet -n 20 --no-pager` (읽히지 않으면 같은 기록의 저널 줄) | 시작 줄, `Tor 전용 포트를 연다` 줄, 오류 없음. 처음 설치면 `첫 실행이다. /setup 화면에 첫 실행 토큰 파일의 값을 넣는다` 줄(파일 경로만 있고 값은 없다) |
 | 응답 | `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8780/healthz` | `200` |
 | 묶인 주소 | `ss -ltnH 'sport = :8780'` | `127.0.0.1:8780` 줄만 |
+| Tor 전용 포트 | `ss -ltnH 'sport = :8781'` | `127.0.0.1:8781` 줄만. Tor를 쓰지 않아도 열린다(설정 화면에서 Tor를 켜기 전에는 이 포트로 온 요청을 403으로 거부한다). 줄이 없고 로그에 `Tor 전용 포트를 열지 못했다`가 있으면 다른 프로그램이 8781을 쓰는 것이다. 로컬과 Tailscale 접속은 그대로 되고 Tor 접속만 쓸 수 없다고 사람에게 알린다 |
 | HTTPS | `tailscale serve status` (읽히지 않으면 같은 기록의 serve 줄) | 443이 `http://127.0.0.1:8780`으로 연결됨 |
 | 판 | `/opt/watchdog-wallet/bin/watchdog-wallet version` | 2의 출력과 같다 |
 
@@ -246,13 +248,15 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 - **에이전트가 할 일**: 아래 값을 표로 보이고, 사람이 할 일을 순서대로 알린 뒤 멈춘다.
   - HTTPS 주소: `tailscale status --json | jq -r '.Self.DNSName'`(읽히지 않으면 가장 새 `setup-tailscale-*.log`의 `DNSName`)의 끝 점을 뺀 이름으로 `https://<이름>/`.
   - RPC 호스트 `127.0.0.1`, 포트 `8332`, 사용자 `watchdog`, 비밀번호 파일 `~/.config/watchdog-wallet/rpc-mainnet.pass`(위치만).
+  - 첫 실행 토큰 파일 `~/.local/share/watchdog-wallet/mainnet/setup-token`(위치만). 에이전트는 이 파일을 읽지 않고 `test -f ~/.local/share/watchdog-wallet/mainnet/setup-token && echo 있음`으로 있는지만 본다. 앱은 시작할 때 비밀번호가 없으면 이 파일을 만든다. 없으면 이미 비밀번호를 정한 인스턴스다. 사람이 정한 적이 없는데 없으면 멈추고 알린다.
 - **사람이 멈추는 곳**:
-  1. 노트북 브라우저로 HTTPS 주소를 열어 첫 앱 비밀번호(12자 이상)를 사람이 직접 정하고 로그인한다. 이 비밀번호는 대화에 넣지 않는다. 직접 만들 때 쓰는 testnet4 개발 인스턴스의 고정 비밀번호를 여기에 쓰지 않는다.
-  2. 설정 화면에 RPC 값을 넣는다. 비밀번호는 에이전트 밖의 터미널에서 `cat ~/.config/watchdog-wallet/rpc-mainnet.pass`로 읽어 브라우저에 붙여 넣는다.
-  3. 노드 상태 화면에서 체인 `main`, 블록 수, 코어 판을 본다.
-  4. 휴대전화 브라우저로 같은 주소를 열어 홈 화면에 설치하고 로그인한다.
-  5. 끝나면 «노드 상태가 보인다»라고 말한다.
-- **끝 확인**: 사람이 노드 상태 화면을 확인했다고 말함.
+  1. 노트북 브라우저로 HTTPS 주소를 열면 첫 실행 화면(`/setup`)이 나온다. 에이전트 밖의 터미널에서 `cat ~/.local/share/watchdog-wallet/mainnet/setup-token`으로 첫 실행 토큰을 읽어 «첫 실행 토큰» 칸에 붙여 넣는다. 토큰은 서버에 터미널로 들어올 수 있는 사람만 읽을 수 있어, tailnet의 다른 기기가 주인보다 먼저 비밀번호를 정하지 못하게 한다. 토큰도 대화에 넣지 않는다.
+  2. 같은 화면에서 첫 앱 비밀번호(12자 이상)를 사람이 직접 정하고 로그인한다. 비밀번호를 만들면 토큰 파일은 지워진다. 이 비밀번호는 대화에 넣지 않는다. 직접 만들 때 쓰는 testnet4 개발 인스턴스의 고정 비밀번호를 여기에 쓰지 않는다.
+  3. 설정 화면에 RPC 값을 넣는다. 비밀번호는 에이전트 밖의 터미널에서 `cat ~/.config/watchdog-wallet/rpc-mainnet.pass`로 읽어 브라우저에 붙여 넣는다.
+  4. 노드 상태 화면에서 체인 `main`, 블록 수, 코어 판을 본다.
+  5. 휴대전화 브라우저로 같은 주소를 열어 홈 화면에 설치하고 로그인한다. 로그인에 성공한 브라우저는 기기 쿠키를 받는다. 누군가 틀린 비밀번호를 거듭 보내 로그인 대기가 걸려도, 전에 로그인한 기기는 따로 세어 막히지 않는다.
+  6. 끝나면 «노드 상태가 보인다»라고 말한다.
+- **끝 확인**: `test -e ~/.local/share/watchdog-wallet/mainnet/setup-token || echo 지워짐`이 `지워짐`(첫 비밀번호를 정했다), 사람이 노드 상태 화면을 확인했다고 말함.
 - **다음에 사람이 할 일**: 초기 동기화가 끝날 즈음 I07 요청문을 보낸다.
 
 ## I07 동기화 끝
@@ -318,14 +322,17 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
   - 직접 만든 빌드로 바꿀 때는 1, 2를 건너뛰고 사람이 말한 실행 파일 경로를 쓴다.
 - **사람이 멈추는 곳**: 다른 터미널 창에서 위 명령을 실행하고 `yes`를 입력한다. 바꾼 뒤 브라우저로 로그인, 잔액, 거래를 본다. 안 되면 옛 실행 파일로 같은 하위 명령을 다시 실행해 되돌린다. `setup.sh`는 바꾸기 전 실행 파일의 사본을 `/var/backups/watchdog-install/watchdog-wallet.<시각>`에 둔다. 에이전트는 그 경로를 가장 새 `setup-wallet-*.log`의 `기존 파일의 사본:` 줄에서 찾아 되돌리는 명령을 보인다.
 - **끝 확인**: 결과 줄이 `결과: 완료 (…)`, `/opt/watchdog-wallet/bin/watchdog-wallet version`이 새 판, `systemctl is-active watchdog-wallet@mainnet`이 `active`, `/healthz`가 `200`.
+- **Tor를 쓰던 서버**: Tor 전용 포트(8781)가 없던 판에서 올렸고 O5를 했으면, torrc의 줄이 아직 `HiddenServicePort 80 127.0.0.1:8780`이다. 새 판은 앱 포트로 온 `.onion` 요청을 403(«Tor 요청은 Tor 전용 포트로만 받는다…»)으로 거부하므로, O5를 다시 해 줄을 바꾼다. 로컬과 Tailscale 접속은 영향이 없다.
 
 ## O5 Tor
 
 - **목표**: Tor 히든 서비스를 만들어 Tor 브라우저로도 열 수 있게 한다. 쓰지 않아도 지갑은 돈다.
 - **사전 조건**: I05 `done`.
 - **에이전트가 할 일**: `~/watchdog-install/setup.sh plan tor mainnet`의 출력을 보이고, 실행할 명령 `sudo ~/watchdog-install/setup.sh tor mainnet`을 보인 뒤 멈춘다.
+- **넣는 줄**: `HiddenServiceDir /var/lib/tor/watchdog-wallet-mainnet/`, `HiddenServicePort 80 127.0.0.1:8781`. Tor는 앱 포트(8780)가 아니라 Tor 전용 포트(8781)에 잇는다. 앱은 이 포트로 온 요청만 Tor 요청으로 보고 설정 화면의 Tor 설정으로 판정한다(꺼져 있으면 403, 켜져 있으면 저장한 onion 주소의 Host만 통과). 설정 화면의 torrc 안내 줄도 같은 값이다.
+- **예전 줄**: 예전 판의 `setup.sh tor`가 넣은 `HiddenServicePort 80 127.0.0.1:8780`은 같은 명령이 사본을 남기고 8781로 바꾼다(`plan`에 `할 일`로 나온다). 사람이 손으로 넣은 줄처럼 `setup.sh`의 표시가 없는 설정은 바꾸지 않고 `건너뛴다`(연결 줄은 `HiddenServicePort 80 127.0.0.1:8781` 여야 한다)로 알린다. 그 줄은 사람이 직접 고친다. 에이전트는 바꾸지 않고 멈춘다.
 - **사람이 멈추는 곳**: 다른 터미널 창에서 위 명령을 실행하고 `yes`를 입력한다. 화면에 나온 onion 주소를 와치독 월렛 설정 화면의 Tor 칸에 넣고, Tor 브라우저로 열어 로그인한다. Tor 브라우저에서는 카메라와 홈 화면 설치가 되지 않을 수 있다. onion 주소는 기록에 남지 않고 대화에 넣지 않는다. 에이전트는 기록에서 onion 주소를 찾지 않는다.
-- **끝 확인**: 가장 새 `setup-tor-*.log`의 결과 줄이 `결과: 완료 (…)`, `systemctl is-active tor`가 `active`, 같은 기록에 히든 서비스 설정 두 줄(`HiddenServiceDir`, `HiddenServicePort 80 127.0.0.1:8780`), 사람이 Tor 브라우저로 로그인했다고 말함.
+- **끝 확인**: 가장 새 `setup-tor-*.log`의 결과 줄이 `결과: 완료 (…)`, `systemctl is-active tor`가 `active`, 같은 기록에 히든 서비스 설정 두 줄(`HiddenServiceDir /var/lib/tor/watchdog-wallet-mainnet/`, `HiddenServicePort 80 127.0.0.1:8781`), `ss -ltnH 'sport = :8781'`이 `127.0.0.1:8781` 줄만, 사람이 Tor 브라우저로 로그인했다고 말함.
 
 ## 이 파일의 단계가 아닌 것
 

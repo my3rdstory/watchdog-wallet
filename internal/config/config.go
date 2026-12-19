@@ -59,6 +59,13 @@ type Config struct {
 // ListenAddr는 127.0.0.1:<포트>를 돌려준다.
 func (c *Config) ListenAddr() string { return fmt.Sprintf("%s:%d", BindHost, c.Port) }
 
+// TorPort는 Tor 히든 서비스만 연결하는 전용 포트다(앱 포트 + 1, 6.9.3절).
+// Tor로 온 요청을 Host 값이 아니라 들어온 포트로 가린다.
+func TorPort(appPort int) int { return appPort + 1 }
+
+// TorListenAddr는 127.0.0.1:<Tor 전용 포트>를 돌려준다.
+func (c *Config) TorListenAddr() string { return fmt.Sprintf("%s:%d", BindHost, TorPort(c.Port)) }
+
 var fileKeys = map[string]bool{
 	"WATCHDOG_PORT": true, "WATCHDOG_COOKIE_SECURE": true, "WATCHDOG_TRUSTED_ORIGINS": true,
 	"WATCHDOG_SYNC_INTERVAL": true, "WATCHDOG_SCAN_BATCH_BLOCKS": true,

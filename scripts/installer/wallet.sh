@@ -89,6 +89,7 @@ show_finish() {
   say ""
   say "  ${C_BOLD}처음 열었을 때 할 일${C_RESET}"
   say "    1. 앱 비밀번호(12자 이상)를 직접 정한다. 이 비밀번호는 어디에도 적어 두지 않는다."
+  say "       첫 화면의 «첫 실행 토큰»은 다른 터미널에서 cat ~/.local/share/watchdog-wallet/$net/setup-token 으로 읽어 넣는다."
   say "    2. 설정 → RPC 접속 정보에 아래 값을 넣는다."
   case "$SEL_NODE" in
     new)

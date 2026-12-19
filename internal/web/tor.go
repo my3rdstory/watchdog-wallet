@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"watchdog-wallet/internal/account"
+	"watchdog-wallet/internal/config"
 	"watchdog-wallet/internal/store"
 )
 
@@ -36,7 +37,7 @@ func (s *server) loadTorView(r *http.Request) (*torView, error) {
 		Enabled:   ts.Enabled,
 		OnionHost: ts.OnionHost,
 		Dir:       "HiddenServiceDir /var/lib/tor/watchdog-wallet-" + s.opts.Network + "/",
-		Port:      "HiddenServicePort 80 127.0.0.1:" + strconv.Itoa(s.appPort),
+		Port:      "HiddenServicePort 80 127.0.0.1:" + strconv.Itoa(config.TorPort(s.appPort)),
 	}, nil
 }
 

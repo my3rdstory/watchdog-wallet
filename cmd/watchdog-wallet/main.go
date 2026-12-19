@@ -166,7 +166,16 @@ func serve(stderr io.Writer) int {
 		return 1
 	}
 
-	handler, err := appweb.New(appweb.Options{
+	// 6.2.1절: 비밀번호가 아직 없으면 첫 실행 토큰 파일을 만든다. 값은 로그에 남기지 않는다.
+	setupToken, err := appweb.PrepareSetupToken(ctx, st.DB(), cfg.DataDir)
+	if err != nil {
+		fmt.Fprintln(stderr, "첫 실행 토큰 파일을 만들지 못했다:", err)
+		return 1
+	}
+	if setupToken != "" {
+		log.Info("첫 실행이다. /setup 화면에 첫 실행 토큰 파일의 값을 넣는다", "file", setupToken)
+	}
+	handler, torHandler, err := appweb.NewWithTor(appweb.Options{
 		Network:          cfg.Network,
 		CookieSecure:     cfg.CookieSecure,
 		TrustedOrigins:   cfg.TrustedOrigins,
@@ -180,6 +189,7 @@ func serve(stderr io.Writer) int {
 		Log:              log,
 		Secrets:          box,
 		Sync:             worker,
+		SetupTokenFile:   setupToken,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -200,18 +210,36 @@ func serve(stderr io.Writer) int {
 		log.Info("시작하기 전에 종료 신호를 받았다")
 		return 0
 	}
-	srv := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    64 << 10,
+	newHTTPServer := func(h http.Handler) *http.Server {
+		return &http.Server{
+			Handler:           h,
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      60 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			MaxHeaderBytes:    64 << 10,
+		}
 	}
+	srv := newHTTPServer(handler)
 	log.Info("시작한다", "network", cfg.Network, "listen", ln.Addr().String(), "data_dir", cfg.DataDir, "version", version)
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
+
+	// 6.9.3절: Tor 히든 서비스만 연결하는 전용 포트(앱 포트 + 1). 열지 못해도 앱 포트(로컬, Tailscale)는
+	// 그대로 쓰므로 경고만 남기고 계속한다. Tor 설정을 꺼 두면 이 포트의 요청은 모두 403이다.
+	var torSrv *http.Server
+	if tln, err := net.Listen("tcp4", cfg.TorListenAddr()); err != nil {
+		log.Warn("Tor 전용 포트를 열지 못했다. Tor 접속만 쓸 수 없다", "error", err)
+	} else {
+		torSrv = newHTTPServer(torHandler)
+		log.Info("Tor 전용 포트를 연다", "listen", tln.Addr().String())
+		go func() {
+			if err := torSrv.Serve(tln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Error("Tor 전용 포트가 멈췄다", "error", err)
+			}
+		}()
+	}
 
 	select {
 	case err := <-errc:
@@ -231,6 +259,11 @@ func serve(stderr io.Writer) int {
 		}()
 		sctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
+		if torSrv != nil {
+			if err := torSrv.Shutdown(sctx); err != nil {
+				torSrv.Close()
+			}
+		}
 		if err := srv.Shutdown(sctx); err != nil {
 			log.Error("서버를 제때 정리하지 못해 남은 연결을 끊는다", "error", err)
 			if err := srv.Close(); err != nil {

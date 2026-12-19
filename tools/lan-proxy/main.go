@@ -93,9 +93,21 @@ func runServe(args []string) error {
 		},
 		FlushInterval: -1,
 	}
-	tlsSrv := &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
+	// 앱 서버와 같은 시간 제한을 둔다. 쓰기 제한은 앱(60초)보다 조금 길게 둬 앱의 응답을 끊지 않는다.
+	tlsSrv := &http.Server{
+		Handler:           proxy,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      90 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+	}
 	redirSrv := &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    16 << 10,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
 		}),
@@ -114,8 +126,25 @@ func runServe(args []string) error {
 	return <-errc
 }
 
+// maxConns는 동시에 받는 연결 수의 상한이다. 넘으면 새 연결을 바로 닫는다.
+const maxConns = 256
+
+// limitConn은 닫힐 때 연결 자리를 한 번만 돌려준다.
+type limitConn struct {
+	net.Conn
+	once    sync.Once
+	release func()
+}
+
+func (c *limitConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.release)
+	return err
+}
+
 // acceptLoop는 연결의 첫 바이트로 TLS와 평문 HTTP를 가른다.
 func acceptLoop(ln net.Listener, tlsLn, httpLn *chanListener) {
+	slots := make(chan struct{}, maxConns)
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -126,6 +155,13 @@ func acceptLoop(ln net.Listener, tlsLn, httpLn *chanListener) {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
+		select {
+		case slots <- struct{}{}:
+		default:
+			c.Close() // 자리가 없다
+			continue
+		}
+		c = &limitConn{Conn: c, release: func() { <-slots }}
 		go func(c net.Conn) {
 			_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
 			r := bufio.NewReader(c)

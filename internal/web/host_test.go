@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -140,6 +141,15 @@ func TestOnionHostCheck(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// tor는 Tor 전용 포트의 처리기로 보낸다.
+	tor := func(path, host string) *http.Response {
+		t.Helper()
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = host
+		rec := httptest.NewRecorder()
+		e.s.torHandler.ServeHTTP(rec, r)
+		return rec.Result()
+	}
 	off := func(what string, r *http.Response) {
 		t.Helper()
 		wantStatus(t, what, r, 403)
@@ -151,30 +161,44 @@ func TestOnionHostCheck(t *testing.T) {
 		}
 	}
 	// 행 없음 = 꺼짐
-	off("행 없음", e.doHost("GET", "/login", x))
-	off("행 없음 포트", e.doHost("GET", "/login", x+":80"))
-	off("행 없음 .onion만", e.doHost("GET", "/login", ".onion"))
+	off("행 없음", tor("/login", x))
+	off("행 없음 포트", tor("/login", x+":80"))
+	off("행 없음 127.0.0.1", tor("/login", "127.0.0.1"))
 	set(false, x)
-	off("꺼짐", e.doHost("GET", "/login", x))
+	off("꺼짐", tor("/login", x))
+	// Tor를 꺼 두면 Host를 127.0.0.1이나 ts.net으로 바꿔도 전용 포트에서는 통과하지 못한다.
+	off("꺼짐 Host 127.0.0.1", tor("/login", "127.0.0.1"))
+	off("꺼짐 Host localhost", tor("/login", "localhost:14780"))
+	off("꺼짐 Host ts.net", tor("/login", "fullnode.tail1234.ts.net"))
 	set(true, x)
-	wantStatus(t, "켜짐 같은 주소", e.doHost("GET", "/login", x), 200)
-	wantStatus(t, "켜짐 포트", e.doHost("GET", "/login", x+":80"), 200)
-	wantStatus(t, "켜짐 대문자", e.doHost("GET", "/login", strings.ToUpper(x)), 200)
-	for _, h := range []string{y, ".onion", "x." + x} {
-		r := e.doHost("GET", "/login", h)
-		wantStatus(t, "켜짐 다른 주소", r, 403)
+	wantStatus(t, "켜짐 같은 주소", tor("/login", x), 200)
+	wantStatus(t, "켜짐 포트", tor("/login", x+":80"), 200)
+	wantStatus(t, "켜짐 대문자", tor("/login", strings.ToUpper(x)), 200)
+	for _, h := range []string{y, ".onion", "x." + x, "127.0.0.1", "localhost", "fullnode.tail1234.ts.net", ""} {
+		r := tor("/login", h)
+		wantStatus(t, "켜짐 다른 Host "+h, r, 403)
 		if b := bodyOf(r); strings.Contains(b, "bbbb") || strings.Contains(b, "aaaa") {
 			t.Error("403 본문에 Host가 들어 있다")
 		}
 	}
-	wantStatus(t, "등록 안 된 경로", e.doHost("GET", "/nope", y), 404)
-	wantStatus(t, "등록 안 된 경로 꺼짐", e.doHost("GET", "/nope", x), 404)
+	wantStatus(t, "전용 포트 등록 안 된 경로", tor("/nope", y), 404)
+
+	// 앱 포트는 .onion Host를 Tor 설정과 관계없이 거부하고, 로컬과 tailnet Host는 그대로 받는다.
+	for _, h := range []string{x, x + ":80", y, ".onion"} {
+		r := e.doHost("GET", "/login", h)
+		wantStatus(t, "앱 포트 onion "+h, r, 403)
+		if b := bodyOf(r); !strings.Contains(b, "Tor 전용 포트") || strings.Contains(b, "aaaa") {
+			t.Errorf("앱 포트 onion 문구: %s", h)
+		}
+	}
+	wantStatus(t, "앱 포트 등록 안 된 경로", e.doHost("GET", "/nope", x), 404)
 	wantStatus(t, "비 onion 이상한 Host", e.doHost("GET", "/login", "evil.example"), 421)
 	wantStatus(t, "127.0.0.1", e.doHost("GET", "/login", "127.0.0.1"), 200)
+	wantStatus(t, "ts.net", e.doHost("GET", "/login", "fullnode.tail1234.ts.net"), 200)
 	set(false, x)
-	off("다시 꺼짐", e.doHost("GET", "/login", x))
+	off("다시 꺼짐", tor("/login", x))
 	wantStatus(t, "127.0.0.1 늘 통과", e.doHost("GET", "/login", "127.0.0.1:18780"), 200)
 	// DB 읽기 실패는 거부(500)
 	e.s.opts.DB.Close()
-	wantStatus(t, "DB 실패", e.doHost("GET", "/login", x), 500)
+	wantStatus(t, "DB 실패", tor("/login", x), 500)
 }

@@ -153,7 +153,7 @@ func TestTorAPIStatusAndSettingsPage(t *testing.T) {
 	page := bodyOf(e.do(req{method: "GET", path: "/settings", token: tok}))
 	for _, want := range []string{
 		"HiddenServiceDir /var/lib/tor/watchdog-wallet-testnet4/",
-		"HiddenServicePort 80 127.0.0.1:14780",
+		"HiddenServicePort 80 127.0.0.1:14781",
 		"Tor 브라우저에서는 PWA 설치와 카메라 QR 스캔이 되지 않을 수 있다. 서명본은 파일이나 글자로 들여온다",
 		`name="enabled" value="on" checked`,
 		`name="onion_host"`, `value="` + host + `"`,
@@ -168,7 +168,7 @@ func TestTorAPIStatusAndSettingsPage(t *testing.T) {
 	// 기본 포트와 testnet4 이름
 	e2 := newSeeded(t, nil)
 	p2 := bodyOf(e2.do(req{method: "GET", path: "/settings", token: e2.session()}))
-	if !strings.Contains(p2, "HiddenServiceDir /var/lib/tor/watchdog-wallet-testnet4/") || !strings.Contains(p2, "HiddenServicePort 80 127.0.0.1:48780") {
+	if !strings.Contains(p2, "HiddenServiceDir /var/lib/tor/watchdog-wallet-testnet4/") || !strings.Contains(p2, "HiddenServicePort 80 127.0.0.1:48781") {
 		t.Error("testnet4 두 줄 안내")
 	}
 }

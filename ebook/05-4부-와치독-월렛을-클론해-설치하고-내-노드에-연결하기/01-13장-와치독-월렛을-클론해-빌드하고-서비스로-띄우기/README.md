@@ -26,7 +26,7 @@ INSTALL.md의 I05를 진행해 줘.
 
 #### 확인
 
-- 에이전트: `setup-wallet-*.log`의 결과 줄, 서비스 상태, 최근 로그, `/healthz`의 200, 앱 포트가 `127.0.0.1:8780`에만 묶였는지, `tailscale serve status`의 443, 설치된 실행 파일의 `version`.
+- 에이전트: `setup-wallet-*.log`의 결과 줄, 서비스 상태, 최근 로그, `/healthz`의 200, 앱 포트가 `127.0.0.1:8780`에만 묶였는지, Tor 전용 포트가 `127.0.0.1:8781`에만 열렸는지, `tailscale serve status`의 443, 설치된 실행 파일의 `version`.
 - 사람: 보고의 명령과 출력을 대조하고, 노트북 브라우저에서 `https://<MagicDNS 이름>/`이 첫 비밀번호 화면을 여는지 본다.
 
 #### 걸리는 시간

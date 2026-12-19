@@ -63,12 +63,22 @@ core_fetch_and_verify() {
 
   local gh; gh=$(mktemp -d); chmod 700 "$gh"
   GNUPGHOME="$gh" gpg --batch --quiet --import "$sigs"/builder-keys/*.gpg >/dev/null 2>&1 || true
-  local status good=0 name fpr lines=()
+  # 서명마다 NEWSIG로 시작한다. GOODSIG(만료·폐기되지 않은 키의 좋은 서명) 바로 뒤의 VALIDSIG만 세고,
+  # 같은 서명자(주 키 지문, VALIDSIG의 마지막 칸)는 한 번만 센다. 키 하나가 여러 번 서명해도 1개다.
+  local status good=0 name="" fpr ok=0 lines=() line
+  local -A seen=()
   status=$(GNUPGHOME="$gh" gpg --batch --status-fd 1 --verify "$dir/SHA256SUMS.asc" "$dir/SHA256SUMS" 2>/dev/null || true)
   while IFS= read -r line; do
     case "$line" in
-      "[GNUPG:] GOODSIG "*) name=${line#\[GNUPG:\] GOODSIG * } ;;
-      "[GNUPG:] VALIDSIG "*) fpr=$(echo "$line" | awk '{print $3}'); good=$((good+1)); lines+=("$name  $fpr") ;;
+      "[GNUPG:] NEWSIG"*) ok=0; name="" ;;
+      "[GNUPG:] GOODSIG "*) ok=1; name=${line#\[GNUPG:\] GOODSIG * } ;;
+      "[GNUPG:] EXPSIG "*|"[GNUPG:] EXPKEYSIG "*|"[GNUPG:] REVKEYSIG "*|"[GNUPG:] BADSIG "*|"[GNUPG:] ERRSIG "*) ok=0 ;;
+      "[GNUPG:] VALIDSIG "*)
+        [ "$ok" -eq 1 ] || continue
+        fpr=$(awk '{print $NF}' <<<"$line")
+        [[ "$fpr" =~ ^[0-9A-F]{40}$ ]] || continue
+        [ -z "${seen[$fpr]:-}" ] || continue
+        seen[$fpr]=1; good=$((good+1)); lines+=("$name  $fpr"); ok=0 ;;
     esac
   done <<<"$status"
   GNUPGHOME="$gh" gpgconf --kill all >/dev/null 2>&1 || true
@@ -79,7 +89,7 @@ core_fetch_and_verify() {
 
   say ""
   say "  ${C_BOLD}검증 결과(사람이 판정한다)${C_RESET}"
-  say "  좋은 서명(Good signature) ${good}개:"
+  say "  좋은 서명(Good signature, 서로 다른 서명자) ${good}개:"
   local l; for l in "${lines[@]}"; do say "    $l"; done
   say "  해시: ${sumline:-SHA256SUMS에서 $base 의 줄을 찾지 못했다}"
   if [ "$good" -lt "$WD_MIN_GOOD_SIGS" ] || [ "$sumline" != "$base: OK" ]; then

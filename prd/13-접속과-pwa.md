@@ -5,9 +5,10 @@
 #### 6.9.1 127.0.0.1에만 묶기
 
 - 와치독 월렛은 `127.0.0.1:<포트>`에만 묶인다(3.5절). 같은 서버의 다른 네트워크 주소(LAN IP, Tailscale IP)로 앱 포트에 연결하면 연결이 거부된다.
-- 서버에서 `ss -ltn`의 앱 포트 줄이 `127.0.0.1:<포트>` 하나뿐이다. LAN의 다른 기기에서 서버의 LAN 주소와 Tailscale 주소로 앱 포트에 연결하면 실패한다(서버 안에서는 `ss -ltnH 'sport = :<포트>'`로 본다).
+- 앱은 Tor 전용 포트(`<앱 포트 + 1>`, 6.9.3절)도 `127.0.0.1`에만 묶는다.
+- 서버에서 `ss -ltn`의 앱 포트 줄이 `127.0.0.1:<포트>` 하나뿐이고, Tor 전용 포트 줄도 `127.0.0.1:<포트 + 1>` 하나뿐이다. LAN의 다른 기기에서 서버의 LAN 주소와 Tailscale 주소로 앱 포트에 연결하면 실패한다(서버 안에서는 `ss -ltnH 'sport = :<포트>'`로 본다).
 - 방화벽 도구를 고르고 설정하는 일(들어오는 연결을 막고 SSH를 여는 순서 등)은 PRD 밖이다. 와치독 월렛은 방화벽 설정을 바꾸지 않고, 방화벽에 기대지 않고도 위 두 요구를 지킨다.
-- testnet4 개발 인스턴스는 `tailscale serve`에 걸지 않고 SSH 포트 포워딩으로만 연다. 개발 인스턴스는 앱 포트 18791(`WATCHDOG_PORT=18791`), 데이터 폴더 `~/watchdog-dev/data`(`WATCHDOG_DATA_DIR`)로 띄우고, 노트북에서 `ssh -L 18791:127.0.0.1:18791 <사용자>@<서버>`로 포트를 포워딩한 채 노트북 브라우저로 `http://127.0.0.1:18791`을 연다. 서비스로 등록하지 않는다. 18781은 S11 점검 인스턴스의 포트라(7.4절) 개발 인스턴스는 쓰지 않는다. 서버 쪽에서는 sshd가 127.0.0.1로 연결하므로 이 절의 묶기와 어긋나지 않고, LAN에는 SSH만 지나가므로 2.2절의 «LAN의 HTTP 접속»도 아니다. 브라우저가 보내는 `Host`는 `127.0.0.1:18791`이라 6.9.4절의 허용 목록에 들고, POST의 `Origin`과 `Sec-Fetch-Site`도 같은 출처라 6.2.5절의 보호를 통과한다.
+- testnet4 개발 인스턴스는 `tailscale serve`에 걸지 않고 SSH 포트 포워딩으로만 연다. 개발 인스턴스는 앱 포트 18791(`WATCHDOG_PORT=18791`), 데이터 폴더 `~/watchdog-dev/data`(`WATCHDOG_DATA_DIR`)로 띄우고, 노트북에서 `ssh -L 18791:127.0.0.1:18791 <사용자>@<서버>`로 포트를 포워딩한 채 노트북 브라우저로 `http://127.0.0.1:18791`을 연다. 서비스로 등록하지 않는다. 개발 인스턴스의 Tor 전용 포트는 18792다(6.9.3절. 히든 서비스에 연결하지 않는다). 18781과 18782는 S11 점검 인스턴스의 포트라(7.4절) 개발 인스턴스는 쓰지 않는다. 서버 쪽에서는 sshd가 127.0.0.1로 연결하므로 이 절의 묶기와 어긋나지 않고, LAN에는 SSH만 지나가므로 2.2절의 «LAN의 HTTP 접속»도 아니다. 브라우저가 보내는 `Host`는 `127.0.0.1:18791`이라 6.9.4절의 허용 목록에 들고, POST의 `Origin`과 `Sec-Fetch-Site`도 같은 출처라 6.2.5절의 보호를 통과한다.
 - 이 방법에서 `Secure` 쿠키를 `http://127.0.0.1`로 받을지는 브라우저가 정한다. 크로미움 계열은 저장하고 돌려보낸다(1차 문서를 쓰며 헤드리스 크롬 147로 시험했다). 다른 브라우저는 시험하지 않았다. 그래서 이렇게 볼 인스턴스는 브라우저에 기대지 않도록 `WATCHDOG_COOKIE_SECURE=0`(3.6절, testnet4에서만 받는다)을 더해 띄운다. 이 값은 띄우는 명령 앞에만 붙이고 `export`하지 않는다(3.6절). S11의 점검 인스턴스에는 이 값을 주지 않는다(7.4절이 `Secure` 쿠키를 확인한다).
 
 #### 6.9.2 tailscale serve 뒤의 HTTPS
@@ -45,26 +46,32 @@ https://<이름> (tailnet only)
 
 #### 6.9.3 Tor 히든 서비스
 
-- 시스템의 Tor를 쓴다. 와치독 월렛은 Tor 프로세스를 띄우거나 torrc를 고치지 않는다. 사람이 sudo로 아래 두 줄을 torrc(또는 `torrc.d`)에 넣는다. 예는 `deploy/tor/watchdog-wallet.torrc.example`에 둔다(메인넷 예).
+- 시스템의 Tor를 쓴다. 와치독 월렛은 Tor 프로세스를 띄우거나 torrc를 고치지 않는다. 사람이 sudo로 아래 두 줄을 torrc(또는 `torrc.d`)에 넣는다. 설치본에서는 `setup.sh tor <네트워크>`가 넣는다(아래 «setup.sh tor»). 예는 `deploy/tor/watchdog-wallet.torrc.example`에 둔다(메인넷 예).
 
 ```text
 HiddenServiceDir /var/lib/tor/watchdog-wallet-mainnet/
-HiddenServicePort 80 127.0.0.1:8780
+HiddenServicePort 80 127.0.0.1:8781
 ```
 
+- Tor 전용 포트: 앱은 앱 포트와 따로 Tor 히든 서비스만 연결하는 포트 `127.0.0.1:<앱 포트 + 1>`을 연다. 메인넷 8781, testnet4 48781, 개발 인스턴스 18792, S11 점검 인스턴스 18782다. `HiddenServicePort`는 앱 포트가 아니라 이 포트로 연결한다. Tor로 온 요청을 `Host` 값이 아니라 들어온 포트로 가리기 위해서다(`Host`는 Tor 클라이언트가 마음대로 보낼 수 있다).
+- 두 포트는 같은 화면, 세션, DB를 쓰고 Host 검사만 다르다. Tor 전용 포트에도 앱 포트와 같은 `http.Server` 시간 제한(6.2.7절)을 건다. 종료 신호를 받으면 두 포트를 함께 닫는다.
+- Tor 전용 포트를 열지 못하면(포트를 다른 프로세스가 쓰는 중 등) 경고 로그 «Tor 전용 포트를 열지 못했다. Tor 접속만 쓸 수 없다»만 남기고 앱 포트는 그대로 연다. 로컬과 `tailscale serve` 접속은 영향을 받지 않는다.
 - Tor 설정의 사실. tor 매뉴얼은 설정 파일의 기본 위치를 `/etc/tor/torrc`로, Tor Project의 설치 안내는 설정을 바꾼 뒤 `sudo systemctl restart tor`로 다시 시작하라고 적는다. 작업 계정으로 띄운 tor에서 `HiddenServiceDir`을 tor가 직접 0700으로 만들고, `hostname` 파일이 시작 2초 안에 생겼다 `[확인됨]`. 같은 tor에 `SIGHUP`을 보내자 새 히든 서비스가 더해졌다 `[확인됨]`. 시스템 Tor에서 `systemctl reload tor`가 같은 일을 하는지, `torrc.d`를 읽는지는 확인하지 않았다 (확인 필요: `prd/90`의 확인 20번). tor 매뉴얼은 `Sandbox`를 켠 Tor에는 실행 중에 새 히든 서비스를 더하지 못한다고 적는다.
-- 설정 화면의 두 줄 안내는 이 인스턴스의 네트워크 이름과 앱 포트로 바꿔 보인다. testnet4라면 `HiddenServiceDir /var/lib/tor/watchdog-wallet-testnet4/`와 `HiddenServicePort 80 127.0.0.1:48780`이다.
+- 설정 화면의 두 줄 안내는 이 인스턴스의 네트워크 이름과 Tor 전용 포트(앱 포트 + 1)로 바꿔 보인다. testnet4라면 `HiddenServiceDir /var/lib/tor/watchdog-wallet-testnet4/`와 `HiddenServicePort 80 127.0.0.1:48781`이다.
 - 사람이 `hostname` 파일의 onion 주소를 설정 화면에 넣는다. `POST /settings/tor` 필드: `enabled`(`on` 또는 없음), `onion_host`(영문 소문자와 2~7로 된 56자 + `.onion`. 대문자가 있으면 형식 오류다). 켜는데 주소가 비었거나 형식이 틀리면 400과 `#form-error`. 끌 때(`enabled` 없음)는 `onion_host`가 비어도 받고, 값이 있으면 같은 형식 검사를 한다. 성공하면 `tor_settings`에 저장하고 `303 /settings`다.
-- Host 검사: 등록한 경로의 요청에서 `Host`(포트 제외, 대소문자를 무시하고 소문자로 바꿔 견준다)가 `.onion`으로 끝나면 다음을 본다. Tor 접속이 꺼져 있으면 403과 «Tor 접속이 꺼져 있다»를 돌려준다. 켜져 있으면 저장한 `onion_host`와 같을 때만 받고, 다르면 403과 «이 onion 주소로 온 요청은 받지 않는다»를 돌려준다. 저장한 Tor 설정을 읽지 못하면 500이다. 이 응답에는 `Cache-Control: no-store`를 붙이고 `Host` 값은 응답과 로그에 남기지 않는다. 등록하지 않은 경로는 이 검사를 거치지 않고 404다(5.1절). `.onion`이 아닌 Host는 이 검사를 거치지 않는다.
-- Tor는 `Host`를 바꾸지 않는다. 포트 없는 `<onion 주소>.onion`이 그대로 127.0.0.1의 앱에 도착한다 `[확인됨]`(작업 계정으로 띄운 tor). onion 주소로 로그인하면 `303`과 `HttpOnly; Secure; SameSite=Strict` 쿠키가 온다 `[확인됨]`(같은 tor, curl로 확인. 쿠키를 브라우저가 저장하는지는 화면에서 확인하지 않았다). 앱은 `http://`인 onion 주소에서도 쿠키에 `Secure`를 붙인다(6.2.3절). onion 주소에만 `Secure`를 빼는 예외는 두지 않는다.
+- Tor 전용 포트의 검사: 등록한 경로의 요청은 `Host` 값이 무엇이든(`127.0.0.1`이나 `.ts.net` 이름이어도) Tor 설정으로 판정한다. 6.9.4절의 Host 허용 목록은 이 포트에 쓰지 않는다. Tor 접속이 꺼져 있으면 403과 «Tor 접속이 꺼져 있다.»를 돌려준다. 켜져 있으면 `Host`(포트 제외, 대소문자를 무시하고 소문자로 바꿔 견준다)가 저장한 `onion_host`와 같을 때만 받고, 다르거나 `Host`를 해석하지 못하면 403과 «이 onion 주소로 온 요청은 받지 않는다.»를 돌려준다. 저장한 Tor 설정을 읽지 못하면 500과 «Tor 설정을 읽지 못해 요청을 받지 않는다.»다. 이 응답에는 `Cache-Control: no-store`를 붙이고 `Host` 값은 응답과 로그에 남기지 않는다. 등록하지 않은 경로는 이 검사를 거치지 않고 404다(5.1절).
+- 앱 포트에 온 `.onion` Host: 등록한 경로의 요청에서 `Host`(포트 제외, 소문자로 바꿔 견준다)가 `.onion`으로 끝나면 Tor 설정과 상관없이 403과 «Tor 요청은 Tor 전용 포트로만 받는다. 설정 화면의 HiddenServicePort 줄을 torrc에 넣는다.»를 돌려준다(`Cache-Control: no-store`). 예전 판의 torrc 줄(앱 포트로 연결)을 그대로 둔 설치본은 이 403을 받으므로 줄을 Tor 전용 포트로 바꾼다.
+- setup.sh tor: `setup.sh tor <mainnet|testnet4>`는 위 두 줄(연결 포트는 Tor 전용 포트 8781, 48781)을 torrc나 `torrc.d`에 넣는다. 같은 `HiddenServiceDir`에 예전 판이 넣은 앱 포트 줄(`HiddenServicePort 80 127.0.0.1:8780` 또는 `…:48780`)이 있고 그 파일에 setup.sh의 표시가 있으면 파일의 사본을 남긴 뒤 그 줄을 Tor 전용 포트로 바꾼다. 그 밖의 다른 설정이 있으면 바꾸지 않고 건너뛴다 (확인 필요: 예전 줄을 바꾸고 다시 시작한 시스템 Tor에서 onion 주소가 열리는지. `prd/90`의 확인 31번).
+- Tor는 `Host`를 바꾸지 않는다. 포트 없는 `<onion 주소>.onion`이 그대로 127.0.0.1의 앱에 도착한다 `[확인됨]`(작업 계정으로 띄운 tor, 앱 포트로 연결하던 예전 판). Tor 전용 포트로 연결한 Tor에서는 아직 보지 않았다 (확인 필요: `prd/90`의 확인 30번). onion 주소로 로그인하면 `303`과 `HttpOnly; Secure; SameSite=Strict` 쿠키가 온다 `[확인됨]`(같은 tor, curl로 확인. 쿠키를 브라우저가 저장하는지는 화면에서 확인하지 않았다). 앱은 `http://`인 onion 주소에서도 쿠키에 `Secure`를 붙인다(6.2.3절). onion 주소에만 `Secure`를 빼는 예외는 두지 않는다.
 - onion 출처의 POST는 `WATCHDOG_TRUSTED_ORIGINS` 없이 받는다. `Origin`이나 `Sec-Fetch-Site`가 없거나 같은 출처(`Origin`의 호스트가 요청의 `Host`와 같음)인 POST는 받고, 다른 출처는 403이다 `[확인됨]`(같은 tor, curl로 `Origin`이 같은 onion 주소·다른 onion 주소·다른 도메인일 때와 `Sec-Fetch-Site`가 `same-origin`·`cross-site`일 때). 실제 Tor 브라우저가 두 헤더를 어떻게 보내는지는 확인하지 않았다.
 - Tor 브라우저 안정판의 기본 설정은 http onion 주소를 안전한 출처로 다루고 `Secure` 쿠키를 둘 수 있게 한다(Tor 브라우저 소스 `000-tor-browser.js`의 `dom.securecontext.allowlist_onions`). 같은 기본 설정에서 서비스 워커와 카메라(미디어 장치)는 꺼져 있다(같은 소스 `001-base-profile.js`의 `dom.serviceWorkers.enabled`, `media.navigator.enabled`). 둘 다 Tor 브라우저 소스의 설정값으로 확인했고 화면에서 확인한 것은 아니다. 그래서 Tor 접속에서는 PWA 설치와 카메라 QR 읽기가 기본으로 되지 않는다. 서명 전 PSBT와 서명본은 텍스트나 파일로 들여온다. 사용자가 Tor 브라우저 설정을 바꾼 경우는 다루지 않는다. 설정 화면에 «Tor 브라우저에서는 PWA 설치와 카메라 QR 스캔이 되지 않을 수 있다. 서명본은 파일이나 글자로 들여온다»를 보인다 (확인 필요: Tor 브라우저로 onion 주소에 로그인되는지. `prd/90`의 확인 11번) (확인 필요: Tor 브라우저가 http onion 주소에서 카메라를 허용하는지. `prd/90`의 확인 11번).
-- Tor 주소는 그 주소를 아는 누구나 연다. 히든 서비스에 v3 클라이언트 인증(`HiddenServiceDir`의 `authorized_clients/`)을 걸기를 권고한다. 앱 쪽 방어는 비밀번호와 6.2.2절의 로그인 시도 제한이다.
+- Tor 주소는 그 주소를 아는 누구나 연다. 히든 서비스에 v3 클라이언트 인증(`HiddenServiceDir`의 `authorized_clients/`)을 걸기를 권고한다. 앱 쪽 방어는 비밀번호, 6.2.1절의 첫 실행 토큰, 6.2.2절의 로그인 시도 제한(기기 쿠키로 나눈 두 갈래)이다.
 
 #### 6.9.4 Host 허용 목록
 
-- 요청의 `Host`(포트 제외)가 `127.0.0.1`, `localhost`, `.ts.net`으로 끝나는 이름, `WATCHDOG_TRUSTED_ORIGINS`에 적은 출처의 호스트 가운데 하나가 아니면 421을 돌려준다. `.onion`으로 끝나는 Host는 6.9.3절의 검사를 따른다.
-- 끝에 점을 붙인 Host(`localhost.`, `<이름>.ts.net.`, `<주소>.onion.`)는 어느 항목에도 들지 않아 421이다.
+- 앱 포트에 온 요청의 `Host`(포트 제외)가 `127.0.0.1`, `localhost`, `.ts.net`으로 끝나는 이름, `WATCHDOG_TRUSTED_ORIGINS`에 적은 출처의 호스트 가운데 하나가 아니면 421을 돌려준다. `.onion`으로 끝나는 Host는 이 목록을 보기 전에 403이다(6.9.3절의 «앱 포트에 온 `.onion` Host»). Tor 전용 포트는 이 목록을 쓰지 않고 6.9.3절의 Tor 검사만 한다.
+- `.ts.net`으로 끝나는 Host를 받는 것은 `tailscale serve` 접속에 필요하다. `ts.net` 아래 이름의 DNS는 Tailscale만 정하므로 그대로 둔다.
+- 앱 포트에서 끝에 점을 붙인 Host(`localhost.`, `<이름>.ts.net.`, `<주소>.onion.`)는 어느 항목에도 들지 않아 421이다.
 - 서버에서 브라우저를 열었을 때 DNS 리바인딩으로 다른 이름의 Host로 온 요청이 127.0.0.1에 들어와도 로그인 화면에 이르지 못하게 한다.
 
 ### 6.11 PWA

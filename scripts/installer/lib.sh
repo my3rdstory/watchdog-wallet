@@ -114,6 +114,20 @@ run() {
   "$@"
 }
 
+# 에이전트 방법에서는 무인 에이전트가 이 계정으로 몇 시간 돈다. sudo로 부를 setup.sh와 그 둘레가
+# 클론한 그대로인지 보고, 아니면 sudo 단계를 하지 않는다(에이전트가 고친 스크립트를 root로 돌리지 않게).
+repo_intact_for_sudo() {
+  git -C "$WD_REPO" rev-parse --git-dir >/dev/null 2>&1 || die "$WD_REPO 가 git 클론이 아니라 setup.sh가 클론한 그대로인지 확인할 수 없다. 공개 저장소를 새로 클론해 다시 실행한다."
+  local dirty up head
+  dirty=$(git -C "$WD_REPO" status --porcelain --untracked-files=all -- install.sh scripts deploy 2>/dev/null)
+  [ -z "$dirty" ] || die "설치 프로그램 파일이 클론한 뒤에 바뀌었다(아래). sudo 단계를 하지 않는다. 바꾼 사람이 없다면 공개 저장소를 새로 클론해 다시 실행한다.
+$dirty"
+  head=$(git -C "$WD_REPO" rev-parse HEAD)
+  up=$(git -C "$WD_REPO" rev-parse '@{upstream}' 2>/dev/null || true)
+  [ -z "$up" ] || [ "$head" = "$up" ] || die "클론의 커밋($head)이 받은 원격 커밋($up)과 다르다. sudo 단계를 하지 않는다. 공개 저장소를 새로 클론해 다시 실행한다."
+  say "  setup.sh의 커밋: $(git -C "$WD_REPO" log -1 --format='%h %cs %s') (클론한 그대로다)"
+}
+
 # sudo로 setup.sh 하위 명령을 실행한다. setup.sh가 할 일을 다시 보이고 yes를 직접 받는다.
 run_setup() {
   local sub=$1; shift
@@ -131,6 +145,7 @@ run_setup() {
   fi
   say ""
   say "  ${C_BOLD}sudo 단계: setup.sh $sub${C_RESET}"
+  [ "${SEL_METHOD:-}" = agent ] && repo_intact_for_sudo
   note "setup.sh가 할 일을 다시 보이고 yes를 묻는다. 목록을 읽고 yes를 입력한다."
   note "기록: ~/watchdog-install/logs/setup-$sub-<시각>.log"
   sudo "$WD_REPO/scripts/setup.sh" "$sub" "$@"

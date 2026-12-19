@@ -45,8 +45,8 @@
 | `bitcoin-cli` | 늘 `bitcoin-cli -testnet4 -datadir=$HOME/watchdog-testnet4 …` |
 | 와치독 월렛용 RPC 사용자 | `watchdog`. 비밀번호는 `~/.config/watchdog-wallet/rpc-testnet4.txt`(0600)에만 있다(`prd/15` 7.1.3절) |
 | Sparrow 시험 지갑 | 사람이 노트북의 Sparrow(testnet4)로 만든 시험 전용 지갑 하나. 계정 A1 «시험 네이티브»(Native Segwit, `84h/1h/0h`). 출력 descriptor는 `~/watchdog-dev/sparrow-test.txt`(0600)에 있다(`prd/15` 7.2절). 코어 지갑은 만들지 않는다 |
-| 개발 인스턴스 | 포트 18791, 네트워크 testnet4, 데이터 폴더 `~/watchdog-dev/data`, 로그 `~/watchdog-dev/dev-instance.log`, 프로세스 번호 `~/watchdog-dev/dev-instance.pid`, 앱 비밀번호 `2100bitcoin!`(고정), 세션 쿠키 `~/watchdog-dev/dev-session.txt`(0600) |
-| 점검 인스턴스(S11) | 포트 18781, 네트워크 testnet4, 데이터 폴더 `~/watchdog-dev/check-runs/run-<시각>`, 결과 파일 `~/watchdog-dev/check-runs/last.txt` |
+| 개발 인스턴스 | 포트 18791(Tor 전용 포트 18792, `prd/13` 6.9.3), 네트워크 testnet4, 데이터 폴더 `~/watchdog-dev/data`, 로그 `~/watchdog-dev/dev-instance.log`, 프로세스 번호 `~/watchdog-dev/dev-instance.pid`, 앱 비밀번호 `2100bitcoin!`(고정), 세션 쿠키 `~/watchdog-dev/dev-session.txt`(0600) |
+| 점검 인스턴스(S11) | 포트 18781(Tor 전용 포트 18782), 네트워크 testnet4, 데이터 폴더 `~/watchdog-dev/check-runs/run-<시각>`, 결과 파일 `~/watchdog-dev/check-runs/last.txt` |
 
 ## 공통 사전 조건
 
@@ -92,6 +92,7 @@ kill "$(cat ~/watchdog-dev/dev-instance.pid)"
 ```
 
 - 앱 비밀번호는 `2100bitcoin!`로 고정한다(12자). S01에서 처음 띄울 때 에이전트가 이 값으로 첫 비밀번호를 정하고, 에이전트와 사람 모두 이 값으로 로그인한다. 에이전트의 세션 쿠키는 `~/watchdog-dev/dev-session.txt`(0600)에 두고 내용은 출력하지 않는다.
+- 첫 비밀번호와 로그인은 `prd/15` 7.1.2절의 명령으로 한다. `POST /setup`의 첫 실행 토큰은 `~/watchdog-dev/data/setup-token`에서 `curl --data-urlencode "setup_token@$HOME/watchdog-dev/data/setup-token"`으로 요청 본문에 바로 보낸다. 토큰은 비밀값이라 `cat` 등으로 화면에 내지 않는다. 비밀번호를 정하면 앱이 파일을 지운다.
 - 이 비밀번호는 개발 인스턴스와 S11의 점검 인스턴스에만 쓰는 시험값이다(`prd/15` 7.1.2절). 메인넷 설치본과 testnet4 리허설 인스턴스의 앱 비밀번호는 사람이 화면에서 직접 정하고 대화에 넣지 않는다(INSTALL.md I06).
 - `WATCHDOG_COOKIE_SECURE=0`은 testnet4에서만 받는 시험용 값이다(`prd/01` 3.6절). SSH 터널의 `http://127.0.0.1`로 로그인하려고 쓴다.
 - 사람이 보는 법: 노트북 터미널에서 `ssh -L 18791:127.0.0.1:18791 bitcoin@<서버 주소>`로 접속한 채 노트북 브라우저로 `http://127.0.0.1:18791`을 열고 `2100bitcoin!`로 로그인한다. 사람은 이 인스턴스의 비밀번호를 바꾸지 않는다.
@@ -119,7 +120,7 @@ curl -s -b ~/watchdog-dev/dev-session.txt http://127.0.0.1:18791/api/accounts/<A
 | Go | `go version` | `go1.26` 이상 |
 | 코어 | `command -v bitcoind bitcoin-cli`, `bitcoind --version \| head -n 1` | 경로 두 줄, v29 이상 |
 | jq | `jq --version` | `jq-1.` 로 시작 |
-| 포트가 비어 있다 | `ss -ltnH '( sport = :18781 or sport = :18791 )'` | 빈 출력 |
+| 포트가 비어 있다 | `ss -ltnH '( sport = :18781 or sport = :18782 or sport = :18791 or sport = :18792 )'` | 빈 출력 |
 
 - **읽을 PRD**: `PRD.md`, `prd/01`(3.1~3.3, 3.7, 3.9), `prd/15`(7.1, 7.2, 7.3).
 - **만들 것**:
@@ -147,7 +148,7 @@ curl -s -b ~/watchdog-dev/dev-session.txt http://127.0.0.1:18791/api/accounts/<A
 ## S01 뼈대와 로그인
 
 - **목표**: 단일 바이너리 웹 서버, SQLite, 설정과 데이터 폴더 잠금, 첫 비밀번호, 로그인, 세션, CSRF 막기, 보안 헤더, 요청 크기 제한, 비밀번호 바꾸기.
-- **사전 조건**: 공통 P1, P2, P3. 그리고 `ss -ltnH 'sport = :18791'`이 빈 출력.
+- **사전 조건**: 공통 P1, P2, P3. 그리고 `ss -ltnH '( sport = :18791 or sport = :18792 )'`이 빈 출력.
 - **읽을 PRD**: `PRD.md`, `prd/01`(3.1~3.8), `prd/02`(4.1, 4.2의 공통 표와 세션 표), `prd/03`(5.1, 5.2, 5.3의 아래 경로), `prd/04`(5.5의 `/api/status`), `prd/05`(6.2. 6.2.8은 빼고), `prd/14`(6.12.1의 `serve`, `version`, 잠금).
 - **만들 것**:
   - 저장소 배치, `go.mod`, README, 빌드 명령: `prd/01` 3.1~3.3. `.gitignore`(3.7절)는 스타터 키트에 있는 것을 쓴다.
@@ -155,13 +156,13 @@ curl -s -b ~/watchdog-dev/dev-session.txt http://127.0.0.1:18791/api/accounts/<A
   - SQLite 공통과 이 단계의 표: `prd/02` 4.1, 4.2.
   - 경로: `GET /healthz`, `GET /static/…`, 기본 틀 `GET /`, `/setup`, `/login`, `POST /logout`, `/settings`의 비밀번호 바꾸기(`prd/03` 5.3), 상태 코드와 문구(5.2).
   - `/api/status`의 최소 꼴: `network`, `app_version`, `schema_version`, `config`, `node.configured: false`(`prd/04` 5.5).
-  - 인증과 보안: `prd/05` 6.2.1~6.2.7, 6.2.9.
+  - 인증과 보안: `prd/05` 6.2.1~6.2.7, 6.2.9. 첫 실행 토큰 파일과 `/setup`의 토큰 칸(6.2.1), 기기 쿠키와 두 갈래 로그인 실패 제한(6.2.2), 비밀번호 바꾸기의 현재 비밀번호 실패 제한(6.2.4)을 포함한다. 데이터 폴더의 `setup-token`은 `prd/01` 3.5.
   - 하위 명령 `serve`, `version`과 데이터 폴더 잠금: `prd/14` 6.12.1.
-- **만들지 않는 것**: RPC 설정(S02), 계정(S03), 동기화(S04), manifest, 서비스 워커, 오프라인 화면, Tor 칸(S07), `reset-secrets`(S02), `backup`(S10).
+- **만들지 않는 것**: RPC 설정(S02), 계정(S03), 동기화(S04), manifest, 서비스 워커, 오프라인 화면, Tor 칸과 Tor 전용 포트(S07), `reset-secrets`(S02), `backup`(S10).
 - **단계 끝 확인**:
-  - argon2id, 세션 만료, CSRF 판정, 로그인 시도 제한을 판정하는 단위 테스트가 있고 통과한다. 테스트 이름을 보고에 적는다.
+  - argon2id, 세션 만료, CSRF 판정, 로그인 시도 제한(기기 쿠키가 맞는 쪽과 아닌 쪽을 따로 세는지, 비밀번호를 바꾸면 예전 기기 쿠키가 맞지 않는지), 비밀번호 바꾸기의 실패 제한, 첫 실행 토큰(토큰 없음과 틀린 토큰은 403, 맞으면 303과 파일 삭제)을 판정하는 단위 테스트가 있고 통과한다. 테스트 이름을 보고에 적는다.
   - `prd/01` 3.8절의 저장소 검사 1~4.
-  - 개발 인스턴스를 처음 띄우고 첫 비밀번호를 `2100bitcoin!`로 정한다(«개발 인스턴스»). `/healthz`가 200, `ss -ltnH 'sport = :18791'`이 `127.0.0.1:18791` 한 줄, `bin/watchdog-wallet version`이 판 번호.
+  - 개발 인스턴스를 처음 띄우고 첫 비밀번호를 `2100bitcoin!`로 정한다(«개발 인스턴스», `setup_token`은 파일에서 보낸다). `POST /setup`이 303이고 그 뒤 `~/watchdog-dev/data/setup-token`이 없다. `/healthz`가 200, `ss -ltnH 'sport = :18791'`이 `127.0.0.1:18791` 한 줄, `bin/watchdog-wallet version`이 판 번호.
 - **사람**: 개발 인스턴스를 열어 `2100bitcoin!`로 로그인하고 설정 화면을 본다(권함).
 
 ## S02 코어 RPC와 노드 상태
@@ -241,15 +242,16 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
 
 ## S07 접속 준비와 PWA
 
-- **목표**: 127.0.0.1에만 묶기, 프록시 뒤 접속과 Host 허용 목록, `.onion` Host 검사와 Tor 설정 칸, 설정 화면의 접속 안내, manifest, 서비스 워커, 오프라인 화면, Tor 설정 예.
+- **목표**: 127.0.0.1에만 묶기, 프록시 뒤 접속과 Host 허용 목록, Tor 전용 포트(앱 포트 + 1)와 그 포트의 Tor 검사, 앱 포트의 `.onion` Host 거부, Tor 설정 칸, 설정 화면의 접속 안내, manifest, 서비스 워커, 오프라인 화면, Tor 설정 예.
 - **사전 조건**: 공통 P1~P4. 그리고 `ls web/static/icons/`에 스타터 키트의 아이콘 PNG가 있다.
 - **읽을 PRD**: `PRD.md`, `prd/13`(6.9.1~6.9.4, 6.11), `prd/02`(4.2의 `tor_settings`), `prd/03`(설정 화면의 접속 안내와 Tor 칸, PWA 경로), `prd/04`(`/api/status`의 `tor`), `prd/01`(3.1의 `deploy/tor/`와 `web/static/`).
-- **만들 것**: `prd/13` 6.9.1~6.9.4의 앱 쪽 동작, 6.11.1~6.11.3. 아이콘은 스타터 키트의 `web/static/icons/`의 PNG(`prd/13` 6.11.1절이 정한 `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`와 apple-touch 180)을 그대로 쓴다. 새로 그리거나 바꾸지 않는다. 미리 캐시 목록에는 이 단계까지 있는 파일만 넣는다. `deploy/tor/watchdog-wallet.torrc.example`.
+- **만들 것**: `prd/13` 6.9.1~6.9.4의 앱 쪽 동작, 6.11.1~6.11.3. Tor 전용 포트는 `serve`가 앱 포트와 함께 여는 두 번째 리스너이고, 열지 못하면 경고만 남기고 앱 포트는 그대로 연다(6.9.3). 설정 화면의 `HiddenServicePort` 안내 줄은 Tor 전용 포트로 쓴다. 아이콘은 스타터 키트의 `web/static/icons/`의 PNG(`prd/13` 6.11.1절이 정한 `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`와 apple-touch 180)을 그대로 쓴다. 새로 그리거나 바꾸지 않는다. 미리 캐시 목록에는 이 단계까지 있는 파일만 넣는다. `deploy/tor/watchdog-wallet.torrc.example`(연결 포트는 Tor 전용 포트 8781).
 - **만들지 않는 것**: `tailscale serve` 실행, Tor 설치(사람이 설치본에서 한다), QR 파일의 미리 캐시(S09), 아이콘 그리기.
 - **단계 끝 확인**:
-  - Host 허용 목록, `.onion` 검사, manifest와 서비스 워커 응답의 단위 테스트가 통과한다.
-  - `ss -ltnH 'sport = :18791'`이 `127.0.0.1:18791` 한 줄이다.
+  - Host 허용 목록, 앱 포트의 `.onion` 거부, Tor 전용 포트의 Tor 검사(꺼져 있으면 Host가 `127.0.0.1`이나 `.ts.net` 이름이어도 403, 켜져 있으면 저장한 onion 주소만 통과), manifest와 서비스 워커 응답의 단위 테스트가 통과한다.
+  - `ss -ltnH '( sport = :18791 or sport = :18792 )'`이 `127.0.0.1:18791`과 `127.0.0.1:18792` 두 줄이다.
   - `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: example.invalid' http://127.0.0.1:18791/login`이 `prd/13` 6.9.4절의 상태 코드다.
+  - 개발 인스턴스의 Tor 설정은 꺼 둔 채로 둔다. `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18792/login`과 `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: example.onion' http://127.0.0.1:18791/login`이 모두 403이다(`prd/13` 6.9.3).
 - **사람**: 없음. HTTPS, 홈 화면 설치, Tor 브라우저는 이 방법에서 확인하지 않는다.
 
 ## S08 전송 초안과 서명 전 PSBT
@@ -269,10 +271,11 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
 - **목표**: 텍스트, 파일, 단일 QR, BBQr 내보내기, 카메라와 그림 파일의 QR 읽기, 서명본 들여오기와 검증, `testmempoolaccept`, 전파, UTXO 나누기와 합치기.
 - **사전 조건**: 공통 P1~P4. 그리고 `test -f web/static/vendor/qr-decode.min.js && echo ok`가 `ok`.
 - **읽을 PRD**: `PRD.md`, `prd/12` 전부, `prd/11`(6.7.5), `prd/13`(6.11.2), `prd/07`(6.4.4의 서명본 글자), `prd/01`(3.4의 브라우저 파일, 3.7).
-- **만들 것**: `prd/12` 6.7.6~6.7.9, 6.8. QR 읽기는 스타터 키트의 `web/static/vendor/qr-decode.min.js`를 쓰고 다시 묶지 않는다. 미리 캐시 목록에 QR 파일을 더하고 캐시 판 번호를 올린다(6.11.2). 초안 화면의 대조 항목과 전파 단추(6.7.5).
+- **만들 것**: `prd/12` 6.7.6~6.7.9, 6.8. UR 조각의 전체 개수 상한(6.7.7)을 포함한다. QR 읽기는 스타터 키트의 `web/static/vendor/qr-decode.min.js`를 쓰고 다시 묶지 않는다. 미리 캐시 목록에 QR 파일을 더하고 캐시 판 번호를 올린다(6.11.2). 초안 화면의 대조 항목과 전파 단추(6.7.5).
 - **만들지 않는 것**: `backup`, 서비스 틀(S10).
 - **단계 끝 확인**:
   - BBQr 조각과 서명본 대조의 단위 테스트가 통과한다.
+  - UR 조각의 전체 개수 상한(1~3,000 밖이면 디코더에 넣지 않는다, `prd/12` 6.7.7)은 브라우저 스크립트라 단위 테스트가 없다. 검토하는 쪽이 `web/static/js/qr-scan.js`를 6.7.7절과 대조한다.
   - `web/static/vendor/`의 파일마다 `sha256sum` 결과가 `VERSIONS.txt`의 값과 같다.
   - 개발 인스턴스: A1의 초안 하나를 만든다(받는 곳은 A1의 다음 입금 주소, 2만 sats. 시험 금액이 밖으로 나가지 않게). 그리고 멈추고 사람에게 서명을 맡긴다(아래 «사람»). 사람이 «서명본을 들여왔어»라고 하면 초안의 검증 결과와 `testmempoolaccept` 결과를 보고 전파한다. 전파 직후 그 거래가 A1에 미확인으로 나타나는지, «확정 기다리기» 뒤 확정으로 바뀌는지 API로 본다.
 - **사람**: 개발 인스턴스를 브라우저로 열어 서명 전 PSBT를 QR이나 파일로 Sparrow 시험 지갑에 넘기고, Sparrow 화면에서 받는 주소, 금액, 잔돈을 대조해 서명한 뒤 서명본을 브라우저로 들여온다(카메라 QR 읽기나 파일). 끝나면 «서명본을 들여왔어»라고 말한다. 하드월렛은 이 방법에서 확인하지 않는다.
@@ -298,7 +301,7 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
 
 | 확인 | 명령 | 기대 출력 |
 |---|---|---|
-| 점검 인스턴스 포트 | `ss -ltnH 'sport = :18781'` | 빈 출력 |
+| 점검 인스턴스 포트 | `ss -ltnH '( sport = :18781 or sport = :18782 )'` | 빈 출력 |
 | 노드 동기화 | `bitcoin-cli -testnet4 -datadir=$HOME/watchdog-testnet4 getblockchaininfo \| jq .initialblockdownload` | `false` |
 | 시험 금액 | `prd/15` 7.3절의 `scantxoutset` 명령의 `total_amount` | 0.0003 이상 |
 | 셸에 남은 변수 | `env \| grep -c '^WATCHDOG_'` | `0` |
@@ -307,7 +310,7 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
 - **할 일**: 순서와 판정은 `prd/15` 7.4절이다.
   1. 개발 인스턴스를 멈춘다. 같은 노드에서 두 인스턴스가 함께 동기화하면 코어의 블록 훑기가 겹친다.
   2. `go test -count=1 ./...`, C1~C5, 저장소 검사 1~6을 돌린다.
-  3. 점검 인스턴스: 새 데이터 폴더 `~/watchdog-dev/check-runs/run-<시각>`(0700)으로 포트 18781에 띄운다. 첫 비밀번호 `2100bitcoin!`, RPC 설정, A1 등록, 첫 동기화, 잔액과 UTXO와 수수료 대조(7.3절), 초안 → 사람의 Sparrow 서명과 들여오기(멈추고 맡긴다) → 전파 → 확정 → 거래 목록 확인을 차례로 한다. 오래 걸리는 명령은 `nohup`으로 띄워 기다린다.
+  3. 점검 인스턴스: 새 데이터 폴더 `~/watchdog-dev/check-runs/run-<시각>`(0700)으로 포트 18781(Tor 전용 포트 18782)에 띄운다. 첫 비밀번호 `2100bitcoin!`(`setup_token`은 `$RUN/setup-token`에서 파일로 보내고 값을 출력하지 않는다, `prd/15` 7.1.2), RPC 설정, A1 등록, 첫 동기화, 잔액과 UTXO와 수수료 대조(7.3절), 초안 → 사람의 Sparrow 서명과 들여오기(멈추고 맡긴다) → 전파 → 확정 → 거래 목록 확인을 차례로 한다. 오래 걸리는 명령은 `nohup`으로 띄워 기다린다.
   4. 점검 인스턴스의 로그에서 `prd/05` 6.2.9절이 금지한 값의 꼴을 찾는다. 명령과 줄 수만 적고 값은 출력하지 않는다.
   5. 결과를 `~/watchdog-dev/check-runs/last.txt`에 항목마다 한 줄로 적고, 마지막 줄을 `점검: 통과` 또는 `점검: 실패 <처음 실패한 항목>`으로 쓴다.
   6. 실패가 있으면 앞 항목부터 고친다. 고치는 일은 AGENTS.md의 역할대로 만드는 쪽에 맡기고 검토를 받는다. 고친 뒤 2부터 다시 한다. 세 번째에도 실패가 남으면 멈추고 메모에 남은 실패와 차례마다 고친 것을 적는다. 실패가 앱이 아닌 환경(노드, 포트, 디스크, 확정 지연)에서 나면 고치지 않고 바로 멈춘다.

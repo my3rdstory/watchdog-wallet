@@ -42,6 +42,9 @@ type Options struct {
 	Log              *slog.Logger
 	Secrets          *secret.Box
 	Sync             *syncer.Worker // nil이면 시작하지 않은 일꾼을 스스로 만든다(테스트용)
+	// SetupTokenFile은 첫 실행 토큰 파일의 경로다(PrepareSetupToken, 6.2.1절). 비어 있으면 토큰을
+	// 보지 않는다. 앱(serve)은 늘 채우고, 비워 두는 것은 단위 테스트뿐이다.
+	SetupTokenFile string
 }
 
 const (
@@ -60,19 +63,32 @@ func New(o Options) (http.Handler, error) {
 	return s.handler, nil
 }
 
+// NewWithTor는 앱 포트의 처리기와 Tor 전용 포트의 처리기를 함께 돌려준다(6.9.3절).
+// 둘은 같은 화면과 세션을 쓰고, 들어온 포트에 따라 Host 검사만 다르다.
+func NewWithTor(o Options) (app, tor http.Handler, err error) {
+	s, err := newServer(o)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.handler, s.torHandler, nil
+}
+
 type server struct {
-	opts      Options
-	log       *slog.Logger
-	pages     map[string]*template.Template
-	fragments map[string]*template.Template // layout 없이 돌려주는 조각
-	static    fs.FS
-	pw        *auth.PasswordStore
-	sessions  *auth.Sessions
-	hasher    *auth.Hasher
-	limiter   *auth.Limiter
-	schema    int
-	cookie    string
-	handler   http.Handler
+	opts       Options
+	log        *slog.Logger
+	pages      map[string]*template.Template
+	fragments  map[string]*template.Template // layout 없이 돌려주는 조각
+	static     fs.FS
+	pw         *auth.PasswordStore
+	sessions   *auth.Sessions
+	hasher     *auth.Hasher
+	limiter    *auth.Limiter // 기기 쿠키가 없는 로그인의 실패 제한(6.2.2절)
+	devLimiter *auth.Limiter // 기기 쿠키가 맞는 로그인의 실패 제한. 모르는 쪽의 실패가 주인을 잠그지 못하게 따로 센다
+	pwLimiter  *auth.Limiter // 비밀번호 바꾸기의 현재 비밀번호 확인 실패 제한(6.2.4절)
+	schema     int
+	cookie     string
+	handler    http.Handler // 앱 포트(127.0.0.1, tailscale serve, LAN 중계)
+	torHandler http.Handler // Tor 전용 포트(히든 서비스만 연결한다)
 
 	chain      string           // 이 네트워크의 코어 chain 값(3.5절)
 	rpcPort    int              // 코어 RPC 기본 포트(3.5절)
@@ -110,23 +126,25 @@ func newServer(o Options) (*server, error) {
 		o.Port = ni.DefaultPort
 	}
 	s := &server{
-		chain:     ni.CoreChain,
-		rpcPort:   ni.CoreRPCPort,
-		appPort:   o.Port,
-		httpsPort: ni.HTTPSPort,
-		hosts:     map[string]bool{},
-		now:       time.Now,
-		rpcCheck:  nodeQueryTimeout,
-		sendSem:   make(chan struct{}, 1),
-		opts:      o,
-		log:       o.Log,
-		pages:     map[string]*template.Template{},
-		pw:        auth.NewPasswordStore(o.DB),
-		sessions:  auth.NewSessions(o.DB),
-		hasher:    auth.NewHasher(),
-		limiter:   auth.NewLimiter(),
-		schema:    schema,
-		cookie:    auth.CookieName(o.Network),
+		chain:      ni.CoreChain,
+		rpcPort:    ni.CoreRPCPort,
+		appPort:    o.Port,
+		httpsPort:  ni.HTTPSPort,
+		hosts:      map[string]bool{},
+		now:        time.Now,
+		rpcCheck:   nodeQueryTimeout,
+		sendSem:    make(chan struct{}, 1),
+		opts:       o,
+		log:        o.Log,
+		pages:      map[string]*template.Template{},
+		pw:         auth.NewPasswordStore(o.DB),
+		sessions:   auth.NewSessions(o.DB),
+		hasher:     auth.NewHasher(),
+		limiter:    auth.NewLimiter(),
+		devLimiter: auth.NewLimiter(),
+		pwLimiter:  auth.NewLimiter(),
+		schema:     schema,
+		cookie:     auth.CookieName(o.Network),
 	}
 	s.deleteWait = defaultDeleteWait
 	s.sync = o.Sync
@@ -259,6 +277,7 @@ func newServer(o Options) (*server, error) {
 	mux.Handle("GET /api/drafts/{id}", page(s.protect(s.apiDraftGet)))
 	mux.Handle("GET /api/accounts/{id}/drafts", page(s.protect(s.apiAccountDrafts)))
 	s.handler = s.logRequests(securityHeaders(s.hostGuard(mux)))
+	s.torHandler = s.logRequests(securityHeaders(s.torGuard(mux)))
 	return s, nil
 }
 
@@ -266,7 +285,7 @@ func newServer(o Options) (*server, error) {
 func normHost(hostport string) (string, bool) { return config.NormHost(hostport) }
 
 // hostAllowed는 요청의 Host(포트 제외)가 허용 목록에 드는지 본다(6.9.4절).
-// .onion으로 끝나는 Host는 목록에 없다. hostGuard가 먼저 torHostCheck(6.9.3절)로 보낸다.
+// .onion으로 끝나는 Host는 목록에 없다. hostGuard가 먼저 403으로 거부한다(Tor는 전용 포트, 6.9.3절).
 func (s *server) hostAllowed(hostport string) bool {
 	h, ok := normHost(hostport)
 	if !ok {
@@ -281,16 +300,17 @@ func (s *server) hostAllowed(hostport string) bool {
 	return s.hosts[h]
 }
 
-// hostGuard는 등록한 경로에만 Host 검사를 건다. 교차 출처 보호, 세션 확인,
+// hostGuard는 앱 포트의 등록한 경로에만 Host 검사를 건다. 교차 출처 보호, 세션 확인,
 // 첫 실행 리디렉션, 본문 읽기보다 먼저 온다. 등록하지 않은 경로는 그대로 mux가 404를 낸다(5.1절).
 // X-Forwarded-* 헤더는 읽지 않고, Host 값은 응답과 로그에 남기지 않는다(6.2.9절).
+// Tor 요청은 Tor 전용 포트(torGuard)로만 받는다. 앱 포트에 온 .onion Host는 403이다.
 func (s *server) hostGuard(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := mux.Handler(r); pattern != "" {
 			if h, ok := normHost(r.Host); ok && strings.HasSuffix(h, ".onion") {
-				if !s.torHostCheck(w, r, h) {
-					return
-				}
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, "Tor 요청은 Tor 전용 포트로만 받는다. 설정 화면의 HiddenServicePort 줄을 torrc에 넣는다.", http.StatusForbidden)
+				return
 			} else if !s.hostAllowed(r.Host) {
 				w.Header().Set("Cache-Control", "no-store")
 				http.Error(w, "이 주소(Host)로 온 요청은 받지 않는다. 127.0.0.1 주소나 tailnet의 HTTPS 주소로 연다.", http.StatusMisdirectedRequest)
@@ -301,9 +321,23 @@ func (s *server) hostGuard(mux *http.ServeMux) http.Handler {
 	})
 }
 
-// torHostCheck는 .onion Host를 6.9.3절대로 판정한다. 통과하면 true, 아니면 403(읽기 실패는 500)을
-// 쓰고 false다. Tor가 꺼져 있으면 모두 403, 켜져 있으면 저장한 onion_host와 같을 때만 통과한다.
-// DB는 .onion Host일 때만 읽는다. Host 값은 응답과 로그에 남기지 않는다.
+// torGuard는 Tor 전용 포트의 등록한 경로에 Tor 검사를 건다(6.9.3절). 이 포트에는 히든 서비스만
+// 연결하므로, Host 값이 무엇이든(127.0.0.1이나 ts.net 이름이어도) Tor 설정으로 판정한다.
+func (s *server) torGuard(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := mux.Handler(r); pattern != "" {
+			h, _ := normHost(r.Host)
+			if !s.torHostCheck(w, r, h) {
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// torHostCheck는 Tor 전용 포트의 요청을 6.9.3절대로 판정한다. 통과하면 true, 아니면 403(읽기 실패는 500)을
+// 쓰고 false다. Tor가 꺼져 있으면 모두 403, 켜져 있으면 Host가 저장한 onion_host와 같을 때만 통과한다.
+// Host 값은 응답과 로그에 남기지 않는다.
 func (s *server) torHostCheck(w http.ResponseWriter, r *http.Request, host string) bool {
 	ts, err := store.GetTorSettings(r.Context(), s.opts.DB)
 	deny := func(msg string, code int) bool {
@@ -317,7 +351,7 @@ func (s *server) torHostCheck(w http.ResponseWriter, r *http.Request, host strin
 		return deny("Tor 설정을 읽지 못해 요청을 받지 않는다.", http.StatusInternalServerError)
 	case !ts.Enabled:
 		return deny("Tor 접속이 꺼져 있다.", http.StatusForbidden)
-	case ts.OnionHost != host:
+	case host == "" || ts.OnionHost != host:
 		return deny("이 onion 주소로 온 요청은 받지 않는다.", http.StatusForbidden)
 	}
 	return true
@@ -400,15 +434,16 @@ func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
 
 // pageData는 화면 템플릿에 넘기는 값이다.
 type pageData struct {
-	LoggedIn  bool
-	Error     string
-	ErrorForm string // "rpc"이면 RPC 폼 위에, "tor"이면 Tor 폼 위에, 아니면 비밀번호 폼 위에 보인다
-	RPC       *rpcForm
-	Tor       *torView
-	Node      *nodeStatus
-	Access    *accessView
-	BlankTor  bool // 비밀값 검사에 걸렸다. Tor 폼의 켜기 체크와 onion 칸을 비워 그린다
-	BlankRPC  bool // 비밀값 검사에 걸렸다. RPC 폼의 모든 칸을 비워 그린다
+	LoggedIn   bool
+	Error      string
+	ErrorForm  string // "rpc"이면 RPC 폼 위에, "tor"이면 Tor 폼 위에, 아니면 비밀번호 폼 위에 보인다
+	RPC        *rpcForm
+	Tor        *torView
+	Node       *nodeStatus
+	Access     *accessView
+	BlankTor   bool // 비밀값 검사에 걸렸다. Tor 폼의 켜기 체크와 onion 칸을 비워 그린다
+	BlankRPC   bool // 비밀값 검사에 걸렸다. RPC 폼의 모든 칸을 비워 그린다
+	SetupToken bool // 첫 실행 화면에 토큰 칸을 보인다(6.2.1절)
 
 	Dash     *dashView
 	AcctForm *accountForm
@@ -601,7 +636,7 @@ func (s *server) setupGet(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	s.render(w, http.StatusOK, "setup", pageData{})
+	s.render(w, http.StatusOK, "setup", pageData{SetupToken: s.opts.SetupTokenFile != ""})
 }
 
 func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
@@ -617,18 +652,25 @@ func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
 	if !s.parseForm(w, r, loginBodyLimit, "setup", false) {
 		return
 	}
+	needToken := s.opts.SetupTokenFile != ""
+	// 6.2.1절: 첫 실행 토큰을 먼저 본다. 앱에 닿는 다른 사람(tailnet의 다른 기기 등)이 주인보다 먼저
+	// 비밀번호를 정하지 못하게 한다. 토큰은 서버의 데이터 폴더에만 있다.
+	if msg, ok := s.checkSetupToken(r.PostForm.Get("setup_token")); !ok {
+		s.render(w, http.StatusForbidden, "setup", pageData{Error: msg, SetupToken: needToken})
+		return
+	}
 	pass, confirm := r.PostForm.Get("password"), r.PostForm.Get("password_confirm")
 	if pass != confirm {
-		s.render(w, http.StatusBadRequest, "setup", pageData{Error: msgMismatch})
+		s.render(w, http.StatusBadRequest, "setup", pageData{Error: msgMismatch, SetupToken: needToken})
 		return
 	}
 	if !auth.PasswordLengthOK(pass) {
-		s.render(w, http.StatusBadRequest, "setup", pageData{Error: msgPasswordLen})
+		s.render(w, http.StatusBadRequest, "setup", pageData{Error: msgPasswordLen, SetupToken: needToken})
 		return
 	}
 	hash, err := s.hasher.Hash(r.Context(), pass)
 	if errors.Is(err, auth.ErrBusy) {
-		s.render(w, http.StatusServiceUnavailable, "setup", pageData{Error: msgBusy})
+		s.render(w, http.StatusServiceUnavailable, "setup", pageData{Error: msgBusy, SetupToken: needToken})
 		return
 	}
 	if err != nil {
@@ -639,6 +681,7 @@ func (s *server) setupPost(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "비밀번호를 저장하지 못했다", err)
 		return
 	}
+	s.dropSetupToken()
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
@@ -669,7 +712,13 @@ func (s *server) loginPost(w http.ResponseWriter, r *http.Request) {
 		tooLarge(w)
 		return
 	}
-	if wait, ok := s.limiter.Check(time.Now()); !ok {
+	// 6.2.2절: 전에 로그인에 성공한 브라우저(기기 쿠키가 지금 비밀번호 해시와 맞는다)는 따로 센다.
+	// 모르는 쪽이 틀린 비밀번호를 보내 실패 제한을 걸어도 주인의 기기는 막히지 않는다.
+	lim := s.limiter
+	if c, err := r.Cookie(auth.DeviceCookieName(s.opts.Network)); err == nil && auth.DeviceTokenValid(c.Value, hash, s.opts.Network) {
+		lim = s.devLimiter
+	}
+	if wait, ok := lim.Check(time.Now()); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(auth.RetryAfterSeconds(wait)))
 		s.render(w, http.StatusTooManyRequests, "login", pageData{Error: msgBusy})
 		return
@@ -677,7 +726,7 @@ func (s *server) loginPost(w http.ResponseWriter, r *http.Request) {
 	if !s.parseForm(w, r, loginBodyLimit, "login", false) {
 		return
 	}
-	res, err := s.hasher.Login(r.Context(), s.limiter, r.PostForm.Get("password"), hash)
+	res, err := s.hasher.Login(r.Context(), lim, r.PostForm.Get("password"), hash)
 	switch {
 	case errors.Is(err, auth.ErrBusy):
 		s.render(w, http.StatusServiceUnavailable, "login", pageData{Error: msgBusy})
@@ -699,7 +748,27 @@ func (s *server) loginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setCookie(w, tok, auth.SessionMaxAgeSecs)
+	s.setDeviceCookie(w, hash)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// setDeviceCookie는 로그인에 성공한 브라우저에 기기 쿠키를 새로 준다(6.2.2절). 만들지 못하면
+// 로그인은 그대로 두고 쿠키만 건너뛴다(그 브라우저는 기기 쿠키 없는 쪽의 실패 제한을 받는다).
+func (s *server) setDeviceCookie(w http.ResponseWriter, phc string) {
+	v, err := auth.NewDeviceToken(phc, s.opts.Network)
+	if err != nil {
+		s.log.Warn("기기 쿠키를 만들지 못했다", "error", err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     auth.DeviceCookieName(s.opts.Network),
+		Value:    v,
+		Path:     "/login",
+		MaxAge:   auth.DeviceMaxAgeSecs,
+		HttpOnly: true,
+		Secure:   s.opts.CookieSecure,
+		SameSite: http.SameSiteStrictMode,
+	})
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
@@ -749,16 +818,21 @@ func (s *server) passwordPost(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "비밀번호 행을 읽지 못했다", err)
 		return
 	}
-	ok, err := s.hasher.Verify(r.Context(), cur, hash)
-	if errors.Is(err, auth.ErrBusy) {
+	// 6.2.4절: 현재 비밀번호 확인에도 실패 제한을 건다. 로그인과 따로 세어, 세션을 가진 쪽이
+	// 비밀번호를 무제한으로 맞혀 보지 못하게 하고 로그인 화면은 막지 않는다.
+	res, err := s.hasher.Login(r.Context(), s.pwLimiter, cur, hash)
+	switch {
+	case errors.Is(err, auth.ErrBusy):
 		bad(http.StatusServiceUnavailable, msgBusy)
 		return
-	}
-	if err != nil {
+	case err != nil:
 		s.serverError(w, "비밀번호를 검증하지 못했다", err)
 		return
-	}
-	if !ok {
+	case res.Wait > 0:
+		w.Header().Set("Retry-After", strconv.Itoa(auth.RetryAfterSeconds(res.Wait)))
+		bad(http.StatusTooManyRequests, msgBusy)
+		return
+	case !res.OK:
 		bad(http.StatusBadRequest, wrongCurrent)
 		return
 	}

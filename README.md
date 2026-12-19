@@ -98,7 +98,7 @@ https://github.com/my3rdstory/watchdog-wallet 의 README.md를 읽고 «에이�
 | 시험&nbsp;금액 | testnet4 faucet에서 Sparrow 시험 지갑의 입금 주소로 0.001 tBTC 이상 |
 | 코딩&nbsp;에이전트 | 요청문 하나를 받아 혼자 끝까지 실행하고 끝나는 방식을 지원해야 한다. 기본값은 Claude Code이고 로그인까지 해 둔다 |
 | git&nbsp;사용자 | `git config --global user.name`과 `user.email`을 정해 둔다 |
-| 빈&nbsp;포트 | 18781, 18791 |
+| 빈&nbsp;포트 | 18781, 18791. 앱은 앱 포트 + 1(18782, 18792)에 Tor 전용 포트도 연다. 쓰이고 있으면 경고만 남기고 Tor 접속만 쓸 수 없다 |
 
 - Go는 go.dev/dl에서, 비트코인 코어는 bitcoincore.org에서 받는다. 코어 배포본의 서명과 해시를 검증하는 순서는 `INSTALL.md`의 I03에 있다.
 - 무인 실행은 승인 창 없이 셸 명령을 실행한다. `scripts/auto-settings.json`이 sudo, 푸시, SSH, 메인넷 데이터 폴더와 설치본 폴더를 막지만, 금지 목록이 모든 경우를 막지는 못한다. 메인넷 지갑을 돌리는 서버와 계정이 아닌 곳(개발용 기기, 가상 머신, 따로 만든 계정)에서 돌리기를 권한다.

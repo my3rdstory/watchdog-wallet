@@ -4,8 +4,11 @@
 # 사람이 sudo로 torrc(또는 torrc.d의 파일)에 아래 두 줄을 더한다.
 # 이미 있는 다른 HiddenService 줄은 그대로 둔다.
 #
-# 다른 네트워크는 디렉터리 이름과 앱 포트를 바꾼다.
-#   testnet4: 앱 포트 48780
+# 연결 포트는 앱 포트가 아니라 Tor 전용 포트(앱 포트 + 1)다. 앱은 앱 포트로 온 .onion 요청을
+# 거부하고, Tor 전용 포트에서만 Tor 설정(켜기, onion 주소)으로 판정한다(prd/13 6.9.3절).
+#
+# 다른 네트워크는 디렉터리 이름과 Tor 전용 포트를 바꾼다.
+#   testnet4: Tor 전용 포트 48781
 #
 # Tor를 다시 시작한 뒤(아래 참고) HiddenServiceDir 안의 hostname 파일에 있는
 # onion 주소를 설정 화면의 Tor 접속 칸에 넣고 켠다.
@@ -21,4 +24,4 @@
 # Sandbox를 켠 Tor에는 실행 중에 새 히든 서비스를 더하지 못한다고 tor 매뉴얼이 적는다.
 
 HiddenServiceDir /var/lib/tor/watchdog-wallet-mainnet/
-HiddenServicePort 80 127.0.0.1:8780
+HiddenServicePort 80 127.0.0.1:8781

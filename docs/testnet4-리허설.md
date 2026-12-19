@@ -27,7 +27,8 @@
 | testnet4 노드의 데이터 폴더 | `~/watchdog-testnet4` |
 | 코어 RPC | `127.0.0.1:48332`, 사용자 `watchdog` |
 | RPC 비밀번호 파일 | `~/.config/watchdog-wallet/rpc-testnet4.txt` (0600) |
-| 와치독 월렛 인스턴스 | 서비스 `watchdog-wallet@testnet4`, 앱 포트 `127.0.0.1:48780`, HTTPS 8443 |
+| 와치독 월렛 인스턴스 | 서비스 `watchdog-wallet@testnet4`, 앱 포트 `127.0.0.1:48780`, HTTPS 8443, Tor 전용 포트 `127.0.0.1:48781`(리허설에서는 쓰지 않는다) |
+| 첫 실행 토큰 | `~/.local/share/watchdog-wallet/testnet4/setup-token` (0600, 첫 비밀번호를 만들면 지워진다) |
 | 인스턴스 데이터 폴더 | `~/.local/share/watchdog-wallet/testnet4` |
 | 받는 확장 공개 키 | `tpub`, `upub`, `vpub` |
 | 서명기 | 노트북의 Sparrow(testnet4)로 만든 시험 전용 지갑. 단일 서명, Native Segwit, 파생 경로 `m/84'/1'/0'`. 만들기에서 쓴 지갑(`watchdog-test`)을 그대로 써도 된다 |
@@ -108,7 +109,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "https://$TSNAME:8443/healthz"
 
 ## 5. 브라우저로 첫 비밀번호와 RPC 정보 넣기
 
-1. 노트북 브라우저로 `https://<서버의 MagicDNS 이름>:8443`을 연다. 첫 실행 화면에서 앱 비밀번호(12자 이상)를 정한다. 메인넷 설치본에 쓸 비밀번호와 다르게 정한다.
+1. 노트북 브라우저로 `https://<서버의 MagicDNS 이름>:8443`을 연다. 첫 실행 화면(`/setup`)의 «첫 실행 토큰» 칸에는 에이전트 밖의 SSH 창에서 `cat ~/.local/share/watchdog-wallet/testnet4/setup-token`으로 읽은 값을 붙여 넣는다. 토큰은 대화에 넣지 않는다. 같은 화면에서 앱 비밀번호(12자 이상)를 정한다. 메인넷 설치본에 쓸 비밀번호와 다르게 정한다. 비밀번호를 만들면 토큰 파일은 지워진다.
 2. 설정 화면의 RPC 접속 정보에 호스트 `127.0.0.1`, 포트 `48332`, 사용자 `watchdog`을 넣는다. RPC 비밀번호는 에이전트 밖의 SSH 창에서 `tail -n 1 ~/.config/watchdog-wallet/rpc-testnet4.txt`로 읽어 붙여 넣는다.
 3. 노드 상태 화면에서 체인이 `testnet4`인지, 블록 높이와 코어 판이 보이는지 본다.
 
@@ -182,6 +183,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "https://$TSNAME:8443/healthz"
 | `Could not connect to the server` | testnet4 노드가 꺼졌다(재부팅 뒤 등) | 사용자 서비스면 `systemctl --user start watchdog-bitcoind-testnet4`, 손으로 만든 노드면 1의 `bitcoind -testnet4 …` 명령으로 다시 띄운다 |
 | `plan wallet testnet4`가 앱 포트 때문에 멈춘다 | 다른 프로그램이 48780을 쓴다 | `ss -ltnp 'sport = :48780'`로 무엇인지 본다 |
 | 결과 줄의 «건너뛴 일»에 HTTPS 8443이 있다 | 8443에 다른 설정이 있거나 Tailscale에 로그인돼 있지 않다 | 기록의 `건너뛴다` 줄을 읽는다 |
+| 첫 실행 화면이 «첫 실행 토큰이 맞지 않다»로 거부한다 | 토큰을 잘못 붙여 넣었거나 다른 인스턴스(메인넷)의 토큰을 넣었다 | `cat ~/.local/share/watchdog-wallet/testnet4/setup-token`으로 다시 읽어 그대로 넣는다. «첫 실행 토큰 파일이 없다»면 `sudo systemctl restart watchdog-wallet@testnet4`로 다시 시작해 새로 만들게 한다 |
 | RPC 정보를 저장할 때 체인이 다르다는 문구 | 다른 네트워크 노드의 포트를 넣었다 | 포트가 48332인지 본다(메인넷은 8332) |
 | RPC 정보를 저장할 때 인증 실패 | `rpcauth`와 다른 비밀번호를 넣었다 | 비밀번호 파일의 마지막 줄을 다시 읽어 넣는다 |
 | 계정 등록이 «이 네트워크의 확장 공개 키가 아니다»로 거부된다 | Sparrow가 메인넷으로 떠 있을 때 만든 지갑이거나, 하드월렛이 메인넷 설정으로 `xpub`, `zpub`를 내보냈다 | Sparrow는 6대로 testnet4로 띄워 지갑을 다시 만든다. 하드월렛은 9의 테스트넷 설정을 다시 한다 |

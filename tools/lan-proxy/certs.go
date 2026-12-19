@@ -34,6 +34,9 @@ func runCerts(args []string) error {
 	if *dir == "" || ip == nil || ip.To4() == nil {
 		return errors.New("-dir와 IPv4 -ip를 준다")
 	}
+	if !ip.IsPrivate() {
+		return errors.New("-ip는 LAN의 사설 주소(10.x, 172.16~31.x, 192.168.x)여야 한다")
+	}
 	if err := os.MkdirAll(*dir, 0o700); err != nil {
 		return err
 	}
@@ -54,6 +57,10 @@ func runCerts(args []string) error {
 		fmt.Println("로컬 CA를 만들었다:", caCrtPath)
 	} else {
 		fmt.Println("로컬 CA를 그대로 쓴다:", caCrtPath)
+		if !caConstrained(caCert) {
+			fmt.Println("주의: 이 CA는 예전 판이 만든 것이라 이름 제한이 없다(사설 IP 밖의 인증서도 만들 수 있다).")
+			fmt.Println("  바꾸려면 ca.crt와 ca.key를 다른 곳으로 옮기고 이 명령을 다시 실행한 뒤, 새 ca.crt를 기기마다 다시 설치한다.")
+		}
 	}
 
 	srvCrtPath, srvKeyPath := filepath.Join(*dir, "server.crt"), filepath.Join(*dir, "server.key")
@@ -99,6 +106,11 @@ func makeCA(crtPath, keyPath string) (*x509.Certificate, *ecdsa.PrivateKey, erro
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 		MaxPathLenZero:        true,
+		// 이름 제한: 이 CA로는 LAN 사설 주소의 인증서만 쓸모가 있다. 키가 새어도 다른 사이트를
+		// 가장하는 인증서를 기기가 믿지 않는다. DNS 이름은 쓰지 않으므로 예약된 .invalid만 허용한다.
+		PermittedDNSDomainsCritical: true,
+		PermittedDNSDomains:         []string{"invalid"},
+		PermittedIPRanges:           privateRanges(),
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
@@ -111,6 +123,21 @@ func makeCA(crtPath, keyPath string) (*x509.Certificate, *ecdsa.PrivateKey, erro
 	return c, key, err
 }
 
+// privateRanges는 CA가 허용하는 IP 범위다(RFC 1918 사설 IPv4).
+func privateRanges() []*net.IPNet {
+	var out []*net.IPNet
+	for _, c := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"} {
+		_, n, _ := net.ParseCIDR(c)
+		out = append(out, n)
+	}
+	return out
+}
+
+// caConstrained는 CA에 이름 제한이 있는지 본다.
+func caConstrained(c *x509.Certificate) bool {
+	return c.PermittedDNSDomainsCritical && len(c.PermittedIPRanges) > 0
+}
+
 func makeServer(crtPath, keyPath string, ca *x509.Certificate, caKey *ecdsa.PrivateKey, ip net.IP) error {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -118,12 +145,14 @@ func makeServer(crtPath, keyPath string, ca *x509.Certificate, caKey *ecdsa.Priv
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber: serial(),
-		Subject:      pkix.Name{CommonName: ip.String()},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(serverValidity),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		IPAddresses:  []net.IP{ip},
+		// CN은 호스트 이름 모양이 아닌 글로 둔다. 주소는 SAN(IPAddresses)에만 넣는다.
+		// IP 모양의 CN은 OpenSSL 등이 DNS 이름으로 보고 CA의 이름 제한에 걸리게 한다.
+		Subject:     pkix.Name{CommonName: "Watchdog Wallet LAN server"},
+		NotBefore:   time.Now().Add(-time.Hour),
+		NotAfter:    time.Now().Add(serverValidity),
+		KeyUsage:    x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses: []net.IP{ip},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
 	if err != nil {

@@ -30,7 +30,7 @@
 
 - 니모닉, 시드, 개인 키(xprv 같은 확장 개인 키 포함)를 요구하거나 받거나 저장하지 않는다. 대화에 들어오면 쓰지도 옮기지도 않고 멈춰서 알린다.
 - 메인넷의 xpub, 주소, 잔액, 거래 ID, 앱 비밀번호를 요구하지 않는다. testnet4에서도 사람이 하드월렛으로 만든 계정의 값은 같다. 대화에 들어오면 쓰지 않고 알린다. 만들기에서 쓰는 Sparrow 시험 지갑(`~/watchdog-dev/sparrow-test.txt`)의 공개 키, 주소, 거래 ID, 금액은 시험값이라 보고에 실어도 된다. 그 지갑의 니모닉은 요구하지 않는다. 개발 인스턴스의 고정 비밀번호 `2100bitcoin!`도 시험값이다. 메인넷 설치본과 testnet4 리허설 인스턴스의 앱 비밀번호는 사람이 화면에서 정한다.
-- 비밀값을 출력하지 않는다. RPC 비밀번호 파일(`~/.config/watchdog-wallet/rpc-testnet4.txt` 포함), `secret.key`, `watchdog.env`, 개발 인스턴스의 세션 쿠키 파일, 백업 파일의 내용을 화면에 내지 않는다. 비밀값은 파일에서 파일로, 또는 표준 입력으로만 옮기고 명령줄 인자로 넘기지 않는다.
+- 비밀값을 출력하지 않는다. RPC 비밀번호 파일(`~/.config/watchdog-wallet/rpc-testnet4.txt` 포함), `secret.key`, `watchdog.env`, 첫 실행 토큰 파일(데이터 폴더의 `setup-token`), 개발 인스턴스의 세션 쿠키 파일, 백업 파일의 내용을 화면에 내지 않는다. 비밀값은 파일에서 파일로, 또는 표준 입력으로만 옮기고 명령줄 인자로 넘기지 않는다.
 - 명령줄 인자가 찍히는 출력을 내지 않는다. `ps`의 `args`, `cmd`, `command` 열, `ps aux`, `ps -ef`, `pgrep -a`, `/proc/*/cmdline`을 쓰지 않는다. 프로세스는 `ps -o pid,etime,comm`이나 `ss -ltnp`로 본다.
 - 로그, 커밋 메시지, «진행» 메모에 주소, 거래 ID, 금액, xpub를 남기지 않는다. Sparrow 시험 지갑의 시험값도 같다.
 - sudo를 실행하지 않는다. sudo가 필요한 일은 사람이 한다.
@@ -93,9 +93,9 @@
 ### 일하는 곳
 
 - `~/watchdog-dev` 안에서 일한다: 작업 저장소 `watchdog-wallet/`, 개발 인스턴스 데이터 `data/`, S11 점검 폴더 `check-runs/`. 밖에서는 testnet4 노드(`~/watchdog-testnet4`)를 `bitcoin-cli`로 다루고, RPC 비밀번호 파일 `~/.config/watchdog-wallet/rpc-testnet4.txt`를 파일에서 파일로만 읽는다. testnet4 노드를 처음 만드는 일은 S00이 정한 대로만 한다.
-- 읽지도 고치지도 않는다: `~/watchdog-install`, `~/.local/share/watchdog-wallet`, `/var/lib/bitcoind`, `/opt/watchdog-wallet`, `/etc/systemd/system`, 서비스 `bitcoind`, `watchdog-wallet@mainnet`, `watchdog-wallet@testnet4`. 포트 8332, 8780, 48780에 연결하지 않는다. testnet4 노드의 설정 파일을 고치지 않고, 사람이 말하지 않으면 노드를 멈추지 않는다.
+- 읽지도 고치지도 않는다: `~/watchdog-install`, `~/.local/share/watchdog-wallet`, `/var/lib/bitcoind`, `/opt/watchdog-wallet`, `/etc/systemd/system`, 서비스 `bitcoind`, `watchdog-wallet@mainnet`, `watchdog-wallet@testnet4`. 포트 8332, 8780, 8781, 48780, 48781에 연결하지 않는다. testnet4 노드의 설정 파일을 고치지 않고, 사람이 말하지 않으면 노드를 멈추지 않는다.
 - `bitcoin-cli`는 늘 `-testnet4 -datadir=$HOME/watchdog-testnet4`를 붙여 부른다. 붙이지 않으면 메인넷 노드에 연결된다. 코어 지갑을 만들지 않고 지갑 RPC(`createwallet`, `-rpcwallet`, `walletprocesspsbt` 등)를 쓰지 않는다. 노드는 조회(`getblockchaininfo`, `getindexinfo`, `deriveaddresses`, `scantxoutset`, `getblock`, `decodepsbt`, `testmempoolaccept`)로만 다룬다. 서명은 사람이 Sparrow로 한다.
-- 포트: testnet4 RPC 48332, S11 점검 인스턴스 18781, 개발 인스턴스 18791.
+- 포트: testnet4 RPC 48332, S11 점검 인스턴스 18781(Tor 전용 포트 18782), 개발 인스턴스 18791(Tor 전용 포트 18792).
 
 ### 역할
 

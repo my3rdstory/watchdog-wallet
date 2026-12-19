@@ -376,7 +376,29 @@
   // UR 조각. bc-ur 1.1.13의 UR 객체는 일반적인 API(ur.type, ur.decodeCBOR())로 쓴다.
   // decodeCBOR()는 Buffer(Uint8Array)를 돌려준다.
   // 번들 로딩 실패는 삼키지 않고 던진다. 호출한 쪽(scanFrame, readFile)이 한 번만 문구를 보인다.
+  // UR 조각의 전체 개수 상한. 조각이 적어 보낸 개수만큼 디코더가 메모리를 잡으므로 먼저 막는다.
+  // 큰 PSBT도 이 개수 안에 든다(조각 하나에 보통 수백 바이트).
+  var UR_MAX_PARTS = 3000;
+
+  // urTooLong은 ur:<형식>/<번호>-<전체 개수>/<조각>의 전체 개수가 상한을 넘는지 본다.
+  function urTooLong(text) {
+    var parts = String(text).trim().split("/");
+    if (parts.length < 3) {
+      return false; // 한 장짜리 UR
+    }
+    var m = /^(\d+)-(\d+)$/.exec(parts[1]);
+    if (!m) {
+      return false;
+    }
+    var total = Number(m[2]);
+    return !(total >= 1 && total <= UR_MAX_PARTS);
+  }
+
   function handleUR(text) {
+    if (urTooLong(text)) {
+      fail("UR 조각의 전체 개수가 너무 크다. 서명본을 파일로 들여온다");
+      return Promise.resolve();
+    }
     return loadVendor().then(function (lib) {
       var notice = "";
       var fresh = false;

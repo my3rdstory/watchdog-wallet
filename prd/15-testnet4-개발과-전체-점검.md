@@ -39,7 +39,27 @@
 #### 7.1.2 시험 비밀번호
 
 - 개발 인스턴스(3.9.2절)와 점검 인스턴스(7.4절)의 앱 비밀번호는 `2100bitcoin!`(12자)로 고정한다. 두 인스턴스에만 쓰는 시험값이다. 메인넷 설치본과 testnet4 리허설 인스턴스의 앱 비밀번호는 사람이 화면에서 정하고 대화에 넣지 않는다.
-- 첫 실행에서 `POST /setup`(`password`, `password_confirm`)으로 이 값을 정하고 `POST /login`(`password`)으로 로그인한다. 개발 인스턴스의 비밀번호는 바꾸지 않는다. 바꾸기를 시험하려면 단위 테스트로 하거나, 점검 인스턴스에서 바꾼 뒤 같은 실행 안에서 `2100bitcoin!`로 되돌린다.
+- 첫 실행에서 `POST /setup`(`setup_token`, `password`, `password_confirm`)으로 이 값을 정하고 `POST /login`(`password`)으로 로그인한다. 개발 인스턴스의 비밀번호는 바꾸지 않는다. 바꾸기를 시험하려면 단위 테스트로 하거나, 점검 인스턴스에서 바꾼 뒤 같은 실행 안에서 `2100bitcoin!`로 되돌린다.
+- `setup_token`은 그 인스턴스의 데이터 폴더에 있는 `setup-token` 파일(6.2.1절)에서 `curl --data-urlencode "setup_token@<파일>"`로 요청 본문에 바로 보낸다. 토큰은 비밀값이라 `cat` 등으로 화면에 내지 않고 명령줄 인자로 넘기지 않는다. 파일 끝의 줄바꿈(`%0A`)은 앱이 앞뒤 공백을 빼고 견주므로 빼지 않아도 된다. 비밀번호를 정하면 앱이 파일을 지운다.
+
+```text
+# 개발 인스턴스의 값. 점검 인스턴스는 DATA=$RUN, PORT=18781, JAR는 그 인스턴스의 세션 쿠키 파일
+DATA=$HOME/watchdog-dev/data PORT=18791 JAR=$HOME/watchdog-dev/dev-session.txt
+
+# 첫 비밀번호(6.2.1절). 토큰은 파일에서 요청 본문으로 간다. 값을 출력하지 않는다
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' \
+  --data-urlencode "setup_token@$DATA/setup-token" \
+  --data-urlencode 'password=2100bitcoin!' --data-urlencode 'password_confirm=2100bitcoin!' \
+  http://127.0.0.1:$PORT/setup
+#   303과 /login. 403이면 토큰 파일이 없거나 값이 다르다(6.2.1절의 문구)
+test -e "$DATA/setup-token" && echo 남음 || echo 지움     # 지움
+
+# 로그인. 세션 쿠키와 기기 쿠키(6.2.2절)가 쿠키 파일에 들어간다
+(umask 077; curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -c "$JAR" \
+  --data-urlencode 'password=2100bitcoin!' http://127.0.0.1:$PORT/login)
+#   303과 /
+```
+
 - 세션 쿠키는 `curl -c <파일>`로 받아 `-b <파일>`로 보낸다. 파일은 0600으로 두고 내용을 출력하지 않는다. 개발 인스턴스의 파일은 `~/watchdog-dev/dev-session.txt`다. curl 8.5.0은 `Secure` 쿠키도 `http://127.0.0.1`로 돌려보낸다(작업 기기에서 본 동작). 돌려보내지 않는 curl이면 `Set-Cookie`에서 세션 쿠키를 읽어 `Cookie:` 헤더 한 줄을 0600 파일에 쓰고 `curl -H @<파일>`로 보낸다.
 - 상태를 바꾸는 POST는 `Origin`과 `Sec-Fetch-Site` 없이 보낸다. 6.2.5절의 보호는 두 헤더가 모두 없는 요청을 받는다.
 - 이 비밀번호를 로그, 커밋 메시지, ROADMAP의 «진행» 메모에 남기지 않는다.
@@ -185,7 +205,7 @@ CLI getblock "$(CLI getblockhash <앱 거래 객체의 block_height>)" 2 | jq '.
 
 ### 7.4 S11 전체 점검 순서와 판정
 
-ROADMAP의 S11이 이 절대로 한다. 점검 인스턴스는 포트 18781, 네트워크 testnet4, 새 데이터 폴더 `~/watchdog-dev/check-runs/run-<시각>`(0700)이고, 결과 파일은 `~/watchdog-dev/check-runs/last.txt`다. 개발 인스턴스(18791)와 따로 돈다.
+ROADMAP의 S11이 이 절대로 한다. 점검 인스턴스는 포트 18781(Tor 전용 포트 18782), 네트워크 testnet4, 새 데이터 폴더 `~/watchdog-dev/check-runs/run-<시각>`(0700)이고, 결과 파일은 `~/watchdog-dev/check-runs/last.txt`다. 개발 인스턴스(18791)와 따로 돈다.
 
 1. 개발 인스턴스를 멈춘다(ROADMAP «개발 인스턴스»). 같은 노드에서 두 인스턴스가 함께 동기화하면 코어의 블록 훑기가 겹친다.
 2. 저장소 루트에서 `go test -count=1 ./...`, 공통 확인 C1~C5(`AGENTS.md`), 저장소 검사 1~6(3.8절)을 돌린다.
@@ -200,7 +220,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18781/healthz     # 20
 ```
 
    - 점검 인스턴스에는 `WATCHDOG_COOKIE_SECURE`를 주지 않는다(기본값 1). 설치본과 같은 쿠키를 보기 위해서다. 변수는 `export`하지 않고 명령 앞에만 붙인다(3.6절).
-   - 첫 비밀번호: `POST /setup`으로 `2100bitcoin!`를 정하고 로그인한다(7.1.2절). 로그인 응답의 세션 쿠키에 `HttpOnly`, `Secure`, `SameSite=Strict`가 있다(6.2.3절).
+   - 첫 비밀번호: `POST /setup`으로 `2100bitcoin!`를 정하고 로그인한다(7.1.2절). `setup_token`은 `$RUN/setup-token`에서 파일로 보내고 값을 출력하지 않는다. 토큰 없이 보낸 `POST /setup`은 403이고, 파일에서 보낸 토큰으로 303이며, 그 뒤 `$RUN/setup-token`이 없다. 로그인 응답의 세션 쿠키에 `HttpOnly`, `Secure`, `SameSite=Strict`가 있다(6.2.3절). 같은 응답의 기기 쿠키 `watchdog_device_testnet4`에 `Path=/login`, `HttpOnly`, `Secure`, `SameSite=Strict`, `Max-Age=34560000`이 있다(6.2.2절).
    - RPC 설정: 7.1.3절대로 넣고 `/api/status`의 `node.chain`이 `testnet4`, `node.reachable`이 `true`다. 데이터 폴더의 DB에 RPC 비밀번호가 평문으로 없다(7.1.3절의 `grep`).
    - 계정 등록: A1을 7.2절대로 등록하고 첫 입금 주소를 D1(7.3절)로 견준다. 확장 개인 키 꼴과 12낱말을 계정 등록 칸에 넣으면 400이고 응답에 넣은 문자열이 없다(6.4.4절). 넣는 값은 단위 테스트처럼 실행 중에 만들고 저장소에 쓰지 않는다.
    - 첫 동기화: W(7.3절)로 끝날 때까지 기다린다.
@@ -230,7 +250,7 @@ S11의 점검을 통과한 뒤 사람이 직접 본다. 에이전트는 표의 �
 | 서명 기능이 없다 | 화면과 초안 화면을 본다. 저장소 검사 3(3.8절) | 서명 단추와 개인 키 입력이 없다. 저장소 검사 3의 출력이 없다 |
 | 하드월렛을 케이블로 연결하는 기능이 없다 | 화면과 `web/static/js/`를 본다 | USB, WebUSB, WebHID를 쓰는 곳이 없다 |
 | 와치독 월렛이 스스로 외부 서비스에 연결하지 않는다 | 저장소 검사 6(3.8절). 개발자 도구의 네트워크 탭을 켜고 화면 몇 개를 연다. 거래 ID 링크는 누르지 않는다 | 저장소 검사 6이 3.8절이 허용한 줄만 낸다. 네트워크 탭에 앱 주소 밖의 요청이 없다. 화면의 외부 링크는 거래 ID의 mempool.space 새 탭 링크뿐이다(5.4절) |
-| 127.0.0.1에만 묶인다 | `ss -ltnH 'sport = :18781'`(점검 인스턴스가 떠 있을 때) | `127.0.0.1:18781` 한 줄 |
+| 127.0.0.1에만 묶인다 | `ss -ltnH '( sport = :18781 or sport = :18782 )'`(점검 인스턴스가 떠 있을 때) | `127.0.0.1:18781`과 `127.0.0.1:18782` 두 줄(앱 포트와 Tor 전용 포트, 6.9.1절) |
 | 응답에 RPC 비밀번호가 없다 | 로그인한 모든 화면과 API(5.5절)의 응답을 파일로 받아 7.1.3절처럼 `grep -c -F -f <(…)`로 센다 | 모두 0 |
 | DB와 로그에 비밀값이 평문으로 없다 | 7.1.3절의 DB `grep`, 7.4절 4의 로그 검사 | 모두 0 |
 | 확장 개인 키 문자열이 저장소에 없다 | 저장소 검사 5(3.8절) | 출력 없음 |

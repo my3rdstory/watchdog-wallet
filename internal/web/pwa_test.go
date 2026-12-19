@@ -88,7 +88,7 @@ func TestServiceWorkerPrecacheListServes(t *testing.T) {
 	if strings.Join(have, " ") != strings.Join(want, " ") {
 		t.Errorf("미리 캐시 목록이 다르다: %v", have)
 	}
-	for _, s := range []string{`const CACHE = "watchdog-static-v10";`, "caches.delete(", "n !== CACHE"} {
+	for _, s := range []string{`const CACHE = "watchdog-static-v11";`, "caches.delete(", "n !== CACHE"} {
 		if !strings.Contains(sw, s) {
 			t.Errorf("sw.js에 %q가 없다", s)
 		}

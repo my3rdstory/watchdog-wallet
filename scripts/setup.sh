@@ -611,7 +611,9 @@ ts_mark="$STATE_DIR/tailscale-up"
 ts_up_do() {
   say "  화면에 나오는 https://login.tailscale.com/… 주소를 노트북 브라우저로 열어 로그인한다."
   # 로그인 주소는 한 번 쓰는 인증 주소라 기록(에이전트가 읽는다)에 남기지 않고 화면에만 보인다.
-  if tty_ok; then tailscale up > /dev/tty 2>&1; else tailscale up; fi
+  # 터미널이 없으면 주소가 표준 출력(기록)으로 가므로 실행하지 않고 멈춘다.
+  tty_ok || die "터미널이 없어 Tailscale 로그인 주소를 화면에만 보일 수 없다. 터미널 창에서 sudo tailscale up을 직접 실행해 로그인한 뒤 이 명령을 다시 실행한다."
+  tailscale up > /dev/tty 2>&1
   # 이 스크립트가 로그인시켰다는 표시. 다시 실행할 때 operator 지정을 이어서 하려고 둔다.
   install -d -m 0755 -o root -g root "$STATE_DIR"; date '+%F %T' > "$ts_mark"
   say "  상태: $(ts_state)"
@@ -1004,12 +1006,14 @@ record_wallet() {
 # tor: 히든 서비스
 # ===========================================================================
 
-TOR_NET=""; TOR_PORT=""; TOR_HSDIR=""; TOR_PRE=0; TOR_CHANGED=0; TOR_FILE=""
+TOR_NET=""; TOR_PORT=""; TOR_OLD_PORT=""; TOR_HSDIR=""; TOR_PRE=0; TOR_CHANGED=0; TOR_FILE=""; TOR_UPGRADE_FILE=""
 
 prepare_tor() {
   [ "${#ARGS[@]}" -eq 1 ] || die "tor는 인자 하나를 받는다: <mainnet|testnet4>"
   TOR_NET=${ARGS[0]}
-  case "$TOR_NET" in mainnet) TOR_PORT=8780 ;; testnet4) TOR_PORT=48780 ;; *) die "네트워크는 mainnet이나 testnet4다: $TOR_NET" ;; esac
+  # Tor 전용 포트는 앱 포트 + 1이다(PRD 6.9.3절). 앱 포트(8780, 48780)에 온 .onion 요청은 앱이 거부한다.
+  case "$TOR_NET" in mainnet) TOR_OLD_PORT=8780 ;; testnet4) TOR_OLD_PORT=48780 ;; *) die "네트워크는 mainnet이나 testnet4다: $TOR_NET" ;; esac
+  TOR_PORT=$((TOR_OLD_PORT + 1))
   TOR_HSDIR="/var/lib/tor/watchdog-wallet-$TOR_NET/"
   if have tor; then TOR_PRE=1; fi
   if grep -Eqs '^[[:space:]]*%include[[:space:]]+/etc/tor/torrc\.d' /etc/tor/torrc; then
@@ -1073,11 +1077,20 @@ tor_conf_desc() { echo "히든 서비스 두 줄(HiddenServiceDir $TOR_HSDIR, Hi
 tor_conf_check() {
   local l1 l2; l1="HiddenServiceDir $TOR_HSDIR"; l2="HiddenServicePort 80 127.0.0.1:$TOR_PORT"
   tor_conf_has "$l1" && tor_conf_has "$l2" && return 0
-  tor_conf_has "$l1" && { SKIP_REASON="$TOR_HSDIR 에 다른 설정이 있다. 바꾸지 않는다"; return 3; }
+  if tor_conf_has "$l1"; then
+    # 예전 판이 넣은 줄(앱 포트로 연결)이면 Tor 전용 포트로 바꾼다. 그 밖의 설정은 건드리지 않는다.
+    TOR_UPGRADE_FILE=$(grep -lFx "HiddenServicePort 80 127.0.0.1:$TOR_OLD_PORT" /etc/tor/torrc /etc/tor/torrc.d/* 2>/dev/null | head -n 1)
+    [ -n "$TOR_UPGRADE_FILE" ] && grep -Fq "$CORE_MARK" "$TOR_UPGRADE_FILE" && return 1
+    TOR_UPGRADE_FILE=""
+    SKIP_REASON="$TOR_HSDIR 에 다른 설정이 있다. 바꾸지 않는다(연결 줄은 $l2 여야 한다)"; return 3
+  fi
   return 1
 }
 tor_conf_do() {
-  if [ "$TOR_FILE" = /etc/tor/torrc ]; then
+  if [ -n "$TOR_UPGRADE_FILE" ]; then
+    backup_file "$TOR_UPGRADE_FILE"
+    sed -i "s|^HiddenServicePort 80 127\.0\.0\.1:$TOR_OLD_PORT\$|HiddenServicePort 80 127.0.0.1:$TOR_PORT|" "$TOR_UPGRADE_FILE"
+  elif [ "$TOR_FILE" = /etc/tor/torrc ]; then
     backup_file /etc/tor/torrc
     { echo ""; echo "# $CORE_MARK: setup.sh tor가 더한 줄($TOR_NET)"; tor_lines; } >> /etc/tor/torrc
   else
