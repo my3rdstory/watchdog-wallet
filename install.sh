@@ -3,6 +3,10 @@
 #
 #   ./install.sh            환경 검사 → 설치 방법 → 네트워크 → 할 일 확인 → 자동 구성과 설치
 #   ./install.sh --dry-run  검사와 선택만 하고 할 일과 setup.sh 미리 보기를 보인다(시스템을 바꾸지 않는다)
+#   ./install.sh --check    설치 환경 검사만 하고 판정을 보인다(읽기만 한다)
+#   ./install.sh --method build|agent  설치 방법을 미리 정하고 시작한다(start.sh 메뉴가 쓴다)
+#
+# 처음 쓰는 사람은 start.sh의 시작 화면에서 메뉴를 고른다.
 #
 # 작업 계정(sudo 그룹)으로 실행한다. root로 실행하지 않는다. 시스템을 바꾸는 일은
 # scripts/setup.sh 하위 명령이 sudo로 하고, 그때마다 할 일을 보이고 yes를 받는다.
@@ -15,19 +19,31 @@ set -Eeuo pipefail
 WD_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly WD_REPO
 DRY_RUN=0
+CHECK_ONLY=0
+PRESET_METHOD=""
 
-for a in "$@"; do
-  case "$a" in
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --dry-run|-n) DRY_RUN=1 ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "모르는 인자: $a (./install.sh --help)" >&2; exit 2 ;;
+    --check) CHECK_ONLY=1 ;;
+    --method)
+      case "${2:-}" in build|agent) PRESET_METHOD=$2; shift ;;
+        *) echo "--method 뒤에는 build 또는 agent를 쓴다." >&2; exit 2 ;; esac ;;
+    -h|--help) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "모르는 인자: $1 (./install.sh --help)" >&2; exit 2 ;;
   esac
+  shift
 done
 
 for f in lib banner check choose core wallet agent plan; do
   # shellcheck source=/dev/null
   . "$WD_REPO/scripts/installer/$f.sh"
 done
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  run_env_check_only
+  exit 0
+fi
 
 [ "$(id -u)" -ne 0 ] || die "root로 실행하지 않는다. 작업 계정으로 로그인해 ./install.sh 로 실행한다(sudo는 필요할 때 묻는다)."
 [ -f "$WD_REPO/scripts/setup.sh" ] && [ -d "$WD_REPO/cmd/watchdog-wallet" ] \

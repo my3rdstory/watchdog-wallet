@@ -161,3 +161,26 @@ run_env_check() {
   [ "$ENV_OS_OK" -eq 1 ] || die "지원하지 않는 환경이다: $ENV_OS_REASON"
   [ "$ENV_NET_OK" -eq 1 ] || die "인터넷에 연결되지 않아 설치할 수 없다."
 }
+
+# start.sh 메뉴 1번과 ./install.sh --check: 검사하고 판정만 보인다. 멈추지 않고 읽기만 한다.
+run_env_check_only() {
+  local blockers=()
+  check_os
+  check_hw
+  check_tools
+  check_access
+  show_env
+  [ "$ENV_OS_OK" -eq 1 ] || blockers+=("운영체제: $ENV_OS_REASON")
+  [ "$ENV_NET_OK" -eq 1 ] || blockers+=("인터넷: github.com에 연결되지 않는다")
+  [ "$ENV_SUDO" -eq 1 ] || blockers+=("sudo 그룹: 이 계정을 sudo 그룹에 넣는다")
+  title "판정"
+  if [ "${#blockers[@]}" -eq 0 ]; then
+    say "  ${C_GREEN}${C_BOLD}설치할 수 있다.${C_RESET} [ 구성 ] 줄은 설치할 때 자동으로 채운다."
+    say "  다음: 시작 화면에서 2번(바로 설치) 또는 3번(LLM을 활용한 개발)을 고른다."
+  else
+    say "  ${C_RED}${C_BOLD}먼저 고칠 것이 있다.${C_RESET}"
+    local b
+    for b in "${blockers[@]}"; do say "  - $b"; done
+    say "  고친 뒤 다시 검사한다. 이 검사는 시스템을 바꾸지 않았다."
+  fi
+}

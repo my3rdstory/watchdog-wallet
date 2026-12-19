@@ -39,7 +39,8 @@ access_label() {
 }
 
 choose_all() {
-  if load_choices; then
+  # start.sh 메뉴에서 방법을 이미 골랐으면 지난번 선택은 방법이 같을 때만 이어 쓴다.
+  if load_choices && { [ -z "${PRESET_METHOD:-}" ] || [ "$SEL_METHOD" = "$PRESET_METHOD" ]; }; then
     title "지난번 선택"
     say "  방법: $(method_label "$SEL_METHOD"), 네트워크: $(net_label "$SEL_NET"), 접속: $(access_label)"
     ask_choice "지난번 선택으로 이어 갈까?" 1 "그대로 이어 간다" "처음부터 다시 고른다"
@@ -49,7 +50,13 @@ choose_all() {
       return 0
     fi
   fi
-  choose_method
+  if [ -n "${PRESET_METHOD:-}" ]; then
+    SEL_METHOD=$PRESET_METHOD
+    title "2. 설치 방법"
+    say "  시작 화면에서 고른 방법: $(method_label "$SEL_METHOD")"
+  else
+    choose_method
+  fi
   choose_net
   choose_node
   choose_access
