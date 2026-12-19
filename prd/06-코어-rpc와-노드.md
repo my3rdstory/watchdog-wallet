@@ -44,7 +44,7 @@
 | `createpsbt` | 입력 배열, 출력 배열, `0`, `true`, `2`, `0` | 서명 전 PSBT의 뼈대. 다섯째 인자는 거래 버전(2), 여섯째 인자는 PSBT 버전(0)이다. 코어 32.1은 둘 다 기본값이 2라서 여섯째 인자를 주지 않으면 PSBT 버전 2가 나온다 | `[확인됨]`(실습 기기) |
 | `utxoupdatepsbt` | PSBT, scanobjects | 입력의 `witness_utxo`와 키 출처 채우기 | `[확인됨]` 입력과 잔돈 출력에 `bip32_derivs`가 채워지고 남에게 가는 출력에는 채워지지 않는다 |
 | `decodepsbt` | PSBT | 초안 검증과 내역, 서명본 대조 | `[확인됨]` |
-| `finalizepsbt` | PSBT, `true` | 서명본 완결 | `[확인됨]` 시험용 서명 지갑이 서명한 PSBT를 완결했다 |
+| `finalizepsbt` | PSBT, `true` | 서명본 완결 | `[확인됨]` 1차 구현 때 로컬 시험 체인의 코어 지갑이 서명한 PSBT를 완결했다. testnet4에서 Sparrow가 서명한 PSBT는 `[확인 전]`(7.2절) |
 | `decoderawtransaction` | 원시 거래 16진수 | 서명본 대조 | |
 | `testmempoolaccept` | `[원시 거래]` | 전파 전 시험. 결과의 첫 항목에서 `allowed`, `reject-reason`, `vsize_bip141`(화면에 보이는 가상 크기), `fees.base`를 읽는다. `vsize`는 코어 32.1에서 DEPRECATED이고 서명 연산 수로 보정한 크기라 읽지 않는다 | `[확인됨]` |
 | `sendrawtransaction` | 원시 거래 | 전파 | `[확인됨]` |

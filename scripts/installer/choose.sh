@@ -80,7 +80,7 @@ confirm_mainnet() {
 choose_net() {
   title "3. 네트워크"
   ask_choice "어느 네트워크에 설치할까?" 1 \
-    "testnet4 — 값이 없는 공개 시험망. 하드월렛과 함께 리허설할 때(노드 약 15GiB)" \
+    "testnet4 — 값이 없는 공개 시험망. Sparrow 시험 지갑으로 리허설할 때(노드 약 15GiB)" \
     "메인넷 — 실제 비트코인. testnet4 리허설을 마친 뒤(노드 약 1TB, 동기화 며칠)"
   case "$CHOICE" in 1) SEL_NET=testnet4 ;; 2) SEL_NET=mainnet; confirm_mainnet ;; esac
 }

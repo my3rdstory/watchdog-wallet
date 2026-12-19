@@ -150,6 +150,8 @@ do_check() {
     else ok "포트 18781, 18791이 비어 있다"; fi
     if [ -f "$HOME/watchdog-testnet4/bitcoin.conf" ]; then ok "testnet4 노드 설정 ~/watchdog-testnet4/bitcoin.conf"
     else ok "testnet4 노드가 아직 없다(S00이 docs/testnet4-리허설.md대로 만들고, 초기 동기화에 몇 시간 걸린다)"; fi
+    if [ -f "$dev/sparrow-test.txt" ]; then ok "Sparrow 시험 지갑의 descriptor 파일 $dev/sparrow-test.txt"
+    else ok "Sparrow 시험 지갑이 아직 없다(S00에서 사람이 노트북의 Sparrow로 만들고 faucet에서 시험 금액을 받는다)"; fi
   fi
 
   echo

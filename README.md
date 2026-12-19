@@ -20,7 +20,7 @@
 ### 순서
 
 1. **직접 만들 때는 testnet4에서 만들고 점검한다.** 아래 «에이전트와 처음부터 만들기»대로 testnet4 노드에서 단계마다 확인하며 만들고, 전체 점검(S11)을 통과시키고, 사람이 검수한다. 완성된 소스를 설치만 할 때는 이 일이 없다.
-2. **testnet4에서 리허설한다.** 공개 시험망이다. testnet4 faucet에서 값이 없는 시험용 금액을 받아, 실제 하드월렛으로 계정 등록, 입금 주소 대조, 서명, 전파를 끝까지 해 본다. 순서는 `docs/testnet4-리허설.md`에 있다.
+2. **testnet4에서 리허설한다.** 공개 시험망이다. testnet4 faucet에서 값이 없는 시험용 금액을 받아, Sparrow 시험 지갑(메인넷에서 쓸 하드월렛이 testnet4를 지원하면 그 하드월렛도)으로 계정 등록, 입금 주소 대조, 서명, 전파를 끝까지 해 본다. 순서는 `docs/testnet4-리허설.md`에 있다.
 3. **testnet4에서 문제가 없을 때만 메인넷으로 간다.** 설치 순서는 `INSTALL.md`에 있다. 처음에는 소액으로 입금과 전송을 한 번씩 확인한다.
 
 ### 주의 사항
@@ -73,7 +73,7 @@ cd watchdog-wallet
 
 ## 에이전트와 처음부터 만들기
 
-코딩 에이전트에게 이 저장소 주소를 주면, 에이전트가 와치독 월렛을 testnet4에서 처음부터 만든다. 단계마다 단위 테스트와 testnet4 개발 인스턴스의 손 대조로 확인하고, 마지막에 새 데이터 폴더로 처음부터 끝까지 전체 점검을 한다. 순서는 «준비할 것», «실행할 것», «테스트할 것»이다. 메인넷 전체 장부와 sudo는 쓰지 않는다. 사람은 필요한 프로그램을 미리 설치하고, testnet4 초기 동기화를 기다리고, faucet에서 시험 금액을 받고, 에이전트가 멈춘 곳에서 정하고, 마지막에 검수한다.
+코딩 에이전트에게 이 저장소 주소를 주면, 에이전트가 와치독 월렛을 testnet4에서 처음부터 만든다. 단계마다 단위 테스트와 testnet4 개발 인스턴스의 손 대조로 확인하고, 마지막에 새 데이터 폴더로 처음부터 끝까지 전체 점검을 한다. 순서는 «준비할 것», «실행할 것», «테스트할 것»이다. 메인넷 전체 장부와 sudo는 쓰지 않는다. 와치독 월렛은 와치온리라 서명 기능이 없다. 서명은 사람이 노트북의 Sparrow 시험 지갑으로 한다. 사람은 필요한 프로그램을 미리 설치하고, testnet4 초기 동기화를 기다리고, Sparrow 시험 지갑을 만들어 faucet에서 시험 금액을 받고, 초안을 Sparrow로 서명하고, 에이전트가 멈춘 곳에서 정하고, 마지막에 검수한다.
 
 준비를 마친 뒤 에이전트에게 보내는 요청문은 아래 한 줄이다.
 
@@ -94,7 +94,8 @@ https://github.com/my3rdstory/watchdog-wallet 의 README.md를 읽고 «에이�
 | Go | 1.26 이상 |
 | 비트코인&nbsp;코어 | v29 이상. `bitcoind`와 `bitcoin-cli`가 PATH에 있어야 한다. 만들기는 testnet4 노드(`~/watchdog-testnet4`)를 쓰므로 메인넷 동기화와 서비스 등록은 필요 없다 |
 | testnet4&nbsp;노드 | `docs/testnet4-리허설.md`의 «1. testnet4 노드 띄우기»로 만든다. 없으면 S00이 만든다. 초기 동기화에 몇 시간 걸린다 |
-| 시험&nbsp;금액 | testnet4 faucet에서 0.001 tBTC 이상. S00이 받을 주소를 보이고 멈춘다 |
+| Sparrow | 노트북에 설치한 Sparrow Wallet. testnet4로 띄워 시험 전용 지갑을 하나 만들고 서명에 쓴다. 새 니모닉으로 만들고 메인넷과 하드월렛에 쓰지 않는다 |
+| 시험&nbsp;금액 | testnet4 faucet에서 Sparrow 시험 지갑의 입금 주소로 0.001 tBTC 이상 |
 | 코딩&nbsp;에이전트 | 요청문 하나를 받아 혼자 끝까지 실행하고 끝나는 방식을 지원해야 한다. 기본값은 Claude Code이고 로그인까지 해 둔다 |
 | git&nbsp;사용자 | `git config --global user.name`과 `user.email`을 정해 둔다 |
 | 빈&nbsp;포트 | 18781, 18791 |
@@ -106,14 +107,15 @@ https://github.com/my3rdstory/watchdog-wallet 의 README.md를 읽고 «에이�
 
 에이전트가 한다. 사람이 터미널에서 직접 실행해도 같다.
 
-1. 스타터 키트를 받아 해시를 대조하고 푼다. 스타터 키트에는 구현 코드가 없고 문서와 화면에 쓰는 고정 파일만 있다. `sha256sum`이 `watchdog-wallet-starter-v1.0.0-rc2.tar.gz: OK`를 출력하지 않으면 풀지 않고 멈춘다.
+1. 공개 저장소를 클론해 스타터 키트를 만들고 푼다. 릴리스 파일은 두지 않는다. 스타터 키트는 클론한 커밋에서 구현 코드를 빼고 문서와 화면에 쓰는 고정 파일만 담는다. 클론한 커밋(`git log -1`)이 GitHub 화면의 `main` 마지막 커밋과 다르면 만들지 않고 멈춘다.
 
 ```text
 mkdir -p ~/watchdog-dev && cd ~/watchdog-dev
-curl -fsSLO --proto '=https' https://github.com/my3rdstory/watchdog-wallet/releases/download/v1.0.0-rc2/watchdog-wallet-starter-v1.0.0-rc2.tar.gz
-curl -fsSLO --proto '=https' https://github.com/my3rdstory/watchdog-wallet/releases/download/v1.0.0-rc2/SHA256SUMS
-sha256sum -c --ignore-missing SHA256SUMS
-tar -xzf watchdog-wallet-starter-v1.0.0-rc2.tar.gz
+git clone --depth 1 https://github.com/my3rdstory/watchdog-wallet.git src
+git -C src log -1 --format='%H %cs %s'
+src/scripts/make-starter-kit.sh -o ~/watchdog-dev
+tar -xzf watchdog-wallet-starter-v1.0.0.tar.gz
+rm -rf src       # 구현 코드가 든 클론은 만드는 동안 두지 않는다
 cd watchdog-wallet
 ```
 
@@ -123,7 +125,7 @@ cd watchdog-wallet
 scripts/auto.sh check
 ```
 
-3. 만들기를 띄운다. S00(testnet4 노드와 시험용 서명 지갑)부터 S10까지, 단계마다 새 에이전트 세션이 하나씩 맡는다. 떼어 놓고 돌기 때문에 창을 닫아도 계속된다. 몇 시간 걸릴 수 있다.
+3. 만들기를 띄운다. S00(testnet4 노드와 Sparrow 시험 지갑)부터 S10까지, 단계마다 새 에이전트 세션이 하나씩 맡는다. 떼어 놓고 돌기 때문에 창을 닫아도 계속된다. 몇 시간 걸릴 수 있다.
 
 ```text
 scripts/auto.sh build --detach
@@ -167,7 +169,7 @@ scripts/auto.sh build --resume "남은 지적 1번은 PRD대로 고치고, 2번�
 - 위 «실행할 것»과 «테스트할 것»의 명령만 그 순서대로 실행한다. 준비물이 부족하면 설치하지 말고 멈춰서 부족한 것을 알린다. sudo를 실행하지 않는다.
 - `build`와 `test`는 떼어 놓고 돈다. 끝나기를 붙잡고 기다리지 않아도 된다. 사람에게 지금 상태와 `scripts/auto.sh status`로 확인하는 법을 알린다.
 - 만드는 동안 이 저장소 `main`의 구현 코드를 받아 오지 않는다. 내 코드와 견주는 일은 테스트가 끝난 뒤 사람이 한다.
-- 니모닉, 개인 키, xpub, 주소, 비밀번호를 요구하지 않는다. 만들기는 에이전트가 만든 testnet4 시험용 서명 지갑(`dev-signer`)의 시험값만 쓴다.
+- 니모닉, 개인 키, xpub, 주소, 비밀번호를 요구하지 않는다. 만들기는 사람이 Sparrow로 만든 testnet4 시험 지갑의 공개 값(`~/watchdog-dev/sparrow-test.txt`)만 쓴다. 서명은 사람이 Sparrow로 한다.
 
 ### 테스트를 마친 뒤
 
@@ -207,7 +209,7 @@ go vet ./...
 go test ./...
 ```
 
-코어와 주고받는 동작은 testnet4 개발 인스턴스에서 시험용 서명 지갑과 손으로 대조한다. 대조하는 법과 S11 전체 점검의 순서는 `prd/15-testnet4-개발과-전체-점검.md`에 있다.
+코어와 주고받는 동작은 testnet4 개발 인스턴스에서 코어의 조회 결과(`scantxoutset`, `getblock`)와 손으로 대조하고, 서명은 Sparrow 시험 지갑으로 한다. 대조하는 법과 S11 전체 점검의 순서는 `prd/15-testnet4-개발과-전체-점검.md`에 있다.
 
 ## 라이선스
 

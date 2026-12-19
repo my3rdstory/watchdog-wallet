@@ -32,7 +32,7 @@
 - 단계마다 요청문을 보내는 대신 `scripts/auto.sh build`(S00~S10)와 `scripts/auto.sh test`(S11)로 이어서 맡길 수 있다. 스크립트가 단계마다 새 세션을 띄우고, 단계가 `blocked`가 되면 메모를 보이고 멈춘다. 그때의 규칙은 AGENTS.md «무인으로 이어서 만드는 경우»에 있다. 준비가 됐는지는 `scripts/auto.sh check`로, 어디까지 왔는지는 `scripts/auto.sh status`로 본다.
 - 단계 정의의 칸: 목표, 사전 조건(명령과 기대 출력), 읽을 PRD, 만들 것(PRD의 절을 가리킨다. 동작의 세부는 PRD가 정한다), 만들지 않는 것, 단계 끝 확인(AGENTS.md의 C1~C5에 더하는 것), 사람이 멈추는 곳.
 - «사람: (권함)»은 사람이 해 보면 좋은 일이다. 에이전트는 그 일 때문에 멈추지 않고, 끝 보고의 «사람이 할 일»에 적는다. «(권함)»이 없는 사람 일에서는 멈춘다.
-- **판정은 단위 테스트와 손 대조가 맡는다.** 단계마다 공통 확인(C1~C5)과 그 단계의 확인을 한다. 앱이 코어와 주고받는 동작은 testnet4 개발 인스턴스에서 시험용 서명 지갑과 손으로 대조한다(`prd/15` 7.3절). S11은 새 데이터 폴더로 처음부터 끝까지 한 번 더 점검한다(7.4절).
+- **판정은 단위 테스트와 손 대조가 맡는다.** 단계마다 공통 확인(C1~C5)과 그 단계의 확인을 한다. 앱이 코어와 주고받는 동작은 testnet4 개발 인스턴스에서 코어의 조회 결과(`scantxoutset`, `deriveaddresses`, `getblock`)와 손으로 대조한다(`prd/15` 7.3절). 서명은 사람이 Sparrow 시험 지갑으로 한다. S11은 새 데이터 폴더로 처음부터 끝까지 한 번 더 점검한다(7.4절).
 - testnet4는 블록을 마음대로 만들 수 없다. 거래가 확정되기를 기다리는 확인은 평균 10분, 길면 수십 분 걸린다. 기다리는 상한은 60분이다. 넘으면 `blocked`로 멈추고 메모에 기다린 시간과 블록 높이를 적는다.
 
 ## 정한 값
@@ -44,7 +44,7 @@
 | testnet4 노드 | 데이터 폴더 `~/watchdog-testnet4`, RPC `127.0.0.1:48332`. `docs/testnet4-리허설.md` «1. testnet4 노드 띄우기»의 노드다. 만들기와 리허설이 같은 노드를 쓴다 |
 | `bitcoin-cli` | 늘 `bitcoin-cli -testnet4 -datadir=$HOME/watchdog-testnet4 …` |
 | 와치독 월렛용 RPC 사용자 | `watchdog`. 비밀번호는 `~/.config/watchdog-wallet/rpc-testnet4.txt`(0600)에만 있다(`prd/15` 7.1.3절) |
-| 시험용 서명 지갑 | testnet4 노드 안의 코어 지갑 `dev-signer`와 세 시험 계정 A1, A2, A3(`prd/15` 7.2절) |
+| Sparrow 시험 지갑 | 사람이 노트북의 Sparrow(testnet4)로 만든 시험 전용 지갑 하나. 계정 A1 «시험 네이티브»(Native Segwit, `84h/1h/0h`). 출력 descriptor는 `~/watchdog-dev/sparrow-test.txt`(0600)에 있다(`prd/15` 7.2절). 코어 지갑은 만들지 않는다 |
 | 개발 인스턴스 | 포트 18791, 네트워크 testnet4, 데이터 폴더 `~/watchdog-dev/data`, 로그 `~/watchdog-dev/dev-instance.log`, 프로세스 번호 `~/watchdog-dev/dev-instance.pid`, 앱 비밀번호 `2100bitcoin!`(고정), 세션 쿠키 `~/watchdog-dev/dev-session.txt`(0600) |
 | 점검 인스턴스(S11) | 포트 18781, 네트워크 testnet4, 데이터 폴더 `~/watchdog-dev/check-runs/run-<시각>`, 결과 파일 `~/watchdog-dev/check-runs/last.txt` |
 
@@ -103,14 +103,14 @@ kill "$(cat ~/watchdog-dev/dev-instance.pid)"
 testnet4에서 보낸 거래가 블록에 들어가기를 기다린다. 블록은 평균 10분마다 나오지만 수십 분 걸릴 때도 있다.
 
 ```text
-bitcoin-cli -testnet4 -datadir=$HOME/watchdog-testnet4 -rpcwallet=dev-signer gettransaction <거래 ID> | jq .confirmations
+curl -s -b ~/watchdog-dev/dev-session.txt http://127.0.0.1:18791/api/accounts/<A1의 id>/transactions | jq '.transactions[] | select(.txid=="<거래 ID>") | .block_height'
 ```
 
-몇 분 간격으로 보고, 1 이상이 되면 다음으로 간다. 60분을 넘기면 `blocked`로 멈추고 메모에 기다린 시간과 `getblockcount`를 적는다.
+몇 분 간격으로 보고(앱이 동기화한 뒤), 숫자가 나오면 다음으로 간다. 앱을 거치지 않고 볼 때는 `getblockcount`와 새 블록의 `getblock <해시> 1`의 `tx` 목록을 본다. 60분을 넘기면 `blocked`로 멈추고 메모에 기다린 시간과 `getblockcount`를 적는다.
 
-## S00 준비: testnet4 노드와 시험용 서명 지갑
+## S00 준비: testnet4 노드와 Sparrow 시험 지갑
 
-- **목표**: 블록 필터 인덱스를 켠 testnet4 노드가 초기 동기화를 마치고, 시험용 서명 지갑 `dev-signer`의 세 시험 계정(A1, A2, A3)이 모두 확정 UTXO를 가진다.
+- **목표**: 블록 필터 인덱스를 켠 testnet4 노드가 초기 동기화를 마치고, 사람이 Sparrow로 만든 시험 지갑(A1)의 출력 descriptor가 `~/watchdog-dev/sparrow-test.txt`에 있고, 그 지갑에 확정된 시험 금액이 있다.
 - **사전 조건**: 공통 P2, 그리고 아래.
 
 | 확인 | 명령 | 기대 출력 |
@@ -121,30 +121,28 @@ bitcoin-cli -testnet4 -datadir=$HOME/watchdog-testnet4 -rpcwallet=dev-signer get
 | jq | `jq --version` | `jq-1.` 로 시작 |
 | 포트가 비어 있다 | `ss -ltnH '( sport = :18781 or sport = :18791 )'` | 빈 출력 |
 
-- **읽을 PRD**: `PRD.md`, `prd/01`(3.1~3.3, 3.7, 3.9), `prd/15`(7.1, 7.2).
+- **읽을 PRD**: `PRD.md`, `prd/01`(3.1~3.3, 3.7, 3.9), `prd/15`(7.1, 7.2, 7.3).
 - **만들 것**:
   1. testnet4 노드: P3을 본다. `~/watchdog-testnet4/bitcoin.conf`가 없으면 `docs/testnet4-리허설.md` «1. testnet4 노드 띄우기»의 명령으로 만들고 띄운다. `rpcauth.py`를 찾지 못하면 멈추고 사람에게 코어 배포본을 푼 폴더를 묻는다. 이미 있으면 `prd/01` 3.9.1절의 조건(프루닝 끔, 블록 필터 인덱스 켬, RPC는 127.0.0.1의 48332)만 본다. 조건이 맞지 않으면 고치지 않고 멈춘다.
   2. 초기 동기화: `getblockchaininfo`의 `initialblockdownload`가 `false`이고 블록 필터 인덱스가 `synced`일 때까지 기다린다. 몇 시간 걸릴 수 있다. 끝나지 않았으면 `blocked`로 멈추고 메모에 블록 높이와 진행률을 적는다. 사람이 기다린 뒤 이어 간다.
-  3. 시험용 서명 지갑: `prd/15` 7.2절대로 `dev-signer`를 만든다. 공개 descriptor로만 읽는다(`listdescriptors`에 `true`를 넘기지 않는다).
-  4. 시험 금액: dev-signer에 확정 잔액이 0.0005 tBTC보다 적으면 A1의 입금 주소 하나를 보이고 멈춘다. 사람이 testnet4 faucet에서 그 주소로 0.001 tBTC 이상을 받고 «받았어»라고 말한다. 이어 갈 때 «확정 기다리기»로 확정을 본다.
-  5. 세 계정 나누기: A2, A3에 확정 UTXO가 없으면 dev-signer에서 A2의 입금 주소 0번과 A3의 입금 주소 0번에 하나씩 `prd/15` 7.2절의 규칙으로 보내고 확정을 기다린다.
-- **만들지 않는 것**: 앱 코드, 루트의 `go.mod`, 개발 인스턴스.
+  3. Sparrow 시험 지갑: `~/watchdog-dev/sparrow-test.txt`가 없으면 멈추고 사람에게 `prd/15` 7.2절의 할 일(Sparrow를 testnet4로 띄워 시험 전용 지갑을 만들고, 출력 descriptor를 그 파일에 넣고, faucet에서 Sparrow가 보이는 입금 주소로 0.001 tBTC 이상을 받기)을 알린다. 사람이 «넣었어»라고 하면 파일 권한이 600인지, descriptor가 `wpkh([지문/84h/1h/0h]tpub…` 꼴인지 본다(`h` 대신 `'`로 써도 받는다. 읽는 법은 `prd/15` 7.2절).
+  4. 시험 금액: `prd/15` 7.3절의 `scantxoutset`으로 확정 잔액을 본다. 0.0005 tBTC보다 적으면 «확정 기다리기»대로 기다리고, 60분이 지나도 적으면 멈춘다.
+- **만들지 않는 것**: 앱 코드, 루트의 `go.mod`, 개발 인스턴스, 코어 지갑.
 - **단계 끝 확인**: 이 단계에는 앱 코드가 없어 C2~C5 대신 아래를 본다. `CLI`는 `bitcoin-cli -testnet4 -datadir=$HOME/watchdog-testnet4`다.
 
 | 확인 | 명령 | 기대 출력 |
 |---|---|---|
 | 체인 | `CLI getblockchaininfo \| jq -r '.chain, .initialblockdownload'` | `testnet4`, `false` |
 | 블록 필터 인덱스 | `CLI getindexinfo \| jq '."basic block filter index".synced'` | `true` |
-| 지갑 | `CLI listwallets` | `dev-signer`가 있다 |
-| 시험 금액 | `CLI -rpcwallet=dev-signer getbalances \| jq .mine.trusted` | 0.0005 이상 |
-| 세 계정 | `CLI -rpcwallet=dev-signer listunspent 1 \| jq -r '.[].desc' \| cut -c1-5 \| sort -u` | `pkh(`, `sh(wp`, `wpkh(` |
+| 코어 지갑 없음 | `CLI listwallets` | `[]` |
+| 시험 금액 | `prd/15` 7.3절의 `scantxoutset` 명령의 `total_amount` | 0.0005 이상 |
 | 묶인 주소 | `ss -ltnH 'sport = :48332'` | `127.0.0.1:` 줄만 |
-| 권한 | `stat -c '%a %n' ~/.config/watchdog-wallet/rpc-testnet4.txt ~/watchdog-testnet4/bitcoin.conf` | `600` 두 줄 |
+| 권한 | `stat -c '%a %n' ~/.config/watchdog-wallet/rpc-testnet4.txt ~/watchdog-testnet4/bitcoin.conf ~/watchdog-dev/sparrow-test.txt` | `600` 세 줄 |
 | C1 | `gofmt -l .` | 빈 출력 |
 | 작업 트리 | `git status --short` | 빈 출력 |
 
   보고에 «인자 없는 `bitcoin-cli`와 포트 8332를 쓰지 않았다»를 적는다. 커밋은 진행 표시 커밋 하나다.
-- **사람이 멈추는 곳**: 권한 승인 창에 답한다. testnet4 초기 동기화를 기다린다. faucet에서 시험 금액을 받는다. 진행 표시 커밋이 git 사용자 이름이 없어 실패하면 멈추고, 사람이 에이전트 밖의 터미널에서 `git config --global user.name`과 `user.email`을 정한다(값은 대화에 넣지 않는다).
+- **사람이 멈추는 곳**: 권한 승인 창에 답한다. testnet4 초기 동기화를 기다린다. 노트북에 Sparrow를 설치해 시험 지갑을 만들고 faucet에서 시험 금액을 받는다. 이 지갑의 니모닉은 Sparrow 밖으로 꺼내지 않고 대화에 넣지 않으며, 메인넷과 하드월렛에 쓰지 않는다. 진행 표시 커밋이 git 사용자 이름이 없어 실패하면 멈추고, 사람이 에이전트 밖의 터미널에서 `git config --global user.name`과 `user.email`을 정한다(값은 대화에 넣지 않는다).
 
 ## S01 뼈대와 로그인
 
@@ -199,8 +197,8 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
 - **단계 끝 확인**:
   - 정규화, 비밀값 판정, 키 출처 검사의 단위 테스트가 통과한다. 시험값에 실제 확장 개인 키 문자열을 쓰지 않는다.
   - 저장소 검사 2, 그리고 커밋 뒤 저장소 검사 5.
-  - 에이전트가 시험용 서명 지갑의 세 공개 descriptor로 개발 인스턴스에 세 계정(`prd/15` 7.2절의 A1, A2, A3)을 API로 등록하고, 앱이 만든 첫 입금 주소를 `deriveaddresses` 결과와 견준다. 보고에 세 계정의 tpub와 키 출처, 견준 결과를 싣는다(dev-signer의 시험값이다).
-- **사람**: 개발 인스턴스의 계정 화면을 본다(권함). 직접 등록해 보려면 계정 하나를 지우고 보고의 값으로 다시 등록한다.
+  - 에이전트가 `~/watchdog-dev/sparrow-test.txt`의 descriptor에서 지문, 파생 경로, tpub을 읽어 개발 인스턴스에 A1(`prd/15` 7.2절)을 API로 등록하고, 앱이 만든 첫 입금 주소를 `deriveaddresses` 결과와 견준다. 보고에 키 출처와 첫 주소, 견준 결과를 싣는다(Sparrow 시험 지갑의 시험값이다).
+- **사람**: 개발 인스턴스의 계정 화면에서 첫 입금 주소를 Sparrow의 Receive 화면 주소와 견준다(권함).
 
 ## S04 첫 동기화와 대기 줄
 
@@ -211,7 +209,7 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
 - **만들지 않는 것**: 멤풀 반영, 재조직 처리, 자동 주기, 취소, 이어받기(S05). 6.5.3의 해시 비교에서 다르면 `error`로 끝내기까지만 한다. 수수료(S06).
 - **단계 끝 확인**:
   - 묶음 처리와 주소 범위 넓히기의 단위 테스트가 통과한다.
-  - 손 대조: dev-signer에 미확인 거래가 없을 때(`getbalances`의 `mine.untrusted_pending`이 0) 개발 인스턴스의 세 계정을 동기화하고, 계정별 확정 잔액을 dev-signer `listunspent 1`에서 `desc`가 `wpkh(`, `sh(wpkh(`, `pkh(`로 시작하는 UTXO의 합과 표로 견준다(`prd/15` 7.3절, dev-signer의 시험값).
+  - 손 대조: A1에 미확인 거래가 없을 때 개발 인스턴스의 A1을 동기화하고, 확정 잔액과 확정 UTXO를 `prd/15` 7.3절의 `scantxoutset` 결과와 표로 견준다(Sparrow 시험 지갑의 시험값).
   - 첫 동기화는 블록 0부터 testnet4 전체를 훑어 수십 분 걸릴 수 있다. `/api/sync/status`를 몇 분 간격으로 보며 끝날 때까지 기다린다.
 - **사람**: `/sync` 화면에서 동기화가 끝나고 잔액이 보이는지 본다(권함).
 
@@ -225,7 +223,7 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
 - **단계 끝 확인**:
   - `prd/09` 6.5.6절 «확인하는 시험»의 단위 테스트 네 경우가 통과한다.
   - 취소와 이어받기의 단위 테스트가 통과한다.
-  - 개발 인스턴스: dev-signer에서 A1의 입금 주소로 소액(10,000 sats)을 `prd/15` 7.2절의 규칙으로 보내고, 그 계정의 거래가 미확인으로 나타나는지 API로 본다. «확정 기다리기»로 확정된 뒤 다시 동기화해 확정으로 바뀌는지 본다.
+  - 멤풀의 미확인 거래는 단위 테스트로 판정한다. 실제 testnet4 거래가 미확인에서 확정으로 바뀌는 것은 S09의 전파 거래로 본다.
   - 재조직은 testnet4에서 일으킬 수 없어 단위 테스트로만 판정한다.
 - **사람**: 없음.
 
@@ -238,8 +236,8 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
 - **만들지 않는 것**: 전송 화면과 계정 요약의 전송 단추, 수수료율 제안(S08).
 - **단계 끝 확인**:
   - 수수료 계산, 음수 금액 표시, 쪽 나누기의 단위 테스트가 통과한다.
-  - 개발 인스턴스: dev-signer가 보낸 거래 하나의 `fee_sats`가 dev-signer `gettransaction`의 `fee`(부호를 바꾼 값)와 같다.
-- **사람**: 대시보드와 거래 목록을 보고, 에이전트가 보고에 실은 dev-signer의 잔액과 견준다(권함).
+  - 개발 인스턴스: A1 거래 하나의 `fee_sats`가 그 블록 `getblock <해시> 2`의 그 거래 `fee`(sats로 바꾼 값)와 같다(`prd/15` 7.3절). 앱이 수수료를 보이는 거래로 고른다.
+- **사람**: 대시보드와 거래 목록을 보고, 잔액을 Sparrow 시험 지갑의 잔액과 견준다(권함. Sparrow가 서버에 연결돼 있을 때).
 
 ## S07 접속 준비와 PWA
 
@@ -276,8 +274,8 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
 - **단계 끝 확인**:
   - BBQr 조각과 서명본 대조의 단위 테스트가 통과한다.
   - `web/static/vendor/`의 파일마다 `sha256sum` 결과가 `VERSIONS.txt`의 값과 같다.
-  - 개발 인스턴스: A1의 초안 하나를 dev-signer의 `walletprocesspsbt`로 서명해 들여오고 전파한 뒤, «확정 기다리기»로 확정을 보고 거래 목록에 확정으로 나타나는지 본다. 받는 주소는 dev-signer의 새 주소로 해 시험 금액이 밖으로 나가지 않게 한다.
-- **사람**: 없음. 휴대전화 카메라와 하드월렛은 이 방법에서 확인하지 않는다.
+  - 개발 인스턴스: A1의 초안 하나를 만든다(받는 곳은 A1의 다음 입금 주소, 2만 sats. 시험 금액이 밖으로 나가지 않게). 그리고 멈추고 사람에게 서명을 맡긴다(아래 «사람»). 사람이 «서명본을 들여왔어»라고 하면 초안의 검증 결과와 `testmempoolaccept` 결과를 보고 전파한다. 전파 직후 그 거래가 A1에 미확인으로 나타나는지, «확정 기다리기» 뒤 확정으로 바뀌는지 API로 본다.
+- **사람**: 개발 인스턴스를 브라우저로 열어 서명 전 PSBT를 QR이나 파일로 Sparrow 시험 지갑에 넘기고, Sparrow 화면에서 받는 주소, 금액, 잔돈을 대조해 서명한 뒤 서명본을 브라우저로 들여온다(카메라 QR 읽기나 파일). 끝나면 «서명본을 들여왔어»라고 말한다. 하드월렛은 이 방법에서 확인하지 않는다.
 
 ## S10 운영 명령과 서비스 틀
 
@@ -290,26 +288,26 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
   - `systemd-analyze verify deploy/systemd/watchdog-wallet@.service`에 오류가 없다.
   - 배포 빌드 뒤 `bin/watchdog-wallet version`이 판 번호.
   - 백업과 되살리기: `WATCHDOG_NETWORK=testnet4 WATCHDOG_DATA_DIR=$HOME/watchdog-dev/data bin/watchdog-wallet backup -out ~/watchdog-dev/backup-check/<시각>` 뒤 `stat -c '%a %n'`으로 세 파일이 0600인지 본다(내용은 출력하지 않는다). 개발 인스턴스를 멈추고, 백업의 `watchdog.db`와 `secret.key`를 `~/watchdog-dev/restore-check/<시각>`(0700)에 넣어 그 폴더로 포트 18791에 띄운 뒤 `/api/accounts`의 계정 수가 백업 전과 같은지 본다. 그 인스턴스를 멈추고 원래 개발 인스턴스를 다시 띄운다.
-  - 저장소 검사 6(커밋 뒤): 한 줄.
+  - 저장소 검사 6(커밋 뒤): `prd/01` 3.8절의 기대 출력.
 - **사람**: 없음.
 
 ## S11 전체 점검과 검수
 
-- **목표**: 새 데이터 폴더로 띄운 점검 인스턴스에서 처음부터 끝까지 한 번 돌려 dev-signer와 대조하고, 단위 테스트 전체와 저장소 검사 1~6을 통과하고, 사람이 검수할 자료를 모은다.
+- **목표**: 새 데이터 폴더로 띄운 점검 인스턴스에서 처음부터 끝까지 한 번 돌려 코어 조회 결과와 대조하고, 단위 테스트 전체와 저장소 검사 1~6을 통과하고, 사람이 검수할 자료를 모은다.
 - **사전 조건**: 공통 P1~P4. 그리고 아래.
 
 | 확인 | 명령 | 기대 출력 |
 |---|---|---|
 | 점검 인스턴스 포트 | `ss -ltnH 'sport = :18781'` | 빈 출력 |
 | 노드 동기화 | `bitcoin-cli -testnet4 -datadir=$HOME/watchdog-testnet4 getblockchaininfo \| jq .initialblockdownload` | `false` |
-| 시험 금액 | `bitcoin-cli -testnet4 -datadir=$HOME/watchdog-testnet4 -rpcwallet=dev-signer getbalances \| jq .mine.trusted` | 0.0003 이상 |
+| 시험 금액 | `prd/15` 7.3절의 `scantxoutset` 명령의 `total_amount` | 0.0003 이상 |
 | 셸에 남은 변수 | `env \| grep -c '^WATCHDOG_'` | `0` |
 
 - **읽을 PRD**: `PRD.md`, `prd/15` 전부, `prd/01`(3.8), `prd/05`, `prd/07`(6.4.4).
 - **할 일**: 순서와 판정은 `prd/15` 7.4절이다.
   1. 개발 인스턴스를 멈춘다. 같은 노드에서 두 인스턴스가 함께 동기화하면 코어의 블록 훑기가 겹친다.
   2. `go test -count=1 ./...`, C1~C5, 저장소 검사 1~6을 돌린다.
-  3. 점검 인스턴스: 새 데이터 폴더 `~/watchdog-dev/check-runs/run-<시각>`(0700)으로 포트 18781에 띄운다. 첫 비밀번호 `2100bitcoin!`, RPC 설정, A1~A3 등록, 첫 동기화, 잔액과 UTXO와 거래 대조(7.3절), 초안 → dev-signer 서명 → 들여오기 → 전파 → 확정 → 거래 목록 확인을 차례로 한다. 오래 걸리는 명령은 `nohup`으로 띄워 기다린다.
+  3. 점검 인스턴스: 새 데이터 폴더 `~/watchdog-dev/check-runs/run-<시각>`(0700)으로 포트 18781에 띄운다. 첫 비밀번호 `2100bitcoin!`, RPC 설정, A1 등록, 첫 동기화, 잔액과 UTXO와 수수료 대조(7.3절), 초안 → 사람의 Sparrow 서명과 들여오기(멈추고 맡긴다) → 전파 → 확정 → 거래 목록 확인을 차례로 한다. 오래 걸리는 명령은 `nohup`으로 띄워 기다린다.
   4. 점검 인스턴스의 로그에서 `prd/05` 6.2.9절이 금지한 값의 꼴을 찾는다. 명령과 줄 수만 적고 값은 출력하지 않는다.
   5. 결과를 `~/watchdog-dev/check-runs/last.txt`에 항목마다 한 줄로 적고, 마지막 줄을 `점검: 통과` 또는 `점검: 실패 <처음 실패한 항목>`으로 쓴다.
   6. 실패가 있으면 앞 항목부터 고친다. 고치는 일은 AGENTS.md의 역할대로 만드는 쪽에 맡기고 검토를 받는다. 고친 뒤 2부터 다시 한다. 세 번째에도 실패가 남으면 멈추고 메모에 남은 실패와 차례마다 고친 것을 적는다. 실패가 앱이 아닌 환경(노드, 포트, 디스크, 확정 지연)에서 나면 고치지 않고 바로 멈춘다.
@@ -317,7 +315,7 @@ grep -c -a -F -f <(sed -n '/^Your password:/{n;p;q}' ~/.config/watchdog-wallet/r
   8. 검수 자료를 보고에 모은다: `last.txt`의 내용, 저장소 검사 1~6의 출력, `git log --oneline`의 단계 커밋 목록, 4의 명령과 줄 수.
   9. 커밋: 고친 코드가 있으면 `[S11] 전체 점검과 검수`로 커밋하고 본문에 고친 것과 `last.txt`의 마지막 줄을 적는다. 고친 코드가 없으면 같은 제목과 본문으로 빈 커밋(`git commit --allow-empty`)을 한다. 그다음 진행 표시 커밋.
 - **단계 끝 확인**: `last.txt`의 마지막 줄이 `점검: 통과`, 저장소 검사 1~6이 `prd/01` 3.8절의 기대 출력과 같다.
-- **사람이 멈추는 곳**: 첫 동기화와 확정을 기다린다(합쳐 한 시간 넘게 걸릴 수 있다). 세 번 실패하거나 위의 경우로 멈추면 보고를 읽고 판단한다. 끝나면 사람이 `prd/15` 7.5절의 점검표로 직접 검수하고(니모닉과 개인 키를 받는 곳이 없는지, 와치독 월렛이 스스로 외부 서비스에 연결하는 곳이 없는지 등), `docs/testnet4-리허설.md`대로 자기 하드월렛으로 리허설한다.
+- **사람이 멈추는 곳**: 첫 동기화와 확정을 기다린다(합쳐 한 시간 넘게 걸릴 수 있다). 점검 인스턴스의 초안을 Sparrow 시험 지갑으로 서명해 들여온다(S09와 같은 일). 세 번 실패하거나 위의 경우로 멈추면 보고를 읽고 판단한다. 끝나면 사람이 `prd/15` 7.5절의 점검표로 직접 검수하고(니모닉과 개인 키를 받는 곳이 없는지, 와치독 월렛이 스스로 외부 서비스에 연결하는 곳이 없는지 등), `docs/testnet4-리허설.md`대로 리허설한다.
 
 ## S11 뒤: 내 빌드로 갈아 끼우기(단계가 아니다)
 

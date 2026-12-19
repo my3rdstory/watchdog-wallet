@@ -12,8 +12,6 @@
 # ---------------------------------------------------------------------------
 
 readonly WD_GITHUB="https://github.com/my3rdstory/watchdog-wallet"
-# 에이전트 경로가 받는 스타터 키트의 릴리스. 새 릴리스를 내면 여기만 바꾼다.
-readonly WD_STARTER_TAG="v1.0.0-rc2"
 readonly WD_CORE_MIN_MAJOR=29
 readonly WD_GO_MIN_MINOR=26
 # 코어 배포본 서명(guix.sigs builder-keys로 검증)에서 사람이 판정하기 전에 요구하는 최소 서명 수

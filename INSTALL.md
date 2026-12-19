@@ -68,8 +68,8 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 | 항목 | 값 |
 |---|---|
 | 설치 키트 폴더 | `~/watchdog-install` (`AGENTS.md`, `CLAUDE.md`, `INSTALL.md`, `setup.sh`, `deploy/systemd/bitcoind.service`, `deploy/systemd/watchdog-wallet@.service`) |
-| 공개 저장소와 태그 | `https://github.com/my3rdstory/watchdog-wallet`, 릴리스 태그 `v1.0.0` |
-| 설치 키트 자산 | `watchdog-install-v1.0.0.tar.gz` (해시는 책과 가이드북에 있다) |
+| 공개 저장소 | `https://github.com/my3rdstory/watchdog-wallet`의 `main`. 릴리스는 두지 않는다 |
+| 키트 원본 | `~/watchdog-install/src`(공개 저장소의 클론). 설치 키트 `watchdog-install-v1.0.0.tar.gz`는 그 안의 `scripts/make-install-kit.sh`로 만든다 |
 | 와치독 월렛 클론 | `~/watchdog-install/watchdog-wallet` |
 | `setup.sh` 기록 | `~/watchdog-install/logs/setup-<하위 명령>-<YYYYmmdd-HHMMSS>.log` (폴더 0700, 파일 0600, 작업 계정 소유) |
 | Go | `/usr/local/go`(`setup.sh`에 적은 판과 해시), 경로 설정 `/etc/profile.d/watchdog-go.sh`(새 로그인부터) |
@@ -88,15 +88,15 @@ grep '^결과:' "$(ls -t ~/watchdog-install/logs/setup-<하위 명령>-*.log | h
 
 ## I00 키트 받기
 
-- **목표**: 설치 키트를 받아 해시를 대조하고 이 폴더에 푼다.
+- **목표**: 공개 저장소를 클론해 설치 키트를 만들고 이 폴더에 푼다.
 - 이 단계는 첫 요청문이 직접 시킨다. 그때는 지침 파일이 아직 없다. 이 정의는 이어 갈 때와 기록을 위해 둔다.
-- **사전 조건**: `pwd`가 `~/watchdog-install`의 절대 경로, `command -v curl sha256sum tar`가 세 줄.
+- **사전 조건**: `pwd`가 `~/watchdog-install`의 절대 경로, `command -v git sha256sum tar`가 세 줄.
 - **에이전트가 할 일**:
-  1. `curl -fsSLO --proto '=https' https://github.com/my3rdstory/watchdog-wallet/releases/download/v1.0.0/watchdog-install-v1.0.0.tar.gz`
-  2. `sha256sum watchdog-install-v1.0.0.tar.gz`의 출력을 보이고 멈춘다.
-  3. 사람이 «같다»고 하면 `tar -xzf watchdog-install-v1.0.0.tar.gz`로 이 폴더에 풀고 `ls -lR`을 보인다. 다르다고 하면 풀지 않고 멈춘다.
+  1. `git clone --depth 1 https://github.com/my3rdstory/watchdog-wallet.git ~/watchdog-install/src`
+  2. `git -C ~/watchdog-install/src log -1 --format='%H %cs %s'`의 출력을 보이고 멈춘다.
+  3. 사람이 «같다»고 하면 `~/watchdog-install/src/scripts/make-install-kit.sh -o ~/watchdog-install`로 키트를 만들고, `tar -xzf ~/watchdog-install/watchdog-install-v1.0.0.tar.gz -C ~/watchdog-install`로 이 폴더에 풀고 `ls -lR`을 보인다. 다르다고 하면 만들지 않고 멈춘다.
   4. «진행»의 I00을 `done`으로 적는다.
-- **사람이 멈추는 곳**: 해시를 책과 가이드북의 값과 눈으로 견준다. 풀고 나면 에이전트를 끝내고 이 폴더에서 다시 띄운다(지침 파일을 읽히기 위해서다).
+- **사람이 멈추는 곳**: 커밋 해시를 GitHub 저장소 첫 화면에 보이는 `main`의 마지막 커밋과 눈으로 견준다. 풀고 나면 에이전트를 끝내고 이 폴더에서 다시 띄운다(지침 파일을 읽히기 위해서다).
 - **끝 확인**: `ls ~/watchdog-install ~/watchdog-install/deploy/systemd`에 `AGENTS.md`, `CLAUDE.md`, `INSTALL.md`, `setup.sh`, `bitcoind.service`, `watchdog-wallet@.service`가 있고, `test -x ~/watchdog-install/setup.sh && echo ok`가 `ok`.
 - **다음에 사람이 할 일**: 다시 띄운 에이전트에 I01 요청문을 보낸다.
 
@@ -209,7 +209,7 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 
 ## I05 와치독 월렛
 
-- **목표**: 릴리스 태그를 클론해 단일 바이너리로 빌드하고, 서비스로 등록해 HTTPS 주소에 연결한다.
+- **목표**: 공개 저장소의 `main`을 클론해 단일 바이너리로 빌드하고, 서비스로 등록해 HTTPS 주소에 연결한다.
 - **사전 조건**:
 
 | 확인 | 명령 | 기대 출력 |
@@ -220,7 +220,7 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 | 앱 포트 | `ss -ltnH 'sport = :8780'` | 빈 출력 |
 
 - **에이전트가 할 일**:
-  1. `git clone --branch v1.0.0 --depth 1 https://github.com/my3rdstory/watchdog-wallet.git ~/watchdog-install/watchdog-wallet` (이미 있으면 `git -C ~/watchdog-install/watchdog-wallet describe --tags`가 `v1.0.0`인지만 본다).
+  1. `git clone --depth 1 https://github.com/my3rdstory/watchdog-wallet.git ~/watchdog-install/watchdog-wallet` (이미 있으면 클론하지 않는다). `git -C ~/watchdog-install/watchdog-wallet log -1 --format='%H %cs %s'`를 보인다.
   2. 클론한 저장소의 `prd/01-저장소와-실행.md` 3.2절의 배포 빌드 명령으로 `bin/watchdog-wallet`을 만들고 `bin/watchdog-wallet version`을 보인다.
   3. `~/watchdog-install/setup.sh plan wallet mainnet ~/watchdog-install/watchdog-wallet/bin/watchdog-wallet`의 출력을 보이고, 실행할 명령 `sudo ~/watchdog-install/setup.sh wallet mainnet ~/watchdog-install/watchdog-wallet/bin/watchdog-wallet`을 보인 뒤 멈춘다.
 - **사람이 멈추는 곳**: 다른 터미널 창에서 위 명령을 실행하고 `yes`를 입력한다. 끝나면 «끝났어»라고 말한다.
@@ -309,10 +309,10 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 
 ## O4 와치독 월렛 새 판
 
-- **목표**: 와치독 월렛을 새 태그로 올린다.
-- **사전 조건**: I05 `done`, O1의 «마지막 실행»이 이번 작업 직전임(아니면 먼저 O1을 하라고 알린다), 사람이 새 태그 이름을 말함.
+- **목표**: 와치독 월렛을 공개 저장소 `main`의 새 커밋으로 올린다.
+- **사전 조건**: I05 `done`, O1의 «마지막 실행»이 이번 작업 직전임(아니면 먼저 O1을 하라고 알린다), 사람이 올리라고 말함.
 - **에이전트가 할 일**:
-  1. `git -C ~/watchdog-install/watchdog-wallet fetch --depth 1 origin tag <새 태그>`, `git -C ~/watchdog-install/watchdog-wallet checkout <새 태그>`.
+  1. `git -C ~/watchdog-install/watchdog-wallet pull --ff-only`, 그다음 `git -C ~/watchdog-install/watchdog-wallet log -1 --format='%H %cs %s'`를 보인다.
   2. I05의 2처럼 배포 빌드를 하고 `version`을 보인다.
   3. `plan wallet mainnet ~/watchdog-install/watchdog-wallet/bin/watchdog-wallet`의 출력을 보이고, 실행할 명령 `sudo ~/watchdog-install/setup.sh wallet mainnet ~/watchdog-install/watchdog-wallet/bin/watchdog-wallet`을 보인 뒤 멈춘다.
   - 직접 만든 빌드로 바꿀 때는 1, 2를 건너뛰고 사람이 말한 실행 파일 경로를 쓴다.

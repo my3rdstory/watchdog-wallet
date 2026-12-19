@@ -82,7 +82,7 @@ func TestDraftsListPage(t *testing.T) {
 	// 목록에서 지우면 목록으로 돌아간다.
 	r = e.do(req{method: "POST", path: draftPath(a, "/delete"), token: e.tok, form: url.Values{"next": {"list-account"}}})
 	wantLocation(t, "목록에서 지우기", r, 303, "/send/drafts?account="+acct)
-	r = e.do(req{method: "POST", path: draftPath(b, "/delete"), token: e.tok, form: url.Values{"next": {"https://evil.example"}}})
+	r = e.do(req{method: "POST", path: draftPath(b, "/delete"), token: e.tok, form: url.Values{"next": {originOf("https", "evil.example")}}})
 	wantLocation(t, "모르는 next", r, 303, "/send?account="+acct)
 	_, page = e.getp("/send/drafts")
 	if !strings.Contains(page, "초안이 없다.") {

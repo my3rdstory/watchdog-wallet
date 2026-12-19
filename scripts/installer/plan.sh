@@ -101,7 +101,7 @@ build_plan() {
   case "$AGENT_PHASE" in
     new)
       plan_env; plan_node
-      plan_add "스타터 키트($WD_STARTER_TAG)를 ~/watchdog-dev에 받아 해시를 대조하고 푼다" step_agent_kit
+      plan_add "이 저장소로 스타터 키트를 만들어 ~/watchdog-dev에 푼다(scripts/make-starter-kit.sh)" step_agent_kit
       plan_add "만들기 준비를 확인한다(scripts/auto.sh check)" step_agent_check
       plan_add "에이전트 만들기를 떼어 놓고 시작한다(scripts/auto.sh build --detach, 몇 시간)" step_agent_build
       plan_add "만드는 동안 노드 동기화를 기다린다(Ctrl+C로 멈춰도 만들기와 노드는 계속 돈다)" step_wait_sync ;;

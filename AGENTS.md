@@ -29,10 +29,10 @@
 ### 하지 않는다
 
 - 니모닉, 시드, 개인 키(xprv 같은 확장 개인 키 포함)를 요구하거나 받거나 저장하지 않는다. 대화에 들어오면 쓰지도 옮기지도 않고 멈춰서 알린다.
-- 메인넷의 xpub, 주소, 잔액, 거래 ID, 앱 비밀번호를 요구하지 않는다. testnet4에서도 사람이 하드월렛으로 만든 계정의 값은 같다. 대화에 들어오면 쓰지 않고 알린다. 에이전트가 만든 시험용 서명 지갑 `dev-signer`의 값(tpub, 주소, 거래 ID, 금액)은 시험값이라 보고에 실어도 된다. 개발 인스턴스의 고정 비밀번호 `2100bitcoin!`도 시험값이다. 메인넷 설치본과 testnet4 리허설 인스턴스의 앱 비밀번호는 사람이 화면에서 정한다.
+- 메인넷의 xpub, 주소, 잔액, 거래 ID, 앱 비밀번호를 요구하지 않는다. testnet4에서도 사람이 하드월렛으로 만든 계정의 값은 같다. 대화에 들어오면 쓰지 않고 알린다. 만들기에서 쓰는 Sparrow 시험 지갑(`~/watchdog-dev/sparrow-test.txt`)의 공개 키, 주소, 거래 ID, 금액은 시험값이라 보고에 실어도 된다. 그 지갑의 니모닉은 요구하지 않는다. 개발 인스턴스의 고정 비밀번호 `2100bitcoin!`도 시험값이다. 메인넷 설치본과 testnet4 리허설 인스턴스의 앱 비밀번호는 사람이 화면에서 정한다.
 - 비밀값을 출력하지 않는다. RPC 비밀번호 파일(`~/.config/watchdog-wallet/rpc-testnet4.txt` 포함), `secret.key`, `watchdog.env`, 개발 인스턴스의 세션 쿠키 파일, 백업 파일의 내용을 화면에 내지 않는다. 비밀값은 파일에서 파일로, 또는 표준 입력으로만 옮기고 명령줄 인자로 넘기지 않는다.
 - 명령줄 인자가 찍히는 출력을 내지 않는다. `ps`의 `args`, `cmd`, `command` 열, `ps aux`, `ps -ef`, `pgrep -a`, `/proc/*/cmdline`을 쓰지 않는다. 프로세스는 `ps -o pid,etime,comm`이나 `ss -ltnp`로 본다.
-- 로그, 커밋 메시지, «진행» 메모에 주소, 거래 ID, 금액, xpub를 남기지 않는다. dev-signer의 시험값도 같다.
+- 로그, 커밋 메시지, «진행» 메모에 주소, 거래 ID, 금액, xpub를 남기지 않는다. Sparrow 시험 지갑의 시험값도 같다.
 - sudo를 실행하지 않는다. sudo가 필요한 일은 사람이 한다.
 - 메인넷 코어의 데이터 폴더(`/var/lib/bitcoind`), 설정 파일, `bitcoind` 서비스를 고치지 않는다.
 - 권한 승인 창을 건너뛰는 실행 모드를 켜거나 권하지 않는다.
@@ -41,7 +41,7 @@
 
 멈추는 때:
 
-- sudo, 로그인(Tailscale, Claude, GitHub), 휴대전화, 하드월렛, 브라우저 조작처럼 사람이 할 일이 왔을 때
+- sudo, 로그인(Tailscale, Claude, GitHub), 휴대전화, 하드월렛, Sparrow 서명, 브라우저 조작처럼 사람이 할 일이 왔을 때
 - 사람의 판정이 필요할 때: 해시 대조, 서명자 고르기, 화면 확인
 - 사전 조건이 맞지 않을 때
 - 같은 확인이 세 번 실패했을 때
@@ -82,7 +82,7 @@
 ## 설치를 돕는 경우
 
 - 일하는 곳은 `~/watchdog-install`이다. 코드를 고치지 않고 역할을 나누지 않는다. 와치독 월렛은 빌드만 한다.
-- **받은 파일 대조**: 내려받은 파일은 `sha256sum`을 계산해 보이고 멈춘다. 사람이 책의 값과 같다고 하면 풀거나 쓴다. 코어 배포본은 서명까지 검증해 결과 줄을 보이고 사람이 판정한다.
+- **받은 것 대조**: 공개 저장소를 클론하면 마지막 커밋의 해시와 제목을 보이고 멈춘다. 사람이 GitHub 화면의 `main` 마지막 커밋과 같다고 하면 키트를 만들거나 빌드한다. 코어 배포본은 서명과 해시까지 검증해 결과 줄을 보이고 사람이 판정한다.
 - **sudo 단계 보이기**: (1) `~/watchdog-install/setup.sh plan <하위 명령> [인자]`를 sudo 없이 실행해 그 출력을 그대로 보인다. 스크립트를 읽어 따로 정리하지 않는다. `plan`이 `멈춤:`으로 끝나면 실행 명령을 보이지 않고 멈춘다 (2) 사람이 실행할 명령 `sudo ~/watchdog-install/setup.sh <하위 명령> [인자]`를 글자 그대로(`--yes`는 붙이지 않는다) (3) 에이전트와 다른 터미널 창에서 실행하고, 다시 나오는 목록을 읽은 뒤 `yes`를 입력하라는 말 (4) 끝나면 «끝났어»라고 말하라는 말. 그리고 멈춘다. 사람이 끝났다고 하면 가장 새 `~/watchdog-install/logs/setup-<하위 명령>-*.log`의 `결과:` 줄부터 본다. `결과: 완료`면 단계의 끝 확인을 하고, `결과: 실패`이거나 결과 줄이 없으면 기록의 `실패:`, `멈춤:` 줄을 보이고 멈춘다.
 - 메인넷 코어는 `bitcoin-cli`의 조회(`getblockchaininfo`, `getindexinfo`, `getnetworkinfo`)로만 다룬다.
 - RPC 비밀번호 파일은 위치와 권한만 본다(`stat -c '%a %U %n'`). 사람이 에이전트 밖의 터미널에서 읽어 브라우저에 넣는다.
@@ -94,7 +94,7 @@
 
 - `~/watchdog-dev` 안에서 일한다: 작업 저장소 `watchdog-wallet/`, 개발 인스턴스 데이터 `data/`, S11 점검 폴더 `check-runs/`. 밖에서는 testnet4 노드(`~/watchdog-testnet4`)를 `bitcoin-cli`로 다루고, RPC 비밀번호 파일 `~/.config/watchdog-wallet/rpc-testnet4.txt`를 파일에서 파일로만 읽는다. testnet4 노드를 처음 만드는 일은 S00이 정한 대로만 한다.
 - 읽지도 고치지도 않는다: `~/watchdog-install`, `~/.local/share/watchdog-wallet`, `/var/lib/bitcoind`, `/opt/watchdog-wallet`, `/etc/systemd/system`, 서비스 `bitcoind`, `watchdog-wallet@mainnet`, `watchdog-wallet@testnet4`. 포트 8332, 8780, 48780에 연결하지 않는다. testnet4 노드의 설정 파일을 고치지 않고, 사람이 말하지 않으면 노드를 멈추지 않는다.
-- `bitcoin-cli`는 늘 `-testnet4 -datadir=$HOME/watchdog-testnet4`를 붙여 부른다. 붙이지 않으면 메인넷 노드에 연결된다. 코어 지갑은 `dev-signer` 하나만 만들고 쓴다. `listdescriptors`에 `true`를 넘기지 않는다.
+- `bitcoin-cli`는 늘 `-testnet4 -datadir=$HOME/watchdog-testnet4`를 붙여 부른다. 붙이지 않으면 메인넷 노드에 연결된다. 코어 지갑을 만들지 않고 지갑 RPC(`createwallet`, `-rpcwallet`, `walletprocesspsbt` 등)를 쓰지 않는다. 노드는 조회(`getblockchaininfo`, `getindexinfo`, `deriveaddresses`, `scantxoutset`, `getblock`, `decodepsbt`, `testmempoolaccept`)로만 다룬다. 서명은 사람이 Sparrow로 한다.
 - 포트: testnet4 RPC 48332, S11 점검 인스턴스 18781, 개발 인스턴스 18791.
 
 ### 역할
