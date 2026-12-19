@@ -208,7 +208,7 @@ node_datadir_guess() {
     d=$(readlink "$f" 2>/dev/null) || continue
     case "$d" in */blocks/.lock|*/chainstate/*) continue ;; */.lock) d=${d%/.lock} ;; *) continue ;; esac
     # 메인넷이 아니면 코어는 데이터 폴더 아래 망 이름 폴더(testnet4 등)에 잠금을 둔다.
-    case "${d##*/}" in testnet4|testnet3|signet|regtest) d=${d%/*} ;; esac
+    case "${d##*/}" in testnet4|testnet3|signet) d=${d%/*} ;; esac
     printf '%s\n' "$d"
     return 0
   done

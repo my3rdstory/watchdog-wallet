@@ -57,13 +57,13 @@ type env struct {
 // newEnv는 빈 DB(첫 실행 상태)로 서버를 만든다.
 func newEnv(t *testing.T, mod func(*Options)) *env {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "w.db"), "regtest")
+	st, err := store.Open(filepath.Join(t.TempDir(), "w.db"), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
 	o := Options{
-		Network: "regtest", CookieSecure: true,
+		Network: "testnet4", CookieSecure: true,
 		ScanBatchBlocks: 5000, ScanBatchPauseMs: 0, SyncIntervalSec: 300,
 		DB: st.DB(), SchemaVersion: st.SchemaVersion(), AppVersion: "test-1",
 	}
@@ -310,7 +310,7 @@ func TestSetup(t *testing.T) {
 
 func cookieOf(r *http.Response) *http.Cookie {
 	for _, c := range r.Cookies() {
-		if c.Name == "watchdog_session_regtest" {
+		if c.Name == "watchdog_session_testnet4" {
 			return c
 		}
 	}
@@ -330,7 +330,7 @@ func TestLogin(t *testing.T) {
 	r = e.do(req{method: "POST", path: "/login", form: url.Values{"password": {testPassword}}})
 	wantLocation(t, "로그인", r, 303, "/")
 	raw := r.Header.Get("Set-Cookie")
-	for _, want := range []string{"watchdog_session_regtest=", "Path=/", "HttpOnly", "SameSite=Strict", "Max-Age=1209600", "Secure"} {
+	for _, want := range []string{"watchdog_session_testnet4=", "Path=/", "HttpOnly", "SameSite=Strict", "Max-Age=1209600", "Secure"} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("Set-Cookie에 %q 없음: %s", want, raw)
 		}
@@ -423,7 +423,7 @@ func TestCrossOrigin(t *testing.T) {
 	e2 := newSeeded(t, func(o *Options) { o.TrustedOrigins = []string{trustedOrigin} })
 	wantStatus(t, "신뢰 출처", e2.do(req{method: "POST", path: "/settings/password", token: e2.session(),
 		header: map[string]string{"Origin": trustedOrigin}}), 400)
-	if _, err := newServer(Options{DB: e.s.opts.DB, SchemaVersion: "1", Network: "regtest", TrustedOrigins: []string{"not an origin"}}); err == nil {
+	if _, err := newServer(Options{DB: e.s.opts.DB, SchemaVersion: "1", Network: "testnet4", TrustedOrigins: []string{"not an origin"}}); err == nil {
 		t.Error("잘못된 신뢰 출처를 받았다")
 	}
 }
@@ -445,7 +445,7 @@ func TestBodyLimit(t *testing.T) {
 		r.ContentLength = -1
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if c.tok != "" {
-			r.AddCookie(&http.Cookie{Name: "watchdog_session_regtest", Value: c.tok})
+			r.AddCookie(&http.Cookie{Name: "watchdog_session_testnet4", Value: c.tok})
 		}
 		rec := httptest.NewRecorder()
 		e.h.ServeHTTP(rec, r)
@@ -513,7 +513,7 @@ func TestAPIStatus(t *testing.T) {
 	if err := json.Unmarshal([]byte(bodyOf(r)), &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Network != "regtest" || v.AppVersion != "test-1" || v.SchemaVersion != 1 ||
+	if v.Network != "testnet4" || v.AppVersion != "test-1" || v.SchemaVersion != 1 ||
 		v.Config.Blocks != 10 || v.Config.Pause != 200 || v.Config.Sync != 10 || !v.Config.Secure ||
 		v.Node.Configured == nil || *v.Node.Configured {
 		t.Fatalf("%+v", v)

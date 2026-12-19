@@ -253,8 +253,11 @@ func TestBroadcastSuccessAndRepeat(t *testing.T) {
 	if strings.Contains(page, "이미 전파된 거래다") || strings.Contains(page, `/broadcast"`) || strings.Contains(page, `/delete"`) || strings.Contains(page, `id="import"`) {
 		t.Fatal("전파 뒤 화면에 맞지 않는 요소가 있다")
 	}
-	if regexp.MustCompile(`href="https?:`).MatchString(page) {
-		t.Fatal("외부 링크가 있다")
+	// testnet4에서는 거래 ID만 mempool.space 링크다(PRD 5.4절). 그 밖의 외부 링크는 없다.
+	for _, m := range regexp.MustCompile(`href="(https?:[^"]*)"`).FindAllStringSubmatch(page, -1) {
+		if !strings.HasPrefix(m[1], "https://mempool.space/testnet4/tx/") {
+			t.Fatalf("외부 링크가 있다: %s", m[1])
+		}
 	}
 
 	// 다시 전파

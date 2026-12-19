@@ -128,9 +128,9 @@ func TestParseVersions(t *testing.T) {
 		{"0488b21e", Mainnet, "xpub", norm},
 		{"049d7cb2", Mainnet, "ypub", norm},
 		{"04b24746", Mainnet, "zpub", norm},
-		{"043587cf", Regtest, "tpub", normT},
+		{"043587cf", Testnet4, "tpub", normT},
 		{"044a5262", Testnet4, "upub", normT},
-		{"045f1cf6", Regtest, "vpub", normT},
+		{"045f1cf6", Testnet4, "vpub", normT},
 	}
 	for _, c := range cases {
 		k, err := ParseExtendedKey(" "+mk(c.ver, 3, "d34db33f", hd)+" ", c.net)
@@ -144,8 +144,8 @@ func TestParseVersions(t *testing.T) {
 }
 
 func TestNetworkMismatch(t *testing.T) {
-	_, err := ParseExtendedKey(mk("0488b21e", 3, "d34db33f", hd), Regtest)
-	if err == nil || err.Error() != "이 네트워크(regtest)의 확장 공개 키가 아니다. tpub, upub, vpub 가운데 하나를 넣는다." {
+	_, err := ParseExtendedKey(mk("0488b21e", 3, "d34db33f", hd), Testnet4)
+	if err == nil || err.Error() != "이 네트워크(testnet4)의 확장 공개 키가 아니다. tpub, upub, vpub 가운데 하나를 넣는다." {
 		t.Fatal(err)
 	}
 	_, err = ParseExtendedKey(mk("045f1cf6", 3, "d34db33f", hd), Mainnet)
@@ -155,17 +155,17 @@ func TestNetworkMismatch(t *testing.T) {
 func TestMalformedKeys(t *testing.T) {
 	good := mk("043587cf", 3, "d34db33f", hd)
 	broken := good[:len(good)-1] + map[bool]string{true: "2", false: "3"}[good[len(good)-1] != '2']
-	_, err := ParseExtendedKey(broken, Regtest)
+	_, err := ParseExtendedKey(broken, Testnet4)
 	isErr(t, err, "확장 공개 키 형식이 아니다")
-	_, err = ParseExtendedKey(encodeCheck(payload("043587cf", 3, "d34db33f", 0)[:77]), Regtest)
+	_, err = ParseExtendedKey(encodeCheck(payload("043587cf", 3, "d34db33f", 0)[:77]), Testnet4)
 	isErr(t, err, "확장 공개 키 형식이 아니다")
-	_, err = ParseExtendedKey(mk("0488ade4", 3, "d34db33f", 0), Regtest)
+	_, err = ParseExtendedKey(mk("0488ade4", 3, "d34db33f", 0), Testnet4)
 	isErr(t, err, "확장 공개 키 형식이 아니다")
 	p := payload("043587cf", 3, "d34db33f", 0)
 	p[45] = 0x04
-	_, err = ParseExtendedKey(encodeCheck(p), Regtest)
+	_, err = ParseExtendedKey(encodeCheck(p), Testnet4)
 	isErr(t, err, "공개 키 부분")
-	if _, err = ParseExtendedKey("", Regtest); err == nil {
+	if _, err = ParseExtendedKey("", Testnet4); err == nil {
 		t.Error("빈 값")
 	}
 }
@@ -178,9 +178,9 @@ func TestScriptTypeCompat(t *testing.T) {
 		{"049d7cb2", Mainnet, NativeSegwit, "ypub는 네스티드 세그윗 계정에만 쓴다"},
 		{"04b24746", Mainnet, NativeSegwit, ""},
 		{"04b24746", Mainnet, Legacy, "zpub는 네이티브 세그윗 계정에만 쓴다"},
-		{"044a5262", Regtest, NativeSegwit, "upub는 네스티드 세그윗 계정에만 쓴다"},
-		{"045f1cf6", Regtest, NestedSegwit, "vpub는 네이티브 세그윗 계정에만 쓴다"},
-		{"043587cf", Regtest, Legacy, ""},
+		{"044a5262", Testnet4, NativeSegwit, "upub는 네스티드 세그윗 계정에만 쓴다"},
+		{"045f1cf6", Testnet4, NestedSegwit, "vpub는 네이티브 세그윗 계정에만 쓴다"},
+		{"043587cf", Testnet4, Legacy, ""},
 		{"0488b21e", Mainnet, NativeSegwit, ""},
 	}
 	for _, c := range cases {
@@ -293,29 +293,29 @@ func TestResolveOrigin(t *testing.T) {
 
 func TestCheckOrigin(t *testing.T) {
 	o := &Origin{Fingerprint: "d34db33f", Path: "84h/1h/0h", Steps: []uint32{84 + hd, 1 + hd, hd}}
-	k, _ := ParseExtendedKey(mk("043587cf", 3, "01020304", hd), Regtest)
+	k, _ := ParseExtendedKey(mk("043587cf", 3, "01020304", hd), Testnet4)
 	if err := CheckOrigin(k, o); err != nil {
 		t.Fatal(err)
 	}
-	k0, _ := ParseExtendedKey(mk("043587cf", 0, "00000000", 0), Regtest)
+	k0, _ := ParseExtendedKey(mk("043587cf", 0, "00000000", 0), Testnet4)
 	isErr(t, CheckOrigin(k0, o), "계정 단계의 xpub를 넣는다")
-	k2, _ := ParseExtendedKey(mk("043587cf", 2, "01020304", hd), Regtest)
+	k2, _ := ParseExtendedKey(mk("043587cf", 2, "01020304", hd), Testnet4)
 	err := CheckOrigin(k2, o)
 	if err == nil || err.Error() != "파생 경로의 단계 수(3)가 xpub의 깊이(2)와 다르다" {
 		t.Error(err)
 	}
-	kl, _ := ParseExtendedKey(mk("043587cf", 3, "01020304", 0), Regtest)
+	kl, _ := ParseExtendedKey(mk("043587cf", 3, "01020304", 0), Testnet4)
 	err = CheckOrigin(kl, o)
 	if err == nil || err.Error() != "파생 경로의 마지막 단계가 xpub의 자식 번호와 다르다" {
 		t.Error(err)
 	}
 	// 깊이 1
 	o1 := &Origin{Fingerprint: "d34db33f", Path: "0h", Steps: []uint32{hd}}
-	k1, _ := ParseExtendedKey(mk("043587cf", 1, "d34db33f", hd), Regtest)
+	k1, _ := ParseExtendedKey(mk("043587cf", 1, "d34db33f", hd), Testnet4)
 	if err := CheckOrigin(k1, o1); err != nil {
 		t.Error(err)
 	}
-	k1b, _ := ParseExtendedKey(mk("043587cf", 1, "01020304", hd), Regtest)
+	k1b, _ := ParseExtendedKey(mk("043587cf", 1, "01020304", hd), Testnet4)
 	if err := CheckOrigin(k1b, o1); err == nil {
 		t.Error("부모 지문이 다르면 오류")
 	}
@@ -327,7 +327,7 @@ func TestCheckOrigin(t *testing.T) {
 }
 
 func TestDescriptors(t *testing.T) {
-	k, _ := ParseExtendedKey(mk("043587cf", 3, "01020304", hd), Regtest)
+	k, _ := ParseExtendedKey(mk("043587cf", 3, "01020304", hd), Testnet4)
 	o := &Origin{Fingerprint: "d34db33f", Path: "84h/1h/0h"}
 	pre := "[d34db33f/84h/1h/0h]" + k.Normalized
 	want := map[string][2]string{

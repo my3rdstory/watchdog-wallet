@@ -1,8 +1,8 @@
 # testnet4 리허설
 
-regtest에서 만들고 테스트한 와치독 월렛을 메인넷에 올리기 전에, 공개 시험망 testnet4에서 실제 하드월렛과 함께 써 보는 순서다. testnet4의 시험용 금액은 값이 없어서 계정 등록, 입금 주소 대조, 서명, 전파에서 실수해도 잃는 것이 없다. regtest와 달리 실제 하드월렛과 실제 P2P 네트워크를 쓴다.
+와치독 월렛을 메인넷에 올리기 전에, 공개 시험망 testnet4에서 실제 하드월렛과 함께 써 보는 순서다. testnet4의 시험용 금액은 값이 없어서 계정 등록, 입금 주소 대조, 서명, 전파에서 실수해도 잃는 것이 없다. 만들기 단계의 시험용 서명 지갑(`dev-signer`) 대신 사람의 하드월렛으로 서명한다.
 
-순서는 regtest(만들기와 테스트) → testnet4(이 문서) → 메인넷(`INSTALL.md`)이다. **이 문서의 «리허설을 마치는 조건»을 모두 채웠을 때만 메인넷으로 간다.** 메인넷으로 가는 일의 책임은 README의 «쓰는 순서와 주의 사항»에 적었다.
+직접 만들면 순서는 만들기(testnet4 개발 인스턴스, `ROADMAP.md` S00~S11) → testnet4 리허설(이 문서) → 메인넷(`INSTALL.md`)이다. 설치만 하면 testnet4 리허설(권함) → 메인넷이다. **이 문서의 «리허설을 마치는 조건»을 모두 채웠을 때만 메인넷으로 간다.** 메인넷으로 가는 일의 책임은 README의 «쓰는 순서와 주의 사항»에 적었다.
 
 이 문서는 아직 검증 전이다. 아래는 실행해 확인하지 못했다.
 
@@ -12,8 +12,8 @@ regtest에서 만들고 테스트한 와치독 월렛을 메인넷에 올리기 
 
 ## 시작 조건
 
-- regtest에서 `scripts/auto.sh status`의 S00~S11이 모두 `done`이고 수용 테스트가 `통과 98, 실패 0`이다.
-- 사람이 README의 «테스트할 것»대로 검수했다.
+- 설치만 하는 사람: 바로 이 문서로 리허설한다. 2에서 릴리스 태그를 빌드한다.
+- 직접 만드는 사람: `ROADMAP.md`의 S00~S11이 모두 `done`이고(`scripts/auto.sh status`), `~/watchdog-dev/check-runs/last.txt`의 마지막 줄이 `점검: 통과`일 때 한다. 사람이 README의 «테스트할 것»대로 검수한 뒤에 한다.
 - 이 문서의 단계는 사람이 한다. sudo, Tailscale 로그인, 하드월렛 조작이 들어 있다. 에이전트에게는 명령의 출력을 읽고 풀이하는 일만 맡기고, xpub, 주소, 거래 ID, 비밀번호는 대화에 넣지 않는다.
 
 ## 쓰는 값
@@ -27,11 +27,11 @@ regtest에서 만들고 테스트한 와치독 월렛을 메인넷에 올리기 
 | 인스턴스 데이터 폴더 | `~/.local/share/watchdog-wallet/testnet4` |
 | 받는 확장 공개 키 | `tpub`, `upub`, `vpub` |
 
-regtest 노드(18443, 18444), 메인넷 노드(8332)와 포트가 다르다.
+메인넷 노드(8332)와 포트가 다르다. 직접 만드는 사람은 같은 testnet4 노드를 만들기에도 쓴다. 리허설 인스턴스(48780), 개발 인스턴스(18791), S11 점검 인스턴스(18781)가 모두 이 노드의 48332에 연결한다.
 
 ## 1. testnet4 노드 띄우기
 
-sudo 없이 한다. 노드는 메인넷 노드와 따로 돌고, 블록과 로그를 데이터 폴더의 `testnet4` 하위 폴더에 쓴다.
+sudo 없이 한다. 노드는 메인넷 노드와 따로 돌고, 블록과 로그를 데이터 폴더의 `testnet4` 하위 폴더에 쓴다. 이 노드는 만들기(`ROADMAP.md` S00)와 리허설이 같이 쓴다. S00에서 이미 만들었으면 이 절을 건너뛰고 노드가 도는지만 본다.
 
 RPC 사용자를 만든다. `rpcauth.py`는 코어 배포본(`.tar.gz`)을 푼 폴더의 `share/rpcauth/` 아래에 있다. 출력은 화면 대신 파일로 보내 비밀번호가 화면에 남지 않게 한다. 마지막 명령이 `1`을 출력하면 된다.
 
@@ -50,7 +50,7 @@ chmod 600 ~/watchdog-testnet4/bitcoin.conf
 grep -v '^rpcauth=' ~/watchdog-testnet4/bitcoin.conf
 ```
 
-노드를 띄우고 동기화를 본다. 마지막 줄은 와치독 월렛이 쓸 `watchdog` 사용자로 RPC가 되는지 본다.
+노드를 띄우고 동기화를 본다. 마지막 줄은 와치독 월렛이 쓸 `watchdog` 사용자로 RPC가 되는지 본다. 설치 프로그램(`install.sh`)으로 testnet4를 골랐다면 노드는 이미 사용자 서비스 `watchdog-bitcoind-testnet4`로 돌고 있으니 첫 줄은 건너뛴다.
 
 ```text
 bitcoind -testnet4 -datadir=$HOME/watchdog-testnet4 -daemon
@@ -65,13 +65,17 @@ tail -n 1 ~/.config/watchdog-wallet/rpc-testnet4.txt | $CLI4 -rpcuser=watchdog -
 
 ## 2. 배포 빌드 만들기
 
-regtest에서 만든 작업 저장소에서 배포 빌드를 만든다. 이 파일을 4에서 서비스로 등록한다.
+배포 빌드를 만든다. 이 파일을 4에서 서비스로 등록한다.
+
+직접 만든 사람은 작업 저장소에서 빌드한다.
 
 ```text
 cd ~/watchdog-dev/watchdog-wallet
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o bin/watchdog-wallet ./cmd/watchdog-wallet
 bin/watchdog-wallet version
 ```
+
+설치만 하는 사람은 `INSTALL.md` I05의 1, 2처럼 릴리스 태그를 `~/watchdog-install/watchdog-wallet`에 클론해 빌드하고, 4의 명령에서 실행 파일 경로를 `~/watchdog-install/watchdog-wallet/bin/watchdog-wallet`로 바꾼다. I05는 이미 클론한 저장소를 그대로 쓴다.
 
 ## 3. 설치 키트와 Tailscale 준비하기
 
@@ -131,7 +135,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "https://$TSNAME:8443/healthz"
 
 ## 리허설을 마치는 조건
 
-아래가 모두 맞을 때만 메인넷으로 간다. 하나라도 맞지 않으면 메인넷으로 가지 않고, 원인을 찾아 고친 뒤 regtest의 수용 테스트부터 다시 한다.
+아래가 모두 맞을 때만 메인넷으로 간다. 하나라도 맞지 않으면 메인넷으로 가지 않는다. 직접 만든 사람은 원인을 찾아 고친 뒤 `ROADMAP.md` S11의 전체 점검부터 다시 하고, 이 리허설을 다시 한다. 설치만 한 사람은 원인을 찾기 전에는 메인넷으로 가지 않는다.
 
 - 첫째 계정의 거래 목록에 받은 입금과 보낸 거래가, 둘째 계정에 받은 거래가 확인 수와 함께 보인다.
 - 잔액, UTXO, 거래의 금액이 보낸 금액, 받은 금액, 수수료와 맞는다.
@@ -145,7 +149,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "https://$TSNAME:8443/healthz"
 - 하드월렛을 초기화하고 메인넷용 니모닉을 새로 만든다. 리허설의 니모닉 백업은 폐기한다.
 - testnet4 노드를 쓰지 않으면 `$CLI4 stop`으로 멈춘다. 다시 쓸 때는 1의 `bitcoind` 명령으로 띄운다.
 - testnet4 인스턴스를 쓰지 않으면 `sudo systemctl disable --now watchdog-wallet@testnet4`로 끈다.
-- 메인넷은 `INSTALL.md`의 I03부터 한다. I04의 `setup.sh core`는 `bitcoind` 프로세스가 돌고 있으면 멈추므로, 그 전에 testnet4 노드와 regtest 노드를 멈춘다.
+- 메인넷은 `INSTALL.md`의 I03부터 한다. I04의 `setup.sh core`는 `bitcoind` 프로세스가 돌고 있으면 멈추므로, 그 전에 testnet4 노드를 멈춘다.
 - 메인넷에서도 처음에는 소액으로 입금과 전송을 한 번씩 확인한다.
 
 ## 막힐 때
@@ -153,7 +157,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "https://$TSNAME:8443/healthz"
 | 보이는 것 | 까닭 | 할 일 |
 |---|---|---|
 | `getconnectioncount`가 오래 0 | 서버가 밖의 노드에 연결하지 못한다 | `~/watchdog-testnet4/testnet4/debug.log`의 끝에서 연결 오류를 찾는다 |
-| `Could not connect to the server` | testnet4 노드가 꺼졌다(재부팅 뒤 등) | 1의 `bitcoind -testnet4 …` 명령으로 다시 띄운다 |
+| `Could not connect to the server` | testnet4 노드가 꺼졌다(재부팅 뒤 등) | 사용자 서비스면 `systemctl --user start watchdog-bitcoind-testnet4`, 손으로 만든 노드면 1의 `bitcoind -testnet4 …` 명령으로 다시 띄운다 |
 | `plan wallet testnet4`가 앱 포트 때문에 멈춘다 | 다른 프로그램이 48780을 쓴다 | `ss -ltnp 'sport = :48780'`로 무엇인지 본다 |
 | 결과 줄의 «건너뛴 일»에 HTTPS 8443이 있다 | 8443에 다른 설정이 있거나 Tailscale에 로그인돼 있지 않다 | 기록의 `건너뛴다` 줄을 읽는다 |
 | RPC 정보를 저장할 때 체인이 다르다는 문구 | 다른 네트워크 노드의 포트를 넣었다 | 포트가 48332인지 본다(메인넷은 8332) |

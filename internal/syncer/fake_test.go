@@ -133,7 +133,7 @@ func (f *fakeNode) afterHashCall(h int64, nth int, fn func(f *fakeNode)) {
 }
 
 func newFake(tip int) *fakeNode {
-	f := &fakeNode{chain: "regtest", version: 290000, index: true,
+	f := &fakeNode{chain: "testnet4", version: 290000, index: true,
 		events: map[int64][]corerpc.ActivityEvent{}, counts: map[string]int{}}
 	f.extend(tip + 1)
 	return f
@@ -406,14 +406,14 @@ type env struct {
 
 func newEnv(t *testing.T, node *fakeNode, batch int) *env {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "w.db"), "regtest")
+	st, err := store.Open(filepath.Join(t.TempDir(), "w.db"), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
 	e := &env{st: st, node: node}
 	e.id = e.addAccount(t, "tpub-1")
-	e.o = Options{DB: st.DB(), Chain: "regtest", BatchBlocks: batch, ScanBusyRetry: time.Millisecond,
+	e.o = Options{DB: st.DB(), Chain: "testnet4", BatchBlocks: batch, ScanBusyRetry: time.Millisecond,
 		Node: func(ctx context.Context) (Node, error) { return node, nil }}
 	e.o.normalize()
 	return e
@@ -425,7 +425,7 @@ func (e *env) addAccount(t *testing.T, xpub string) int64 {
 	for i := 0; i < store.FirstAddressCount; i++ {
 		ext, in = append(ext, addr(0, i)), append(in, addr(1, i))
 	}
-	id, err := store.InsertAccount(context.Background(), e.st.DB(), store.NewAccount{Network: "regtest", Label: "t",
+	id, err := store.InsertAccount(context.Background(), e.st.DB(), store.NewAccount{Network: "testnet4", Label: "t",
 		ScriptType: "native_segwit", Xpub: xpub, MasterFingerprint: "d34db33f", AccountPath: "84h/1h/0h",
 		DescExternal: "desc-0", DescInternal: "desc-1"}, ext, in)
 	if err != nil {

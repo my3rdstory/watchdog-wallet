@@ -24,12 +24,12 @@ func TestCreatePSBTBody(t *testing.T) {
 	resp = `{"result":"cHNidP8B","error":null,"id":1}`
 	got, err := c.CreatePSBT(context.Background(),
 		[]PSBTInput{{"aa", 0}, {"bb", 3}},
-		[]PSBTOutput{{"bcrt1qrecipient", 30000000}, {"bcrt1qchange", 100000000}, {"bcrt1qother", 546}})
+		[]PSBTOutput{{"tb1qrecipient", 30000000}, {"tb1qchange", 100000000}, {"tb1qother", 546}})
 	if err != nil || got != "cHNidP8B" {
 		t.Fatalf("%q %v", got, err)
 	}
 	want := `"params":[[{"txid":"aa","vout":0},{"txid":"bb","vout":3}],` +
-		`[{"bcrt1qrecipient":0.30000000},{"bcrt1qchange":1.00000000},{"bcrt1qother":0.00000546}],0,true,2,0]`
+		`[{"tb1qrecipient":0.30000000},{"tb1qchange":1.00000000},{"tb1qother":0.00000546}],0,true,2,0]`
 	if !strings.Contains(raw, `"method":"createpsbt"`) || !strings.Contains(raw, want) {
 		t.Fatalf("본문 %s", raw)
 	}
@@ -64,9 +64,9 @@ func TestUTXOUpdatePSBTBody(t *testing.T) {
 
 const decodedFixture = `{"result":{
  "tx":{"txid":"t0","vin":[{"txid":"aa","vout":1,"sequence":4294967293}],
-  "vout":[{"value":0.29999999,"n":0,"scriptPubKey":{"hex":"0014aa","address":"bcrt1qrecipient"}},
-          {"value":0.69999859,"n":1,"scriptPubKey":{"hex":"0014bb","address":"bcrt1qchange"}}]},
- "inputs":[{"witness_utxo":{"amount":1.00000000,"scriptPubKey":{"hex":"0014cc","address":"bcrt1qinput"}},
+  "vout":[{"value":0.29999999,"n":0,"scriptPubKey":{"hex":"0014aa","address":"tb1qrecipient"}},
+          {"value":0.69999859,"n":1,"scriptPubKey":{"hex":"0014bb","address":"tb1qchange"}}]},
+ "inputs":[{"witness_utxo":{"amount":1.00000000,"scriptPubKey":{"hex":"0014cc","address":"tb1qinput"}},
   "bip32_derivs":[{"pubkey":"02aa","master_fingerprint":"0f056943","path":"m/84h/1h/0h/0/4"}]}],
  "outputs":[{},{"bip32_derivs":[{"pubkey":"03bb","master_fingerprint":"0f056943","path":"m/84'/1'/0'/1/2"}],
   "redeem_script":{"asm":"0 aa","hex":"0014dd","type":"witness_v0_keyhash"}}],
@@ -86,12 +86,12 @@ func TestDecodePSBT(t *testing.T) {
 	if len(d.Vin) != 1 || d.Vin[0].TxID != "aa" || d.Vin[0].Vout != 1 {
 		t.Fatalf("vin %+v", d.Vin)
 	}
-	if len(d.Vout) != 2 || d.Vout[0].Sats != 29999999 || d.Vout[1].Sats != 69999859 || d.Vout[1].N != 1 || d.Vout[1].Address != "bcrt1qchange" ||
+	if len(d.Vout) != 2 || d.Vout[0].Sats != 29999999 || d.Vout[1].Sats != 69999859 || d.Vout[1].N != 1 || d.Vout[1].Address != "tb1qchange" ||
 		d.Vout[0].SPKHex != "0014aa" || d.Vout[1].SPKHex != "0014bb" {
 		t.Fatalf("vout %+v", d.Vout)
 	}
 	in := d.Inputs[0]
-	if !in.HasWitnessUTXO || in.WitnessSats != 100000000 || in.WitnessScript.Address != "bcrt1qinput" || in.WitnessScript.Hex != "0014cc" ||
+	if !in.HasWitnessUTXO || in.WitnessSats != 100000000 || in.WitnessScript.Address != "tb1qinput" || in.WitnessScript.Hex != "0014cc" ||
 		in.HasNonWitnessUTXO || in.HasRedeemScript || len(in.Derivs) != 1 || in.Derivs[0].Path != "m/84h/1h/0h/0/4" {
 		t.Fatalf("input %+v", in)
 	}

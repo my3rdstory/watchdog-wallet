@@ -16,7 +16,7 @@ func addrs(prefix string, n int) []string {
 }
 
 func newAcct(xpub, typ string) NewAccount {
-	return NewAccount{Network: "regtest", Label: "시험 " + xpub, ScriptType: typ, Xpub: xpub,
+	return NewAccount{Network: "testnet4", Label: "시험 " + xpub, ScriptType: typ, Xpub: xpub,
 		MasterFingerprint: "d34db33f", AccountPath: "84h/1h/0h", DescExternal: "desc-ext#aaaaaaaa", DescInternal: "desc-int#bbbbbbbb"}
 }
 
@@ -30,7 +30,7 @@ func count(t *testing.T, s *Store, q string, args ...any) int {
 }
 
 func TestInsertAndRead(t *testing.T) {
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	ctx := context.Background()
 	id, err := InsertAccount(ctx, s.DB(), newAcct("tpub-test-1", "native_segwit"), addrs("e", 10), addrs("i", 10))
@@ -47,7 +47,7 @@ func TestInsertAndRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.ID != id || a.Xpub != "tpub-test-1" || a.DescExternal != "desc-ext#aaaaaaaa" || a.Network != "regtest" ||
+	if a.ID != id || a.Xpub != "tpub-test-1" || a.DescExternal != "desc-ext#aaaaaaaa" || a.Network != "testnet4" ||
 		a.CreatedAt != a.UpdatedAt || len(a.CreatedAt) != len("2026-11-28T07:00:00Z") {
 		t.Fatalf("a = %+v", a)
 	}
@@ -81,7 +81,7 @@ func TestInsertAndRead(t *testing.T) {
 }
 
 func TestInsertValidationAndDuplicate(t *testing.T) {
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	ctx := context.Background()
 	if _, err := InsertAccount(ctx, s.DB(), newAcct("tpub-test-1", "native_segwit"), addrs("e", 9), addrs("i", 10)); err == nil {
@@ -104,21 +104,21 @@ func TestInsertValidationAndDuplicate(t *testing.T) {
 	if _, err := InsertAccount(ctx, s.DB(), newAcct("tpub-test-1", "legacy"), addrs("l", 10), addrs("m", 10)); err != nil {
 		t.Fatal(err)
 	}
-	id, label, del, found, err := FindAccountByKey(ctx, s.DB(), "regtest", "tpub-test-1", "native_segwit")
+	id, label, del, found, err := FindAccountByKey(ctx, s.DB(), "testnet4", "tpub-test-1", "native_segwit")
 	if err != nil || !found || del || id != 1 || label != "시험 tpub-test-1" {
 		t.Fatalf("%v %v %v %v %v", id, label, del, found, err)
 	}
-	if _, _, _, found, _ := FindAccountByKey(ctx, s.DB(), "regtest", "tpub-none", "native_segwit"); found {
+	if _, _, _, found, _ := FindAccountByKey(ctx, s.DB(), "testnet4", "tpub-none", "native_segwit"); found {
 		t.Fatal("없는 키를 찾았다")
 	}
 	MarkDeleting(ctx, s.DB(), 1)
-	if _, _, del, found, _ := FindAccountByKey(ctx, s.DB(), "regtest", "tpub-test-1", "native_segwit"); !found || !del {
+	if _, _, del, found, _ := FindAccountByKey(ctx, s.DB(), "testnet4", "tpub-test-1", "native_segwit"); !found || !del {
 		t.Fatalf("deleting 행을 못 찾았다")
 	}
 }
 
 func TestAutoincrementNotReused(t *testing.T) {
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	ctx := context.Background()
 	id1, err := InsertAccount(ctx, s.DB(), newAcct("tpub-test-1", "native_segwit"), addrs("e", 10), addrs("i", 10))
@@ -138,7 +138,7 @@ func TestAutoincrementNotReused(t *testing.T) {
 }
 
 func TestDeletingHidden(t *testing.T) {
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	ctx := context.Background()
 	db := s.DB()
@@ -185,7 +185,7 @@ func TestDeletingHidden(t *testing.T) {
 }
 
 func TestDeleteCascade(t *testing.T) {
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	ctx := context.Background()
 	db := s.DB()
@@ -217,7 +217,7 @@ func TestDeleteCascade(t *testing.T) {
 }
 
 func TestListAccountsEmptyNotNil(t *testing.T) {
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	list, err := ListAccounts(context.Background(), s.DB())
 	if err != nil {
@@ -229,7 +229,7 @@ func TestListAccountsEmptyNotNil(t *testing.T) {
 }
 
 func TestInsertRollsBackAfterAccountRow(t *testing.T) {
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	ext := addrs("e", 10)
 	ext[7] = ext[3] // UNIQUE(account_id, address) 위반

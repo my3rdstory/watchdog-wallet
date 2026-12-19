@@ -7,7 +7,7 @@
 ## 두 가지 일
 
 - **설치를 돕는 일**: 요청문이 `INSTALL.md`의 단계(I00~I07, O1~O5)를 가리킨다. 폴더는 `~/watchdog-install`이고 메인넷 설치본을 만든다. «공통»과 «설치를 돕는 경우»를 따른다.
-- **만드는 일**: 요청문이 `ROADMAP.md`의 단계(S00~S11)를 가리킨다. 폴더는 `~/watchdog-dev`이고 regtest만 쓴다. «공통»과 «만드는 경우»를 따른다.
+- **만드는 일**: 요청문이 `ROADMAP.md`의 단계(S00~S11)를 가리킨다. 폴더는 `~/watchdog-dev`이고 testnet4 노드에서 만들고 확인한다. «공통»과 «만드는 경우»를 따른다.
 - 요청문은 대개 한 줄이다. 할 일은 단계 정의가, 늘 지킬 규칙은 이 파일이 정한다. 둘이 어긋나 보이면 멈추고 알린다.
 - 한 세션에서 한 단계만 한다. 단계를 마치면 다음 단계는 새 세션에서 하라고 알린다.
 - 만드는 일은 사람이 단계마다 요청문을 보내도 되고, `scripts/auto.sh`가 단계마다 새 세션을 띄워 차례로 맡겨도 된다. 뒤쪽은 «무인으로 이어서 만드는 경우»를 함께 따른다.
@@ -29,10 +29,10 @@
 ### 하지 않는다
 
 - 니모닉, 시드, 개인 키(xprv 같은 확장 개인 키 포함)를 요구하거나 받거나 저장하지 않는다. 대화에 들어오면 쓰지도 옮기지도 않고 멈춰서 알린다.
-- 메인넷과 testnet4의 xpub, 주소, 잔액, 거래 ID, 앱 비밀번호를 요구하지 않는다. 대화에 들어오면 쓰지 않고 알린다. regtest 시험값은 보고에 실어도 된다. regtest 개발 인스턴스의 고정 비밀번호 `2100bitcoin!`도 시험값이다. 메인넷 설치본의 앱 비밀번호는 사람이 화면에서 정한다.
-- 비밀값을 출력하지 않는다. `acceptance/regtest.env`, RPC 비밀번호 파일, `secret.key`, `watchdog.env`, 개발 인스턴스의 세션 쿠키 파일, 백업 파일의 내용을 화면에 내지 않는다. 비밀값은 파일에서 파일로, 또는 표준 입력으로만 옮기고 명령줄 인자로 넘기지 않는다.
+- 메인넷의 xpub, 주소, 잔액, 거래 ID, 앱 비밀번호를 요구하지 않는다. testnet4에서도 사람이 하드월렛으로 만든 계정의 값은 같다. 대화에 들어오면 쓰지 않고 알린다. 에이전트가 만든 시험용 서명 지갑 `dev-signer`의 값(tpub, 주소, 거래 ID, 금액)은 시험값이라 보고에 실어도 된다. 개발 인스턴스의 고정 비밀번호 `2100bitcoin!`도 시험값이다. 메인넷 설치본과 testnet4 리허설 인스턴스의 앱 비밀번호는 사람이 화면에서 정한다.
+- 비밀값을 출력하지 않는다. RPC 비밀번호 파일(`~/.config/watchdog-wallet/rpc-testnet4.txt` 포함), `secret.key`, `watchdog.env`, 개발 인스턴스의 세션 쿠키 파일, 백업 파일의 내용을 화면에 내지 않는다. 비밀값은 파일에서 파일로, 또는 표준 입력으로만 옮기고 명령줄 인자로 넘기지 않는다.
 - 명령줄 인자가 찍히는 출력을 내지 않는다. `ps`의 `args`, `cmd`, `command` 열, `ps aux`, `ps -ef`, `pgrep -a`, `/proc/*/cmdline`을 쓰지 않는다. 프로세스는 `ps -o pid,etime,comm`이나 `ss -ltnp`로 본다.
-- 로그, 커밋 메시지, «진행» 메모에 주소, 거래 ID, 금액, xpub를 남기지 않는다. regtest 값도 같다.
+- 로그, 커밋 메시지, «진행» 메모에 주소, 거래 ID, 금액, xpub를 남기지 않는다. dev-signer의 시험값도 같다.
 - sudo를 실행하지 않는다. sudo가 필요한 일은 사람이 한다.
 - 메인넷 코어의 데이터 폴더(`/var/lib/bitcoind`), 설정 파일, `bitcoind` 서비스를 고치지 않는다.
 - 권한 승인 창을 건너뛰는 실행 모드를 켜거나 권하지 않는다.
@@ -45,7 +45,7 @@
 - 사람의 판정이 필요할 때: 해시 대조, 서명자 고르기, 화면 확인
 - 사전 조건이 맞지 않을 때
 - 같은 확인이 세 번 실패했을 때
-- PRD, 수용 테스트, 단계 정의, 코드가 서로 어긋나 보일 때
+- PRD, 단계 정의, 코드가 서로 어긋나 보일 때
 - «하지 않는다»에 걸리는 값이 대화에 들어왔을 때
 
 멈출 때 하는 일:
@@ -92,10 +92,10 @@
 
 ### 일하는 곳
 
-- `~/watchdog-dev` 안에서만 일한다: 작업 저장소 `watchdog-wallet/`, regtest 데이터 `regtest/`, 개발 인스턴스 데이터 `data/`, 수용 테스트 실행 폴더 `acceptance-runs/`.
-- 읽지도 고치지도 않는다: `~/watchdog-install`, `~/.local/share/watchdog-wallet`, `/var/lib/bitcoind`, `/opt/watchdog-wallet`, `/etc/systemd/system`, 서비스 `bitcoind`와 `watchdog-wallet@mainnet`. 포트 8332, 8780에 연결하지 않는다.
-- `bitcoin-cli`는 늘 `-regtest -datadir=$HOME/watchdog-dev/regtest`를 붙여 부른다. 붙이지 않으면 메인넷 노드에 연결된다.
-- 포트: regtest RPC 18443, P2P 18444, 수용 테스트 인스턴스 18781, 개발 인스턴스 18791.
+- `~/watchdog-dev` 안에서 일한다: 작업 저장소 `watchdog-wallet/`, 개발 인스턴스 데이터 `data/`, S11 점검 폴더 `check-runs/`. 밖에서는 testnet4 노드(`~/watchdog-testnet4`)를 `bitcoin-cli`로 다루고, RPC 비밀번호 파일 `~/.config/watchdog-wallet/rpc-testnet4.txt`를 파일에서 파일로만 읽는다. testnet4 노드를 처음 만드는 일은 S00이 정한 대로만 한다.
+- 읽지도 고치지도 않는다: `~/watchdog-install`, `~/.local/share/watchdog-wallet`, `/var/lib/bitcoind`, `/opt/watchdog-wallet`, `/etc/systemd/system`, 서비스 `bitcoind`, `watchdog-wallet@mainnet`, `watchdog-wallet@testnet4`. 포트 8332, 8780, 48780에 연결하지 않는다. testnet4 노드의 설정 파일을 고치지 않고, 사람이 말하지 않으면 노드를 멈추지 않는다.
+- `bitcoin-cli`는 늘 `-testnet4 -datadir=$HOME/watchdog-testnet4`를 붙여 부른다. 붙이지 않으면 메인넷 노드에 연결된다. 코어 지갑은 `dev-signer` 하나만 만들고 쓴다. `listdescriptors`에 `true`를 넘기지 않는다.
+- 포트: testnet4 RPC 48332, S11 점검 인스턴스 18781, 개발 인스턴스 18791.
 
 ### 역할
 
@@ -107,20 +107,19 @@
 
 ### 고치지 않는 것, 더하지 않는 것
 
-- `PRD.md`, `prd/`, `acceptance/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `ROADMAP.md`의 «진행» 밖, `scripts/auto.sh`, `scripts/auto-settings.json`, `web/static/vendor/`, `web/static/icons/`, `tools/qr-decode/`를 고치지 않는다. 어긋나 보이면 멈춘다.
-- 수용 테스트를 통과시키려고 판정, 기다리는 시간, 제한 시간을 바꾸지 않는다.
+- `PRD.md`, `prd/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `ROADMAP.md`의 «진행» 밖, `scripts/auto.sh`, `scripts/auto-settings.json`, `web/static/vendor/`, `web/static/icons/`, `tools/qr-decode/`를 고치지 않는다. 어긋나 보이면 멈춘다.
+- 확인을 통과시키려고 단계 정의와 `prd/15`의 판정, 기다리는 시간, 제한 시간을 바꾸지 않는다. 단위 테스트를 통과시키려고 테스트의 판정을 느슨하게 고치지 않는다.
 - `prd/01`의 스택 표(3.4절) 밖의 Go 모듈, 브라우저 파일, CDN 주소를 더하지 않는다. 외부 서비스를 부르는 코드를 더하지 않는다.
 - 서명 기능, 니모닉과 개인 키를 받는 입력, 하드월렛을 케이블로 연결하는 기능을 만들지 않는다. 앱은 127.0.0.1에만 묶는다.
 
 ### 오래 걸리는 명령과 개발 인스턴스
 
-- 수용 테스트는 S11에서만 돌린다.
 - 몇 분 넘게 걸리는 명령은 `nohup`으로 띄워 출력과 `exit=` 줄을 파일에 남기고, 끝 줄이 나올 때까지 기다려 판정한다.
 - 개발 인스턴스는 `ROADMAP.md`의 «개발 인스턴스» 명령으로만 띄우고 멈춘다.
 
 ### 무인으로 이어서 만드는 경우
 
-`scripts/auto.sh build`(S00~S10)와 `scripts/auto.sh test`(S11)는 단계마다 새 세션을 띄워 차례로 맡긴다. 요청문 끝에 «무인 실행»이라고 적혀 있으면 이 절을 함께 따른다. 위의 규칙은 모두 그대로다.
+`scripts/auto.sh build`(S00~S10)와 `scripts/auto.sh test`(S11 전체 점검)는 단계마다 새 세션을 띄워 차례로 맡긴다. 요청문 끝에 «무인 실행»이라고 적혀 있으면 이 절을 함께 따른다. 위의 규칙은 모두 그대로다.
 
 - 세션 하나가 단계 하나를 맡는다. 다음 단계는 스크립트가 새 세션으로 띄우므로, 끝 보고의 «사람이 할 일»에는 다음 요청문 대신 «다음 단계는 auto.sh가 이어 간다»고 적는다.
 - 지켜보는 사람이 없다. 사람의 일이나 결정이 필요하면 기다리지 않고 «멈추고 사람에게 알린다»의 1~3을 한 뒤 세션을 끝낸다. 스크립트가 «진행»의 메모를 사람에게 보이고, 사람이 `scripts/auto.sh build --resume "한 일이나 정한 것"`으로 이어 간다.
@@ -146,7 +145,7 @@
 
 ### 커밋
 
-- 커밋 전에 `git status --short`로 목록을 보고 파일을 골라 더한다. `git add -A`, `git add .`를 쓰지 않는다. `regtest.env`, DB, 키, 설정, PSBT, `bin/`, 백업, 책 파일과 가이드북은 커밋하지 않는다.
+- 커밋 전에 `git status --short`로 목록을 보고 파일을 골라 더한다. `git add -A`, `git add .`를 쓰지 않는다. DB, 키, 설정, RPC 비밀번호 파일, PSBT, `bin/`, 백업, 책 파일과 가이드북은 커밋하지 않는다.
 - 끝 확인을 모두 통과하고 남은 지적이 없으면 단계 커밋을 한다. 제목은 `[S04] 첫 동기화와 대기 줄`처럼 단계 ID와 이름이고, 본문에 바꾼 것을 항목으로 적는다. 이 커밋에 `ROADMAP.md`는 넣지 않는다.
 - 이어서 «진행» 줄에 `done`과 단계 커밋 해시를 적고 `[S04] 진행 표시`로 하나 더 커밋한다. 코드 변경이 없는 단계는 이 커밋만 한다.
 - 멈출 때는 커밋하지 않는다. 사람이 말하지 않으면 푸시하지 않는다.

@@ -126,7 +126,7 @@ show_screen() {
   box_line ""
   box_line "3. LLM을 활용한 개발" "$C_BOLD"
   box_line "   코딩 에이전트(기본 Claude Code)가 PRD와 로드맵대로 지갑을" "$C_DIM"
-  box_line "   regtest에서 처음부터 만들고 수용 테스트 98개로 판정한다." "$C_DIM"
+  box_line "   testnet4에서 처음부터 만들고 단계마다 점검해 판정한다." "$C_DIM"
   box_line "   몇 시간 걸린다. 사람이 검수한 빌드만 이 기기에 설치한다." "$C_DIM"
   box_line ""
   box_line "4. 종료" "$C_BOLD"

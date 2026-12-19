@@ -66,7 +66,7 @@ choose_method() {
   title "2. 설치 방법"
   ask_choice "어떻게 설치할까?" 1 \
     "$(method_label build) — 이 저장소의 소스를 빌드해 서비스로 등록한다" \
-    "$(method_label agent) — 코딩 에이전트가 PRD와 로드맵대로 만들고 수용 테스트로 판정한 뒤 설치한다(몇 시간)"
+    "$(method_label agent) — 코딩 에이전트가 PRD와 로드맵대로 testnet4에서 만들고 전체 점검을 통과한 뒤 설치한다(몇 시간)"
   case "$CHOICE" in 1) SEL_METHOD=build ;; 2) SEL_METHOD=agent ;; esac
 }
 

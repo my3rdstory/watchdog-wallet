@@ -18,7 +18,7 @@ func open(t *testing.T, dir, network string) *Store {
 
 func TestNewDB(t *testing.T) {
 	dir := t.TempDir()
-	s := open(t, dir, "regtest")
+	s := open(t, dir, "testnet4")
 	defer s.Close()
 	db := s.DB()
 
@@ -33,7 +33,7 @@ func TestNewDB(t *testing.T) {
 		meta[k] = v
 	}
 	rows.Close()
-	if len(meta) != 3 || meta["schema_version"] != "1" || meta["network"] != "regtest" {
+	if len(meta) != 3 || meta["schema_version"] != "1" || meta["network"] != "testnet4" {
 		t.Fatalf("meta = %v", meta)
 	}
 	if !strings.HasSuffix(meta["created_at"], "Z") || len(meta["created_at"]) != len("2026-11-28T07:00:00Z") {
@@ -89,10 +89,10 @@ func TestReopenAndNetworkMismatch(t *testing.T) {
 
 func TestBadSchemaVersion(t *testing.T) {
 	dir := t.TempDir()
-	s := open(t, dir, "regtest")
+	s := open(t, dir, "testnet4")
 	s.DB().Exec(`UPDATE meta SET value='2' WHERE key='schema_version'`)
 	s.Close()
-	_, err := Open(filepath.Join(dir, DBFileName), "regtest")
+	_, err := Open(filepath.Join(dir, DBFileName), "testnet4")
 	if err == nil {
 		t.Fatal("schema_version 2를 받았다")
 	}
@@ -103,7 +103,7 @@ func TestBadSchemaVersion(t *testing.T) {
 
 func TestFilePerms(t *testing.T) {
 	dir := t.TempDir()
-	s := open(t, dir, "regtest")
+	s := open(t, dir, "testnet4")
 	defer s.Close()
 	if _, err := s.DB().Exec(`INSERT INTO sessions VALUES('a','b','c')`); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestOddPaths(t *testing.T) {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		s := open(t, dir, "regtest")
+		s := open(t, dir, "testnet4")
 		var fk, bt int
 		s.DB().QueryRow(`PRAGMA foreign_keys`).Scan(&fk)
 		s.DB().QueryRow(`PRAGMA busy_timeout`).Scan(&bt)
@@ -152,7 +152,7 @@ func TestOddPaths(t *testing.T) {
 func TestRelativePath(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
-	s, err := Open("rel.db", "regtest")
+	s, err := Open("rel.db", "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}

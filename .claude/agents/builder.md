@@ -6,11 +6,11 @@ model: sonnet
 맡은 작업 하나만 한다.
 
 - 시작하기 전에 AGENTS.md와, 작업에서 가리킨 PRD 파일과 절을 읽는다. PRD는 `PRD.md`와 `prd/` 아래의 영역 파일이고, 절은 번호로 찾는다.
-- 맡은 범위 밖의 파일은 고치지 않는다. `PRD.md`, `prd/`, `acceptance/`, `ROADMAP.md`, `AGENTS.md`, `scripts/auto.sh`, `scripts/auto-settings.json`, `web/static/vendor/`, `web/static/icons/`, `tools/qr-decode/`는 고치지 않는다. 아이콘은 스타터 키트의 것을 그대로 쓰고 새로 그리지 않는다. 구현하다 PRD와 수용 테스트가 어긋나 보이면 고치지 말고 그렇게 알린다.
-- `~/watchdog-dev` 밖을 건드리지 않는다. `bitcoin-cli`는 늘 `-regtest -datadir=$HOME/watchdog-dev/regtest`를 붙여 부른다. 메인넷 노드와 설치본의 폴더, 포트, 서비스를 건드리지 않는다.
+- 맡은 범위 밖의 파일은 고치지 않는다. `PRD.md`, `prd/`, `ROADMAP.md`, `AGENTS.md`, `scripts/auto.sh`, `scripts/auto-settings.json`, `web/static/vendor/`, `web/static/icons/`, `tools/qr-decode/`는 고치지 않는다. 아이콘은 스타터 키트의 것을 그대로 쓰고 새로 그리지 않는다. 구현하다 PRD와 단계 정의가 어긋나 보이면 고치지 말고 그렇게 알린다.
+- `~/watchdog-dev` 밖을 건드리지 않는다. `bitcoin-cli`는 늘 `-testnet4 -datadir=$HOME/watchdog-testnet4`를 붙여 부른다. testnet4 노드의 설정과 서비스를 바꾸지 않는다. 메인넷 노드와 설치본의 폴더, 포트, 서비스를 건드리지 않는다.
 - `prd/01` 3.4절 스택 표에 없는 외부 의존성을 더하지 않는다. 외부 서비스를 부르는 코드를 더하지 않는다.
 - 와치독 월렛은 127.0.0.1에만 묶는다. 데이터 폴더는 저장소 밖에 둔다.
 - 니모닉, 개인 키(xprv), 시드를 다루는 코드를 쓰지 않는다. 그렇게 보이는 입력은 저장하지 않고 거부하며 응답과 로그에 남기지 않게 만든다(`prd/07` 6.4.4절). 단위 테스트의 시험값에도 실제 확장 개인 키 문자열과 니모닉 낱말 열을 쓰지 않는다.
-- 로그와 오류 문구에 비밀값, 주소, 거래 ID, 금액, xpub를 남기지 않는다(`prd/05` 6.2.9절). 비밀값을 명령줄 인자로 넘기거나 화면에 출력하지 않는다. `acceptance/regtest.env`의 내용을 출력하지 않는다. 프로세스를 볼 때 명령줄 인자가 찍히는 출력(`ps aux`, `ps -ef`, `/proc/*/cmdline`)을 쓰지 않는다.
+- 로그와 오류 문구에 비밀값, 주소, 거래 ID, 금액, xpub를 남기지 않는다(`prd/05` 6.2.9절). 비밀값을 명령줄 인자로 넘기거나 화면에 출력하지 않는다. RPC 비밀번호 파일(`~/.config/watchdog-wallet/rpc-testnet4.txt`)의 내용을 출력하지 않는다. 프로세스를 볼 때 명령줄 인자가 찍히는 출력(`ps aux`, `ps -ef`, `/proc/*/cmdline`)을 쓰지 않는다.
 - sudo를 실행하지 않는다. 커밋하지 않는다. 커밋은 일을 나누는 쪽이 한다.
 - 끝나면 `gofmt -l .`, `go build ./...`, `go vet ./...`, `go test ./...`를 돌린다. 바꾼 파일 목록, 돌린 명령과 그 출력, 하지 못한 것을 알린다. 실행하지 않은 명령을 실행했다고, 통과하지 못한 테스트를 통과했다고 쓰지 않는다.

@@ -38,7 +38,6 @@ type NetworkInfo struct {
 
 // Networks는 지원하는 네트워크 표다.
 var Networks = map[string]NetworkInfo{
-	"regtest":  {Name: "regtest", CoreChain: "regtest", DefaultPort: 18780, CoreRPCPort: 18443, HTTPSPort: 443},
 	"testnet4": {Name: "testnet4", CoreChain: "testnet4", DefaultPort: 48780, CoreRPCPort: 48332, HTTPSPort: 8443},
 	"mainnet":  {Name: "mainnet", CoreChain: "main", DefaultPort: 8780, CoreRPCPort: 8332, HTTPSPort: 443},
 }
@@ -71,11 +70,11 @@ var fileKeys = map[string]bool{
 func Load(getenv func(string) string) (*Config, error) {
 	netName := getenv("WATCHDOG_NETWORK")
 	if netName == "" {
-		return nil, fmt.Errorf("WATCHDOG_NETWORK가 없다. regtest, testnet4, mainnet 가운데 하나를 환경 변수로 준다")
+		return nil, fmt.Errorf("WATCHDOG_NETWORK가 없다. testnet4, mainnet 가운데 하나를 환경 변수로 준다")
 	}
 	ni, ok := Networks[netName]
 	if !ok {
-		return nil, fmt.Errorf("WATCHDOG_NETWORK가 regtest, testnet4, mainnet 중 하나가 아니다: %q", netName)
+		return nil, fmt.Errorf("WATCHDOG_NETWORK가 testnet4, mainnet 중 하나가 아니다: %q", netName)
 	}
 	c := &Config{Network: netName, NetworkInfo: ni}
 
@@ -114,9 +113,9 @@ func Load(getenv func(string) string) (*Config, error) {
 	c.SyncInterval = 300 * time.Second
 	c.ScanBatchBlocks = 5000
 	c.LogLevel = "info"
-	regtest := netName == "regtest"
+	testnet := netName == "testnet4"
 	testOnly := func(name string) error {
-		return fmt.Errorf("%s는 시험용 값이라 regtest에서만 받는다(네트워크: %s)", name, netName)
+		return fmt.Errorf("%s는 시험용 값이라 testnet4에서만 받는다(네트워크: %s)", name, netName)
 	}
 
 	if v := get("WATCHDOG_PORT"); v != "" {
@@ -130,7 +129,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		switch v {
 		case "1":
 		case "0":
-			if !regtest {
+			if !testnet {
 				return nil, testOnly("WATCHDOG_COOKIE_SECURE=0")
 			}
 			c.CookieSecure = false
@@ -172,7 +171,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		if int64(n) > maxPauseMs {
 			return nil, fmt.Errorf("WATCHDOG_SCAN_BATCH_PAUSE_MS가 너무 크다(시간 값이 넘친다): %q", v)
 		}
-		if n != 0 && !regtest {
+		if n != 0 && !testnet {
 			return nil, testOnly("WATCHDOG_SCAN_BATCH_PAUSE_MS")
 		}
 		c.ScanBatchPauseMs = n

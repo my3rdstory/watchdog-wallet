@@ -7,7 +7,7 @@ import (
 
 func TestRPCSettingsRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	db := s.DB()
 	if _, ok, err := GetRPCSettings(ctx, db); err != nil || ok {
@@ -49,7 +49,7 @@ func TestRPCSettingsRoundTrip(t *testing.T) {
 
 func TestHasAndResetSecrets(t *testing.T) {
 	ctx := context.Background()
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	db := s.DB()
 	has := func() bool {

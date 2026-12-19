@@ -268,7 +268,7 @@ func TestDeleteWaitTimeoutRestores(t *testing.T) {
 	id := syncAcct(t, e, 0)
 	ids := strconv.FormatInt(id, 10)
 	release := make(chan struct{})
-	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest",
+	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "testnet4",
 		Node: func(ctx context.Context) (syncer.Node, error) {
 			<-release // 취소에 응하지 않는 실행이다
 			return nil, syncer.ErrNoRPC
@@ -310,7 +310,7 @@ func TestSyncStatusNextAutoAndRecollecting(t *testing.T) {
 	e := newAcctEnv(t, true)
 	id := syncAcct(t, e, 0)
 	ids := strconv.FormatInt(id, 10)
-	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest", SyncInterval: time.Hour,
+	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "testnet4", SyncInterval: time.Hour,
 		Node: func(ctx context.Context) (syncer.Node, error) { return nil, syncer.ErrNoRPC }})
 	e.s.sync = w
 	st := e.apiJSON(t, "/api/sync/status", 200)
@@ -366,7 +366,7 @@ func TestDeleteCancelsRunningSync(t *testing.T) {
 	id := syncAcct(t, e, 0)
 	ids := strconv.FormatInt(id, 10)
 	entered := make(chan struct{}, 1)
-	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest",
+	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "testnet4",
 		Node: func(ctx context.Context) (syncer.Node, error) {
 			entered <- struct{}{}
 			<-ctx.Done()
@@ -618,7 +618,7 @@ func TestSyncPageIncludesFragment(t *testing.T) {
 type blockNode struct{ tip int64 }
 
 func (n blockNode) GetBlockchainInfo(context.Context) (*corerpc.BlockchainInfo, error) {
-	return &corerpc.BlockchainInfo{Chain: "regtest", Blocks: n.tip}, nil
+	return &corerpc.BlockchainInfo{Chain: "testnet4", Blocks: n.tip}, nil
 }
 func (n blockNode) GetNetworkInfo(context.Context) (*corerpc.NetworkInfo, error) {
 	return &corerpc.NetworkInfo{Version: 999999999}, nil
@@ -672,7 +672,7 @@ func runBlocked(t *testing.T, e *acctEnv, id int64, ready func(*syncer.Running) 
 // runBlockedTip은 노드의 끝 높이를 정한다. 끝 높이가 체크포인트(20)와 같으면 본 훑기를 건너뛰고 멤풀 호출에서 멈춘다.
 func runBlockedTip(t *testing.T, e *acctEnv, id, tip int64, ready func(*syncer.Running) bool) {
 	t.Helper()
-	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest",
+	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "testnet4",
 		Node: func(context.Context) (syncer.Node, error) { return blockNode{tip: tip}, nil }})
 	w.Start(context.Background())
 	t.Cleanup(w.Stop)

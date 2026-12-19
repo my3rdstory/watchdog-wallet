@@ -96,8 +96,7 @@ func TestSettingsAccessGuide(t *testing.T) {
 		cmd  string
 		url  string
 	}{
-		{"regtest", 0, "tailscale serve --bg --https=443 " + originOf("http", "127.0.0.1:18780"), originOf("http", "127.0.0.1:18780")},
-		{"regtest", 18791, "tailscale serve --bg --https=443 " + originOf("http", "127.0.0.1:18791"), originOf("http", "127.0.0.1:18791")},
+		{"testnet4", 18791, "tailscale serve --bg --https=8443 " + originOf("http", "127.0.0.1:18791"), originOf("http", "127.0.0.1:18791")},
 		{"testnet4", 0, "tailscale serve --bg --https=8443 " + originOf("http", "127.0.0.1:48780"), originOf("http", "127.0.0.1:48780")},
 		{"mainnet", 0, "tailscale serve --bg --https=443 " + originOf("http", "127.0.0.1:8780"), originOf("http", "127.0.0.1:8780")},
 	}
@@ -119,12 +118,12 @@ func TestTrustedOriginHostMustFitAllowList(t *testing.T) {
 	e := newSeeded(t, nil)
 	for _, h := range []string{"[::ffff:1.2.3.4]", "[fe80::1%25eth0]"} {
 		o := originOf("https", h)
-		if _, err := newServer(Options{DB: e.s.opts.DB, SchemaVersion: "1", Network: "regtest", TrustedOrigins: []string{o}}); err == nil {
+		if _, err := newServer(Options{DB: e.s.opts.DB, SchemaVersion: "1", Network: "testnet4", TrustedOrigins: []string{o}}); err == nil {
 			t.Errorf("Host 허용 목록에 못 넣는 신뢰 출처를 받았다: %s", h)
 		}
 	}
 	for _, h := range []string{"node.example", "node.example:8443", "[fd7a::1]"} {
-		if _, err := newServer(Options{DB: e.s.opts.DB, SchemaVersion: "1", Network: "regtest", TrustedOrigins: []string{originOf("https", h)}}); err != nil {
+		if _, err := newServer(Options{DB: e.s.opts.DB, SchemaVersion: "1", Network: "testnet4", TrustedOrigins: []string{originOf("https", h)}}); err != nil {
 			t.Errorf("일반 출처를 거부했다: %s: %v", h, err)
 		}
 	}

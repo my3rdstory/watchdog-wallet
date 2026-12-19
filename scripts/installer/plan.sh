@@ -113,11 +113,11 @@ build_plan() {
       plan_add "만들기를 떼어 놓고 이어 간다(이미 돌고 있으면 그대로 둔다)" step_agent_build ;;
     testing)
       agent_show_status
-      plan_add "수용 테스트를 떼어 놓고 시작한다(scripts/auto.sh test --detach, 30분 넘게)" step_agent_test ;;
+      plan_add "전체 점검(S11)을 떼어 놓고 시작한다(scripts/auto.sh test --detach, 한 시간 넘게)" step_agent_test ;;
     failed)
       agent_show_status
-      say "  수용 테스트가 통과하지 않았다: $(tail -n 2 "$WD_DEV/acceptance-runs/last.txt" 2>/dev/null | tr '\n' ' ')"
-      plan_add "수용 테스트를 다시 떼어 놓고 시작한다" step_agent_test ;;
+      say "  전체 점검을 통과하지 않았다: $(tail -n 2 "$WD_DEV/check-runs/last.txt" 2>/dev/null | tr '\n' ' ')"
+      plan_add "전체 점검을 다시 떼어 놓고 시작한다" step_agent_test ;;
     ready)
       plan_conflicts
       plan_add "사람이 검수했는지 확인한다(README «테스트할 것»)" step_agent_review

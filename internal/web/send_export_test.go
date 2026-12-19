@@ -22,7 +22,7 @@ func TestGroupBy4(t *testing.T) {
 			t.Fatalf("groupBy4(%q) = %q, 기대 %q", c.in, got, c.want)
 		}
 	}
-	if strings.ReplaceAll(groupBy4("bcrt1qabcdefghijklmnop"), " ", "") != "bcrt1qabcdefghijklmnop" {
+	if strings.ReplaceAll(groupBy4("tb1qabcdefghijklmnop"), " ", "") != "tb1qabcdefghijklmnop" {
 		t.Fatal("띄어쓰기를 지우면 원래 글자여야 한다")
 	}
 }

@@ -27,7 +27,7 @@
 | `getblockchaininfo` | 없음 | chain 검사, 노드 상태 | |
 | `getnetworkinfo` | 없음 | 코어 버전(`version`, `subversion`) | |
 | `getindexinfo` | 없음 | 블록 필터 인덱스 상태 | `[확인됨]` txindex를 끈 노드에서 블록 필터 인덱스만 나온다 |
-| `getmempoolinfo` | 없음 | `mempoolminfee` | `[확인됨]` 새 regtest에서 0.00000100 |
+| `getmempoolinfo` | 없음 | `mempoolminfee` | `[확인됨]` 거래가 없는 새 로컬 시험 체인에서 0.00000100 |
 | `getblockcount` | 없음 | 최신 높이 | |
 | `getblockhash` | 높이 | 체크포인트 해시, 기준점, 재조직 확인, 수수료용 블록 해시 | |
 | `getblockheader` | 블록 해시, `true` | 블록 시각 | |
@@ -35,12 +35,12 @@
 | `deriveaddresses` | descriptor, `[시작, 끝]` | 주소 파생 | `[확인됨]` 0번 주소가 같은 descriptor의 코어 지갑 첫 주소와 같다 |
 | `validateaddress` | 주소 | 받는 주소와 검색어 검사, scriptPubKey 길이 | |
 | `scanblocks` | `"start"`, `[{"desc":…, "range":[0, 끝]}…]`, 시작 높이, 끝 높이 | 관련 블록 찾기 | `[확인됨]` 키 출처가 붙은 descriptor로 입금 거래가 든 블록을 찾았다. 내 출력을 입력으로 쓰기만 한 블록도 돌려주고, 무효로 한 블록은 돌려주지 않는다 |
-| `scanblocks` | `"abort"` | 동기화 취소(보내기만 하고 멈춘다고 기대하지 않는다, 6.5.8절) | `[확인됨]` regtest(블록 248)에서 진행 중인 `start`에 `abort`를 보내면 `true`를 돌려주지만 그 `start`는 `completed: true`로 끝났다(노드에서 한 번, 수용 테스트 앱 로그에서 두 번). 같은 동안 `scanblocks "status"`는 `progress` 100을 돌려줘 진행 판단에 쓸 수 없었다. (확인 필요: 메인넷의 큰 훑기에서는 `completed: false`로 끝나는지, `prd/90`의 확인 4번) |
+| `scanblocks` | `"abort"` | 동기화 취소(보내기만 하고 멈춘다고 기대하지 않는다, 6.5.8절) | `[확인됨]` 로컬 시험 체인(블록 248)에서 진행 중인 `start`에 `abort`를 보내면 `true`를 돌려주지만 그 `start`는 `completed: true`로 끝났다(노드에서 한 번, 1차 구현의 앱 로그에서 두 번). 같은 동안 `scanblocks "status"`는 `progress` 100을 돌려줘 진행 판단에 쓸 수 없었다. (확인 필요: 메인넷의 큰 훑기에서는 `completed: false`로 끝나는지, `prd/90`의 확인 4번) |
 | `getdescriptoractivity` | 블록 해시 배열, scanobjects, `false` | 확정 이벤트 | `[확인됨]` receive 이벤트(금액, 높이, 주소)를 돌려줬다. 활성 체인 밖 블록 해시에는 오류 -8 «Block is not in main chain»을 돌려준다 |
 | `getdescriptoractivity` | `[]`, scanobjects, `true` | 멤풀 이벤트 | `[확인됨]` 높이 없는 spend와 receive 이벤트가 나온다 |
 | `getrawtransaction` | txid, `2`, 블록 해시 | 확정 거래의 수수료 | `[확인됨]` txindex 없이 `fee`와 입력의 이전 출력 금액이 나온다 |
 | `getmempoolentry` | txid | 미확인 거래의 수수료 | `[확인됨]` `fees.base` |
-| `estimatesmartfee` | `3` | 전송 수수료율 | `[확인됨]` 새 regtest에서 수수료율 없이 `errors`만 돌려준다. 거래가 쌓인 regtest(수용 테스트를 끝까지 돌린 직후)에서는 `{"feerate": 0.00000100, "estimator": "mempool_policy", "blocks": 2}`를 돌려줬다 |
+| `estimatesmartfee` | `3` | 전송 수수료율 | `[확인됨]` 거래가 없는 새 로컬 시험 체인에서 수수료율 없이 `errors`만 돌려준다. 거래가 쌓인 로컬 시험 체인에서는 `{"feerate": 0.00000100, "estimator": "mempool_policy", "blocks": 2}`를 돌려줬다. testnet4에서 돌려주는 값은 `[확인 전]`이다 |
 | `createpsbt` | 입력 배열, 출력 배열, `0`, `true`, `2`, `0` | 서명 전 PSBT의 뼈대. 다섯째 인자는 거래 버전(2), 여섯째 인자는 PSBT 버전(0)이다. 코어 32.1은 둘 다 기본값이 2라서 여섯째 인자를 주지 않으면 PSBT 버전 2가 나온다 | `[확인됨]`(실습 기기) |
 | `utxoupdatepsbt` | PSBT, scanobjects | 입력의 `witness_utxo`와 키 출처 채우기 | `[확인됨]` 입력과 잔돈 출력에 `bip32_derivs`가 채워지고 남에게 가는 출력에는 채워지지 않는다 |
 | `decodepsbt` | PSBT | 초안 검증과 내역, 서명본 대조 | `[확인됨]` |
@@ -71,7 +71,7 @@
 
 1. 입력을 검사한다.
 2. 그 정보로 `getblockchaininfo`를 부른다(30초 상한, 6.1.2절). 실패하면(6.1.2절의 다섯 종류) 저장하지 않고 502와 5.2절의 문구를 보인다. 입력 오류(1단계)에서는 노드에 요청하지 않는다.
-3. `chain`이 3.5절 표의 값과 다르면 저장하지 않고 400 «노드의 chain이 main이다. 이 인스턴스는 regtest다»처럼 보인다.
+3. `chain`이 3.5절 표의 값과 다르면 저장하지 않고 400 «노드의 chain이 main이다. 이 인스턴스는 testnet4다»처럼 보인다.
 4. 비밀번호를 6.2.8절대로 암호화해 저장하고 `303 /settings`로 보낸다.
 5. 저장한 뒤 계정이 있으면 모든 계정을 대기 줄에 세운다(trigger `manual`).
 

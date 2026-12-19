@@ -84,7 +84,7 @@ func TestLockFileMode(t *testing.T) {
 
 func seedSecrets(t *testing.T, dir string) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(dir, store.DBFileName), "regtest")
+	st, err := store.Open(filepath.Join(dir, store.DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func dataDirEnv(t *testing.T) string {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WATCHDOG_NETWORK", "regtest")
+	t.Setenv("WATCHDOG_NETWORK", "testnet4")
 	t.Setenv("WATCHDOG_DATA_DIR", dir)
 	return dir
 }
@@ -125,7 +125,7 @@ func TestResetSecrets(t *testing.T) {
 		lines[2] != "새 secret.key를 만들었다" {
 		t.Fatalf("stdout %q", out.String())
 	}
-	st, err := store.Open(filepath.Join(dir, store.DBFileName), "regtest")
+	st, err := store.Open(filepath.Join(dir, store.DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestResetSecretsNoDBNoKey(t *testing.T) {
 
 func TestResetSecretsNoDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "없음")
-	t.Setenv("WATCHDOG_NETWORK", "regtest")
+	t.Setenv("WATCHDOG_NETWORK", "testnet4")
 	t.Setenv("WATCHDOG_DATA_DIR", dir)
 	var out, errb bytes.Buffer
 	if code := run([]string{"reset-secrets"}, &out, &errb); code != 1 {
@@ -198,7 +198,7 @@ func TestResetSecretsLocked(t *testing.T) {
 	if !strings.Contains(errb.String(), "같은 데이터 폴더로 다른 프로세스가 돌고 있다. 서버가 돌고 있으면 먼저 멈춘다") {
 		t.Fatalf("stderr %q", errb.String())
 	}
-	st, err := store.Open(filepath.Join(dir, store.DBFileName), "regtest")
+	st, err := store.Open(filepath.Join(dir, store.DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func (r *recordRequester) Request(id int64, trigger string) syncer.RequestResult
 // 지우는 중이 아닌 모든 계정을 ID 오름차순으로 trigger startup으로 요청한다.
 func TestRecoverThenRequestStartup(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), store.DBFileName), "regtest")
+	st, err := store.Open(filepath.Join(t.TempDir(), store.DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestRecoverThenRequestStartup(t *testing.T) {
 	var ids []int64
 	for i, x := range []string{"tpub-a", "tpub-b", "tpub-c"} {
 		pre := string(rune('a' + i))
-		id, err := store.InsertAccount(ctx, st.DB(), store.NewAccount{Network: "regtest", Label: "계정 " + pre, ScriptType: "native_segwit",
+		id, err := store.InsertAccount(ctx, st.DB(), store.NewAccount{Network: "testnet4", Label: "계정 " + pre, ScriptType: "native_segwit",
 			Xpub: x, MasterFingerprint: "d34db33f", AccountPath: "84h/1h/0h", DescExternal: "desc-ext#aaaaaaaa", DescInternal: "desc-int#bbbbbbbb"},
 			addrs(pre+"e"), addrs(pre+"i"))
 		if err != nil {

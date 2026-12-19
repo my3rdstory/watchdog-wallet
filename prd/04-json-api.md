@@ -2,9 +2,9 @@
 
 ### 5.5 JSON API
 
-수용 테스트가 판정 근거로 쓰는 읽기 전용 API다. 화면과 같은 데이터를 돌려준다. 모두 GET이고 로그인이 필요하며 응답은 `application/json; charset=utf-8`이다. 금액은 sats 정수, 높이는 정수 또는 `null`, 시각은 UTC RFC 3339다. 목록은 쪽을 나누지 않고 전부 돌려준다.
+손 대조와 전체 점검(7.3절, 7.4절)이 판정 근거로 쓰는 읽기 전용 API다. 화면과 같은 데이터를 돌려준다. 모두 GET이고 로그인이 필요하며 응답은 `application/json; charset=utf-8`이다. 금액은 sats 정수, 높이는 정수 또는 `null`, 시각은 UTC RFC 3339다. 목록은 쪽을 나누지 않고 전부 돌려준다.
 
-참과 거짓의 형식은 필드마다 정해져 있고 한 API 안에서도 섞인다. 지금 값을 그대로 두며 바꾸지 않는다(수용 테스트가 이 형식으로 읽는다).
+참과 거짓의 형식은 필드마다 정해져 있고 한 API 안에서도 섞인다. 지금 값을 그대로 두며 바꾸지 않는다(단위 테스트와 손 대조가 이 형식으로 읽는다).
 
 | 형식 | 필드 |
 |---|---|
@@ -31,12 +31,12 @@
 
 ```json
 {
-  "network": "regtest",
+  "network": "testnet4",
   "app_version": "0.1.0",
   "schema_version": 1,
-  "config": {"scan_batch_blocks": 10, "scan_batch_pause_ms": 200, "sync_interval_sec": 10, "cookie_secure": true},
+  "config": {"scan_batch_blocks": 5000, "scan_batch_pause_ms": 0, "sync_interval_sec": 300, "cookie_secure": true},
   "node": {
-    "configured": true, "reachable": true, "chain": "regtest",
+    "configured": true, "reachable": true, "chain": "testnet4",
     "blocks": 250, "headers": 250, "initial_block_download": false,
     "version": 320100, "subversion": "/Satoshi:32.1.0/", "pruned": false,
     "blockfilterindex": {"present": true, "synced": true, "best_block_height": 250},

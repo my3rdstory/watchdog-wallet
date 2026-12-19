@@ -4,7 +4,7 @@
 #
 #   scripts/auto.sh check     준비할 것: 필요한 프로그램과 폴더를 확인한다(아무것도 바꾸지 않는다)
 #   scripts/auto.sh build     실행할 것: ROADMAP.md의 S00~S10을 단계마다 새 에이전트 세션에 맡긴다
-#   scripts/auto.sh test      테스트할 것: S11(수용 테스트 98개와 저장소 검사)을 맡긴다
+#   scripts/auto.sh test      테스트할 것: S11(testnet4 전체 점검과 저장소 검사)을 맡긴다
 #   scripts/auto.sh status    «진행» 표와 멈춘 까닭을 보인다
 #
 # build와 test의 옵션:
@@ -105,7 +105,7 @@ do_check() {
 
   if [ "$repo" = "$dev/watchdog-wallet" ]; then ok "작업 저장소 $repo"
   else no "작업 저장소가 $dev/watchdog-wallet 이 아니다(지금 $repo). ROADMAP.md의 경로가 그 폴더로 정해져 있다"; fi
-  for f in AGENTS.md ROADMAP.md PRD.md acceptance/run-regtest.sh scripts/auto-settings.json; do
+  for f in AGENTS.md ROADMAP.md PRD.md docs/testnet4-리허설.md scripts/auto-settings.json; do
     [ -f "$repo/$f" ] || no "$f 가 없다(스타터 키트를 푼 폴더가 맞는지 본다)"
   done
   st=$(state_of S00 2>/dev/null)
@@ -130,7 +130,7 @@ do_check() {
     if [ -n "$v" ] && [ "$v" -ge 29 ]; then ok "비트코인 코어 v$v (bitcoind, bitcoin-cli)"
     else no "비트코인 코어의 판을 읽지 못했거나 v29보다 낮다($(bitcoind --version 2>/dev/null | head -n 1))"; fi
   else
-    no "bitcoind, bitcoin-cli 명령이 PATH에 없다(비트코인 코어 v29 이상. 메인넷 동기화는 필요 없다)"
+    no "bitcoind, bitcoin-cli 명령이 PATH에 없다(비트코인 코어 v29 이상. 만들기는 testnet4 노드에서 한다)"
   fi
 
   if jq --version 2>/dev/null | grep -q '^jq-1\.'; then :; else
@@ -145,9 +145,11 @@ do_check() {
   else no "에이전트 명령이 없다: $first (Claude Code를 설치하고 로그인하거나 WATCHDOG_AGENT_CMD를 정한다)"; fi
 
   if [ "$st" = todo ] && command -v ss > /dev/null 2>&1; then
-    if [ -n "$(ss -ltnH '( sport = :18443 or sport = :18444 or sport = :18781 or sport = :18791 )' 2>/dev/null)" ]; then
-      no "포트 18443, 18444, 18781, 18791 가운데 이미 쓰는 것이 있다(다른 regtest 노드나 앱을 멈춘다)"
-    else ok "포트 18443, 18444, 18781, 18791이 비어 있다"; fi
+    if [ -n "$(ss -ltnH '( sport = :18781 or sport = :18791 )' 2>/dev/null)" ]; then
+      no "포트 18781, 18791 가운데 이미 쓰는 것이 있다(다른 개발 인스턴스를 멈춘다)"
+    else ok "포트 18781, 18791이 비어 있다"; fi
+    if [ -f "$HOME/watchdog-testnet4/bitcoin.conf" ]; then ok "testnet4 노드 설정 ~/watchdog-testnet4/bitcoin.conf"
+    else ok "testnet4 노드가 아직 없다(S00이 docs/testnet4-리허설.md대로 만들고, 초기 동기화에 몇 시간 걸린다)"; fi
   fi
 
   echo
@@ -171,7 +173,7 @@ make_prompt() {
   local s="$1" st="$2" p
   if [ "$st" = todo ]; then
     p="ROADMAP.md의 $s 「$(stage_name "$s")」 단계를 진행해 줘."
-    [ "$s" = S11 ] && p="$p 수용 테스트는 끝 줄이 나올 때까지 기다린 뒤 판정해."
+    [ "$s" = S11 ] && p="$p 첫 동기화와 확정은 끝날 때까지 기다린 뒤 판정해."
   else
     p="ROADMAP.md의 진행에서 끝나지 않은 첫 단계부터 이어서 해 줘."
     [ -n "$resume_say" ] && p="$resume_say $p"
@@ -301,12 +303,12 @@ flock -n 9 || { echo "오류: 다른 auto.sh가 이미 돌고 있다($dev/auto.l
 say "auto.sh $cmd 시작(에이전트 명령: ${agent_cmd[*]})"
 if [ "$cmd" = build ]; then
   run_range "${BUILD_STAGES[@]}"; rc=$?
-  [ "$rc" -eq 0 ] && echo "다음: scripts/auto.sh test --detach (수용 테스트 98개. 30분 넘게 걸릴 수 있다)"
+  [ "$rc" -eq 0 ] && echo "다음: scripts/auto.sh test --detach (testnet4 전체 점검. 한 시간 넘게 걸릴 수 있다)"
 else
   run_range "${TEST_STAGES[@]}"; rc=$?
   if [ "$rc" -eq 0 ]; then
-    echo "수용 테스트 결과: $dev/acceptance-runs/last.txt"
-    echo "다음은 사람의 검수다. ROADMAP.md S11의 «사람이 멈추는 곳»과 공개 저장소 README.md의 «테스트할 것»을 본다."
+    echo "전체 점검 결과: $dev/check-runs/last.txt"
+    echo "다음은 사람의 검수와 testnet4 리허설이다. ROADMAP.md S11의 «사람이 멈추는 곳», 공개 저장소 README.md의 «테스트할 것», docs/testnet4-리허설.md를 본다."
   fi
 fi
 exit "$rc"

@@ -14,7 +14,7 @@ import (
 
 func syncFixture(t *testing.T) (*Store, int64, int64) {
 	t.Helper()
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	t.Cleanup(func() { s.Close() })
 	ctx := context.Background()
 	id, err := InsertAccount(ctx, s.DB(), newAcct("tpub-sync", "native_segwit"), addrs("e", 10), addrs("i", 10))
@@ -823,7 +823,7 @@ func TestRollbackKeepsLowestInRun(t *testing.T) {
 }
 
 func TestInterruptOpenRuns(t *testing.T) {
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	ctx := context.Background()
 	a, err := InsertAccount(ctx, s.DB(), newAcct("tpub-int-a", "native_segwit"), addrs("ae", 10), addrs("ai", 10))
@@ -937,7 +937,7 @@ func TestFinishRunTimeFormats(t *testing.T) {
 }
 
 func TestListRecentTransactions(t *testing.T) {
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	defer s.Close()
 	ctx := context.Background()
 	db := s.DB()

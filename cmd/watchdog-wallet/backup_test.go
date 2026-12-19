@@ -24,12 +24,12 @@ func seedBackup(t *testing.T) string {
 	if _, err := secret.Create(dir); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, store.DBFileName), "regtest")
+	st, err := store.Open(filepath.Join(dir, store.DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	a := store.NewAccount{Network: "regtest", Label: "시험 tpub-test-1", ScriptType: "native_segwit", Xpub: "tpub-test-1",
+	a := store.NewAccount{Network: "testnet4", Label: "시험 tpub-test-1", ScriptType: "native_segwit", Xpub: "tpub-test-1",
 		MasterFingerprint: "d34db33f", AccountPath: "84h/1h/0h", DescExternal: "desc-ext#aaaaaaaa", DescInternal: "desc-int#bbbbbbbb"}
 	if _, err := store.InsertAccount(context.Background(), st.DB(), a, addrs("e"), addrs("i")); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func checkBackup(t *testing.T, dir, out string) {
 		t.Fatalf("값이 다르다: %v", list[0])
 	}
 	checkCopyFiles(t, out)
-	st, err := store.Open(filepath.Join(out, store.DBFileName), "regtest")
+	st, err := store.Open(filepath.Join(out, store.DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,12 +171,12 @@ func TestBackupWhileLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	live, err := store.Open(filepath.Join(dir, store.DBFileName), "regtest")
+	live, err := store.Open(filepath.Join(dir, store.DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer live.Close()
-	b := store.NewAccount{Network: "regtest", Label: "시험 tpub-test-2", ScriptType: "native_segwit", Xpub: "tpub-test-2",
+	b := store.NewAccount{Network: "testnet4", Label: "시험 tpub-test-2", ScriptType: "native_segwit", Xpub: "tpub-test-2",
 		MasterFingerprint: "d34db33f", AccountPath: "84h/1h/1h", DescExternal: "desc-ext#cccccccc", DescInternal: "desc-int#dddddddd"}
 	if _, err := store.InsertAccount(context.Background(), live.DB(), b, addrs("f"), addrs("j")); err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestBackupWhileLocked(t *testing.T) {
 		t.Fatalf("accounts.json: %v %d", err, len(list))
 	}
 	checkCopyFiles(t, out)
-	cp, err := store.OpenReadOnly(filepath.Join(out, store.DBFileName), "regtest")
+	cp, err := store.OpenReadOnly(filepath.Join(out, store.DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestBackupEmptyDBFile(t *testing.T) {
 
 func TestBackupWrongNetwork(t *testing.T) {
 	dir := seedBackup(t)
-	t.Setenv("WATCHDOG_NETWORK", "testnet4")
+	t.Setenv("WATCHDOG_NETWORK", "mainnet")
 	out := filepath.Join(t.TempDir(), "b")
 	var o, e bytes.Buffer
 	if code := run([]string{"backup", "-out", out}, &o, &e); code != 1 {
@@ -266,7 +266,7 @@ func TestBackupNoOut(t *testing.T) {
 
 func TestBackupNoDataDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "없음")
-	t.Setenv("WATCHDOG_NETWORK", "regtest")
+	t.Setenv("WATCHDOG_NETWORK", "testnet4")
 	t.Setenv("WATCHDOG_DATA_DIR", dir)
 	out := filepath.Join(t.TempDir(), "b")
 	var o, e bytes.Buffer
@@ -303,7 +303,7 @@ func TestBackupOddOutNames(t *testing.T) {
 
 func TestBackupBadSchemaVersion(t *testing.T) {
 	dir := seedBackup(t)
-	st, err := store.Open(filepath.Join(dir, store.DBFileName), "regtest")
+	st, err := store.Open(filepath.Join(dir, store.DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}

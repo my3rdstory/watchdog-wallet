@@ -40,7 +40,7 @@ func TestSyncFragmentStateTexts(t *testing.T) {
 	want("취소됨")
 
 	entered := make(chan struct{}, 1)
-	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "regtest",
+	w := syncer.New(syncer.Options{DB: e.s.opts.DB, Chain: "testnet4",
 		Node: func(ctx context.Context) (syncer.Node, error) {
 			entered <- struct{}{}
 			<-ctx.Done()

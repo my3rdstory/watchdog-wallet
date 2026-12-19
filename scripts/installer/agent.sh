@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # 에이전트와 처음부터 만들기. README «에이전트와 처음부터 만들기»를 차례로 한다.
-# 만들기와 수용 테스트는 scripts/auto.sh가 단계마다 새 에이전트 세션에 맡긴다(몇 시간).
+# 만들기와 전체 점검(S11)은 scripts/auto.sh가 단계마다 새 에이전트 세션에 맡긴다(몇 시간).
+# 만들기는 testnet4 노드(~/watchdog-testnet4)에서 하고, 노드가 없으면 S00이 만든다.
 # 설치 프로그램은 만들기를 띄우고, 다시 실행하면 진행을 보고 이어 가거나 다 된 빌드를 설치한다.
 
 WD_DEV="$HOME/watchdog-dev"
@@ -12,7 +13,7 @@ agent_stage_states() { "$WD_DEV_REPO/scripts/auto.sh" status 2>/dev/null | awk '
 
 agent_detect_phase() {
   if [ ! -d "$WD_DEV_REPO" ]; then AGENT_PHASE=new; return; fi
-  local s st build_done=1 test_done=0 last="$WD_DEV/acceptance-runs/last.txt"
+  local s st build_done=1 test_done=0 last="$WD_DEV/check-runs/last.txt"
   AGENT_BLOCKED=""
   while read -r s st; do
     case "$s" in
@@ -24,7 +25,7 @@ agent_detect_phase() {
   if [ -n "$AGENT_BLOCKED" ]; then AGENT_PHASE=blocked
   elif [ "$build_done" -eq 0 ]; then AGENT_PHASE=building
   elif [ "$test_done" -eq 0 ]; then AGENT_PHASE=testing
-  elif [ -f "$last" ] && grep -q '통과 98, 실패 0' "$last" && [ "$(tail -n 1 "$last")" = "exit=0" ]; then AGENT_PHASE=ready
+  elif [ -f "$last" ] && [ "$(tail -n 1 "$last")" = "점검: 통과" ]; then AGENT_PHASE=ready
   else AGENT_PHASE=failed; fi
 }
 
@@ -70,13 +71,14 @@ agent_test_detached() {
   (cd "$WD_DEV_REPO" && PATH="$PATH:$HOME/.local/bin" scripts/auto.sh test --detach) 2>&1 | sed 's/^/    /'
 }
 
-# 수용 테스트를 통과한 뒤 사람의 검수(README «테스트할 것»)
+# 전체 점검을 통과한 뒤 사람의 검수(README «테스트할 것»)
 agent_confirm_review() {
-  say "  수용 테스트: $(grep -E '^통과 ' "$WD_DEV/acceptance-runs/last.txt" | tail -n 1)"
+  say "  전체 점검: $(tail -n 1 "$WD_DEV/check-runs/last.txt")"
   say "  설치하기 전에 사람이 에이전트가 만든 코드를 검수한다:"
   say "    - 니모닉과 개인 키를 받는 입력, 서명 기능이 없는지"
   say "    - 와치독 월렛이 스스로 외부 서비스에 연결하는 코드가 없는지(prd/01 3.8절 저장소 검사 6)"
   say "    - 화면을 직접 봤는지"
+  say "    - testnet4에서 내 하드월렛으로 리허설했는지(docs/testnet4-리허설.md)"
   ask_word "검수를 마쳤으면 «검수했다»라고 입력한다:" "검수했다" || die "검수를 마친 뒤 다시 실행한다."
 }
 

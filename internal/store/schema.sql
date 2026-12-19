@@ -2,7 +2,7 @@ CREATE TABLE meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
--- 행: schema_version='1', network='regtest'|'testnet4'|'mainnet', created_at
+-- 행: schema_version='1', network='testnet4'|'mainnet', created_at
 
 CREATE TABLE auth_password (
   id            INTEGER PRIMARY KEY CHECK (id = 1),

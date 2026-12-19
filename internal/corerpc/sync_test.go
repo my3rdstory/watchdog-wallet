@@ -99,9 +99,9 @@ func TestGetDescriptorActivity(t *testing.T) {
 	objs := []ScanObject{{Desc: "d", Range: [2]int{0, 9}}}
 
 	resp = `{"result":{"activity":[
-	 {"type":"receive","amount":0.00100000,"blockhash":"bb","height":105,"txid":"t1","vout":2,"output_spk":{"address":"bcrt1qa","hex":"00"}},
-	 {"type":"spend","amount":1.5,"blockhash":"cc","height":106,"prevout_txid":"t1","prevout_vout":2,"spend_txid":"t2","spend_vin":1,"prevout_spk":{"address":"bcrt1qa"}},
-	 {"type":"receive","amount":0.00000001,"txid":"t3","vout":0,"output_spk":{"address":"bcrt1qb"}}
+	 {"type":"receive","amount":0.00100000,"blockhash":"bb","height":105,"txid":"t1","vout":2,"output_spk":{"address":"tb1qa","hex":"00"}},
+	 {"type":"spend","amount":1.5,"blockhash":"cc","height":106,"prevout_txid":"t1","prevout_vout":2,"spend_txid":"t2","spend_vin":1,"prevout_spk":{"address":"tb1qa"}},
+	 {"type":"receive","amount":0.00000001,"txid":"t3","vout":0,"output_spk":{"address":"tb1qb"}}
 	]},"error":null,"id":1}`
 	evs, err := c.GetDescriptorActivity(ctx, nil, objs, true)
 	if err != nil || len(evs) != 3 {
@@ -112,12 +112,12 @@ func TestGetDescriptorActivity(t *testing.T) {
 	}
 	r := evs[0]
 	if r.Type != "receive" || r.AmountSats != 100000 || r.BlockHash != "bb" || r.Height == nil || *r.Height != 105 ||
-		r.TxID != "t1" || r.Vout != 2 || r.Address != "bcrt1qa" {
+		r.TxID != "t1" || r.Vout != 2 || r.Address != "tb1qa" {
 		t.Fatalf("%+v", r)
 	}
 	s := evs[1]
 	if s.Type != "spend" || s.AmountSats != 150000000 || *s.Height != 106 || s.PrevTxID != "t1" || s.PrevVout != 2 ||
-		s.SpendTxID != "t2" || s.SpendVin != 1 || s.Address != "bcrt1qa" {
+		s.SpendTxID != "t2" || s.SpendVin != 1 || s.Address != "tb1qa" {
 		t.Fatalf("%+v", s)
 	}
 	m := evs[2]

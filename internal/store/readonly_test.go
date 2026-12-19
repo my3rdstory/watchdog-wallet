@@ -9,13 +9,13 @@ import (
 
 func TestOpenReadOnlyVacuumInto(t *testing.T) {
 	dir := t.TempDir()
-	s := open(t, dir, "regtest")
+	s := open(t, dir, "testnet4")
 	defer s.Close()
 	ctx := context.Background()
 	if _, err := InsertAccount(ctx, s.DB(), newAcct("tpub-test-1", "native_segwit"), addrs("e", 10), addrs("i", 10)); err != nil {
 		t.Fatal(err)
 	}
-	ro, err := OpenReadOnly(filepath.Join(dir, DBFileName), "regtest")
+	ro, err := OpenReadOnly(filepath.Join(dir, DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestOpenReadOnlyVacuumInto(t *testing.T) {
 	if err := VacuumInto(ctx, ro, dest); err != nil {
 		t.Fatal(err)
 	}
-	cp, err := OpenReadOnly(dest, "regtest")
+	cp, err := OpenReadOnly(dest, "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,24 +43,24 @@ func TestOpenReadOnlyRejects(t *testing.T) {
 	if err := os.WriteFile(p, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if db, err := OpenReadOnly(p, "regtest"); err == nil {
+	if db, err := OpenReadOnly(p, "testnet4"); err == nil {
 		db.Close()
 		t.Fatal("빈 파일을 받았다")
 	}
 	if fi, _ := os.Stat(p); fi.Size() != 0 {
 		t.Fatal("파일이 바뀌었다")
 	}
-	if db, err := OpenReadOnly(filepath.Join(dir, "없음.db"), "regtest"); err == nil {
+	if db, err := OpenReadOnly(filepath.Join(dir, "없음.db"), "testnet4"); err == nil {
 		db.Close()
 		t.Fatal("없는 파일을 받았다")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "없음.db")); err == nil {
 		t.Fatal("파일을 만들었다")
 	}
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	s.Close()
 	q := filepath.Join(filepath.Dir(s.path), DBFileName)
-	if db, err := OpenReadOnly(q, "testnet4"); err == nil {
+	if db, err := OpenReadOnly(q, "mainnet"); err == nil {
 		db.Close()
 		t.Fatal("다른 네트워크를 받았다")
 	}
@@ -68,13 +68,13 @@ func TestOpenReadOnlyRejects(t *testing.T) {
 
 func TestPrepareBackupCopyWAL(t *testing.T) {
 	dir := t.TempDir()
-	s := open(t, dir, "regtest")
+	s := open(t, dir, "testnet4")
 	defer s.Close()
 	ctx := context.Background()
 	if _, err := InsertAccount(ctx, s.DB(), newAcct("tpub-test-1", "native_segwit"), addrs("e", 10), addrs("i", 10)); err != nil {
 		t.Fatal(err)
 	}
-	ro, err := OpenReadOnly(filepath.Join(dir, DBFileName), "regtest")
+	ro, err := OpenReadOnly(filepath.Join(dir, DBFileName), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestPrepareBackupCopyWAL(t *testing.T) {
 	if err := VacuumInto(ctx, ro, dest); err != nil {
 		t.Fatal(err)
 	}
-	cp, err := OpenReadOnly(dest, "regtest")
+	cp, err := OpenReadOnly(dest, "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestPrepareBackupCopyWAL(t *testing.T) {
 	}
 	os.Remove(dest + "-wal")
 	os.Remove(dest + "-shm")
-	list, err := PrepareBackupCopy(ctx, dest, "regtest")
+	list, err := PrepareBackupCopy(ctx, dest, "testnet4")
 	if err != nil || len(list) != 1 {
 		t.Fatalf("%v %d", err, len(list))
 	}
@@ -113,13 +113,13 @@ func TestPrepareBackupCopyWAL(t *testing.T) {
 
 func TestOpenReadOnlyBadSchemaVersion(t *testing.T) {
 	dir := t.TempDir()
-	s := open(t, dir, "regtest")
+	s := open(t, dir, "testnet4")
 	if _, err := s.DB().Exec(`UPDATE meta SET value='2' WHERE key='schema_version'`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
 	want := `DB의 schema_version이 "2"이다. 이 판은 "1"만 안다`
-	db, err := OpenReadOnly(filepath.Join(dir, DBFileName), "regtest")
+	db, err := OpenReadOnly(filepath.Join(dir, DBFileName), "testnet4")
 	if err == nil {
 		db.Close()
 		t.Fatal("schema_version 2를 받았다")

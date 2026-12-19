@@ -654,7 +654,7 @@ core_foreign_reason() {
       echo "포트 8332나 8333을 이미 다른 프로그램(다른 메인넷 노드로 보인다)이 쓰고 있다"; return 0; fi
     # 인자는 보지 않고 프로세스 이름만 본다.
     if ps -C bitcoind -o pid= >/dev/null 2>&1; then
-      echo "bitcoind 프로세스가 이미 돌고 있다(직접 만들 때 쓰는 regtest 노드라면 멈춘 뒤 다시 실행한다)"; return 0; fi
+      echo "bitcoind 프로세스가 이미 돌고 있다(~/watchdog-testnet4의 testnet4 노드라면 멈춘 뒤 다시 실행한다)"; return 0; fi
     # 장부용 디스크를 따로 붙이면 새 ext4에 lost+found가 있다. 그것만 있는 폴더는 빈 폴더로 본다.
     if [ -d "$CORE_DATADIR" ] && [ -n "$(ls -A "$CORE_DATADIR" 2>/dev/null | grep -v '^lost+found$' || true)" ]; then
       echo "$CORE_DATADIR 에 이미 데이터가 있다"; return 0; fi
@@ -892,7 +892,7 @@ prepare_wallet() {
   case "$WL_NET" in
     mainnet) WL_PORT=8780; WL_HTTPS=443 ;;
     testnet4) WL_PORT=48780; WL_HTTPS=8443 ;;
-    *) die "네트워크는 mainnet이나 testnet4다(regtest는 서비스로 등록하지 않는다): $WL_NET" ;;
+    *) die "네트워크는 mainnet이나 testnet4다: $WL_NET" ;;
   esac
   WL_BIN=$(realpath -- "${ARGS[1]}" 2>/dev/null || true)
   [ -f "$WL_BIN" ] || die "실행 파일이 없다: ${ARGS[1]}"

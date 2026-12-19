@@ -165,10 +165,10 @@ func TestTorAPIStatusAndSettingsPage(t *testing.T) {
 	if strings.Contains(page, "style=") || strings.Contains(page, "<script>") {
 		t.Error("인라인 스타일이나 스크립트")
 	}
-	// 기본 포트와 regtest 이름
+	// 기본 포트와 testnet4 이름
 	e2 := newSeeded(t, nil)
 	p2 := bodyOf(e2.do(req{method: "GET", path: "/settings", token: e2.session()}))
-	if !strings.Contains(p2, "HiddenServiceDir /var/lib/tor/watchdog-wallet-regtest/") || !strings.Contains(p2, "HiddenServicePort 80 127.0.0.1:18780") {
-		t.Error("regtest 두 줄 안내")
+	if !strings.Contains(p2, "HiddenServiceDir /var/lib/tor/watchdog-wallet-testnet4/") || !strings.Contains(p2, "HiddenServicePort 80 127.0.0.1:48780") {
+		t.Error("testnet4 두 줄 안내")
 	}
 }

@@ -42,7 +42,7 @@ var ErrNoRPC = errors.New("먼저 설정에서 RPC를 저장한다")
 type Options struct {
 	DB            *sql.DB
 	Log           *slog.Logger
-	Chain         string        // 이 인스턴스의 코어 chain 값(regtest, main 등)
+	Chain         string        // 이 인스턴스의 코어 chain 값(testnet4, main)
 	BatchBlocks   int           // WATCHDOG_SCAN_BATCH_BLOCKS
 	BatchPause    time.Duration // WATCHDOG_SCAN_BATCH_PAUSE_MS
 	Node          NodeFactory

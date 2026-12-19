@@ -1,6 +1,6 @@
 # INSTALL - 와치독 월렛 설치하고 운영하기
 
-공개 저장소의 와치독 월렛을 메인넷 아카이브 노드에 설치하는 순서다. 늘 지킬 규칙은 `AGENTS.md`(«공통»과 «설치를 돕는 경우»)가 정한다. 이 파일은 단계마다 무엇을 확인하고, 에이전트가 무엇을 하고, 사람이 어디서 멈춰 무엇을 하는지 정한다. 설치할 때는 PRD를 읽지 않고, 수용 테스트를 돌리지 않으며, 코드를 고치지 않는다.
+공개 저장소의 와치독 월렛을 메인넷 아카이브 노드에 설치하는 순서다. 늘 지킬 규칙은 `AGENTS.md`(«공통»과 «설치를 돕는 경우»)가 정한다. 이 파일은 단계마다 무엇을 확인하고, 에이전트가 무엇을 하고, 사람이 어디서 멈춰 무엇을 하는지 정한다. 설치할 때는 PRD를 읽지 않고, 단위 테스트나 전체 점검을 돌리지 않으며, 코드를 고치지 않는다.
 
 대화형 설치 프로그램 `./install.sh`가 I01~I07과 같은 일을 `scripts/setup.sh`로 차례로 한다(`docs/설치-프로그램.md`). 이 파일은 그 일을 단계별로 손으로 하거나 에이전트와 함께 할 때 쓴다.
 
@@ -247,7 +247,7 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
   - HTTPS 주소: `tailscale status --json | jq -r '.Self.DNSName'`(읽히지 않으면 가장 새 `setup-tailscale-*.log`의 `DNSName`)의 끝 점을 뺀 이름으로 `https://<이름>/`.
   - RPC 호스트 `127.0.0.1`, 포트 `8332`, 사용자 `watchdog`, 비밀번호 파일 `~/.config/watchdog-wallet/rpc-mainnet.pass`(위치만).
 - **사람이 멈추는 곳**:
-  1. 노트북 브라우저로 HTTPS 주소를 열어 첫 앱 비밀번호(12자 이상)를 사람이 직접 정하고 로그인한다. 이 비밀번호는 대화에 넣지 않는다. 직접 만들 때 쓰는 regtest 개발 인스턴스에 쓰는 고정 비밀번호를 여기에 쓰지 않는다.
+  1. 노트북 브라우저로 HTTPS 주소를 열어 첫 앱 비밀번호(12자 이상)를 사람이 직접 정하고 로그인한다. 이 비밀번호는 대화에 넣지 않는다. 직접 만들 때 쓰는 testnet4 개발 인스턴스의 고정 비밀번호를 여기에 쓰지 않는다.
   2. 설정 화면에 RPC 값을 넣는다. 비밀번호는 에이전트 밖의 터미널에서 `cat ~/.config/watchdog-wallet/rpc-mainnet.pass`로 읽어 브라우저에 붙여 넣는다.
   3. 노드 상태 화면에서 체인 `main`, 블록 수, 코어 판을 본다.
   4. 휴대전화 브라우저로 같은 주소를 열어 홈 화면에 설치하고 로그인한다.
@@ -292,8 +292,8 @@ sudo ~/watchdog-install/setup.sh core ~/watchdog-install/core/<판>/bitcoin-<판
 - **에이전트가 할 일**:
   1. `systemctl is-active bitcoind watchdog-wallet@mainnet tailscaled`, `journalctl -u watchdog-wallet@mainnet -n 50 --no-pager` (읽히지 않으면 가장 새 `setup-wallet-*.log`의 저널 줄), `df -h / /var/lib/bitcoind`, `free -h`, `uptime`, `bitcoin-cli getblockchaininfo | jq '{chain, blocks, headers, initialblockdownload}'`.
   2. `test -f /var/run/reboot-required && echo 재부팅 필요`의 출력을 보인다.
-  3. `ss -ltnH 'sport = :18443'`에 줄이 있으면 직접 만들 때 쓰는 regtest 노드가 돌고 있는 것이다. 멈추지 않고, 사람이 실행할 명령 `bitcoin-cli -regtest -datadir=$HOME/watchdog-dev/regtest stop`을 보인다.
-- **사람이 멈추는 곳**: 재부팅이 필요하면 사람이 `sudo reboot`을 실행하고, 다시 접속해 «재부팅했어»라고 말한다. regtest 노드는 서비스가 아니라 재부팅 뒤 꺼져 있다.
+  3. `ss -ltnH 'sport = :48332'`에 줄이 있으면 testnet4 노드(`~/watchdog-testnet4`, 리허설과 직접 만들기가 같이 쓴다)가 돌고 있는 것이다. 멈추지 않고, 재부팅 전에 멈추려면 사람이 실행할 명령 `bitcoin-cli -testnet4 -datadir=$HOME/watchdog-testnet4 stop`을 보인다(사용자 서비스로 돌면 `systemctl --user stop watchdog-bitcoind-testnet4`).
+- **사람이 멈추는 곳**: 재부팅이 필요하면 사람이 `sudo reboot`을 실행하고, 다시 접속해 «재부팅했어»라고 말한다. testnet4 노드는 설치 프로그램이 만들었으면 사용자 서비스 `watchdog-bitcoind-testnet4`로 재부팅 뒤 스스로 뜨고, 1절대로 손으로 만들었으면 재부팅 뒤 꺼져 있어 `docs/testnet4-리허설.md` 1절의 명령으로 다시 띄운다.
 - **끝 확인**: `systemctl is-active bitcoind watchdog-wallet@mainnet`이 `active` 두 줄, `/healthz`가 `200`.
 
 ## O3 코어 새 판

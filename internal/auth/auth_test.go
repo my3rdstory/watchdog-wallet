@@ -158,7 +158,7 @@ func TestRetryAfterSeconds(t *testing.T) {
 
 func openDB(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := store.Open(filepath.Join(t.TempDir(), "w.db"), "regtest")
+	s, err := store.Open(filepath.Join(t.TempDir(), "w.db"), "testnet4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestPasswordStore(t *testing.T) {
 }
 
 func TestCookieName(t *testing.T) {
-	if CookieName("regtest") != "watchdog_session_regtest" {
+	if CookieName("testnet4") != "watchdog_session_testnet4" {
 		t.Fatal("쿠키 이름")
 	}
 }

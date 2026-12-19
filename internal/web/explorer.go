@@ -8,7 +8,7 @@ import (
 var txidRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // explorerTxURL은 거래 ID를 mempool.space에서 여는 주소다(PRD 5.4절). 메인넷과 testnet4만 링크를 두고,
-// regtest나 거래 ID 꼴이 아닌 값은 빈 값이다. 누르면 mempool.space가 그 거래 ID와 접속 IP를 보게 된다.
+// 그 밖의 네트워크나 거래 ID 꼴이 아닌 값은 빈 값이다. 누르면 mempool.space가 그 거래 ID와 접속 IP를 보게 된다.
 func explorerTxURL(network, txid string) string {
 	if !txidRe.MatchString(txid) {
 		return ""

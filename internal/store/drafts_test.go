@@ -8,7 +8,7 @@ import (
 
 func draftFixture(t *testing.T) (*Store, int64) {
 	t.Helper()
-	s := open(t, t.TempDir(), "regtest")
+	s := open(t, t.TempDir(), "testnet4")
 	t.Cleanup(func() { s.Close() })
 	id, err := InsertAccount(context.Background(), s.DB(), newAcct("tpub-draft", "native_segwit"), addrs("e", 10), addrs("i", 10))
 	if err != nil {

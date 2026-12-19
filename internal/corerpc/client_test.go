@@ -44,7 +44,7 @@ func TestRequestShapeAndAuth(t *testing.T) {
 		auth = r.Header.Get("Authorization")
 		path, method = r.URL.Path, r.Method
 		json.NewDecoder(r.Body).Decode(&got)
-		w.Write([]byte(`{"result":{"chain":"regtest","blocks":9007199254740993,"headers":5,"verificationprogress":0.12345678901234567,"initialblockdownload":false,"pruned":false},"error":null,"id":1}`))
+		w.Write([]byte(`{"result":{"chain":"testnet4","blocks":9007199254740993,"headers":5,"verificationprogress":0.12345678901234567,"initialblockdownload":false,"pruned":false},"error":null,"id":1}`))
 	}, "alice", "s3cret")
 	info, err := c.GetBlockchainInfo(context.Background())
 	if err != nil {

@@ -63,7 +63,7 @@ func TestDefaults(t *testing.T) {
 		port int
 		rpc  int
 		core string
-	}{"regtest": {18780, 18443, "regtest"}, "testnet4": {48780, 48332, "testnet4"}, "mainnet": {8780, 8332, "main"}}
+	}{"testnet4": {48780, 48332, "testnet4"}, "mainnet": {8780, 8332, "main"}}
 	for n, w := range want {
 		c, err := Load(env(map[string]string{"WATCHDOG_NETWORK": n, "HOME": fakeHome}))
 		if err != nil {
@@ -85,7 +85,7 @@ func TestDefaults(t *testing.T) {
 
 func TestRelativeDataDir(t *testing.T) {
 	t.Chdir(t.TempDir())
-	c, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest", "WATCHDOG_DATA_DIR": "rel/dir"}))
+	c, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "testnet4", "WATCHDOG_DATA_DIR": "rel/dir"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,14 +126,14 @@ func TestEnvFile(t *testing.T) {
 
 func TestEnvFileRejects(t *testing.T) {
 	base := func(dir string) map[string]string {
-		return map[string]string{"WATCHDOG_NETWORK": "regtest", "WATCHDOG_DATA_DIR": dir}
+		return map[string]string{"WATCHDOG_NETWORK": "testnet4", "WATCHDOG_DATA_DIR": dir}
 	}
 	for content, sub := range map[string]string{
-		"WATCHDOG_NETWORK=regtest\n": "환경 변수로만",
-		"WATCHDOG_DATA_DIR=/tmp/x\n": "환경 변수로만",
-		"\n\nnoequals\n":             "3번째 줄",
-		"WATCHDOG_UNKNOWN=1\n":       "WATCHDOG_UNKNOWN",
-		"=5\n":                       "이름=값",
+		"WATCHDOG_NETWORK=testnet4\n": "환경 변수로만",
+		"WATCHDOG_DATA_DIR=/tmp/x\n":  "환경 변수로만",
+		"\n\nnoequals\n":              "3번째 줄",
+		"WATCHDOG_UNKNOWN=1\n":        "WATCHDOG_UNKNOWN",
+		"=5\n":                        "이름=값",
 	} {
 		dir := t.TempDir()
 		writeEnv(t, dir, content)
@@ -157,9 +157,9 @@ func TestFormatErrors(t *testing.T) {
 		{"WATCHDOG_LOG_LEVEL", "warn"},
 	}
 	for _, c := range cases {
-		wantErr(t, map[string]string{"WATCHDOG_NETWORK": "regtest", c.k: c.v}, c.k)
+		wantErr(t, map[string]string{"WATCHDOG_NETWORK": "testnet4", c.k: c.v}, c.k)
 	}
-	wantErr(t, map[string]string{"WATCHDOG_NETWORK": "regtest", "WATCHDOG_PORT": "abc"}, `"abc"`)
+	wantErr(t, map[string]string{"WATCHDOG_NETWORK": "testnet4", "WATCHDOG_PORT": "abc"}, `"abc"`)
 }
 
 func TestTrustedOrigins(t *testing.T) {
@@ -179,11 +179,9 @@ func TestTestOnlyValues(t *testing.T) {
 		"WATCHDOG_SCAN_BATCH_PAUSE_MS": "200",
 	}
 	for k, v := range vals {
-		for _, n := range []string{"mainnet", "testnet4"} {
-			wantErr(t, map[string]string{"WATCHDOG_NETWORK": n, k: v}, k)
-		}
-		if _, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest", k: v})); err != nil {
-			t.Errorf("regtest %s: %v", k, err)
+		wantErr(t, map[string]string{"WATCHDOG_NETWORK": "mainnet", k: v}, k)
+		if _, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "testnet4", k: v})); err != nil {
+			t.Errorf("testnet4 %s: %v", k, err)
 		}
 	}
 	// 기본값과 같은 값은 어디서나 받는다.
@@ -191,7 +189,7 @@ func TestTestOnlyValues(t *testing.T) {
 		"WATCHDOG_SCAN_BATCH_PAUSE_MS": "0"})); err != nil {
 		t.Error(err)
 	}
-	c, _ := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest",
+	c, _ := Load(env(map[string]string{"WATCHDOG_NETWORK": "testnet4",
 		"WATCHDOG_COOKIE_SECURE": "0"}))
 	if c.CookieSecure {
 		t.Errorf("%+v", c)
@@ -254,12 +252,12 @@ func TestDataDirInsideRepo(t *testing.T) {
 }
 
 func TestLimitsAccepted(t *testing.T) {
-	c, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest",
+	c, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "testnet4",
 		"WATCHDOG_SYNC_INTERVAL": "86401", "WATCHDOG_SCAN_BATCH_PAUSE_MS": "60001"}))
 	if err != nil || c.SyncInterval != 86401*time.Second || c.ScanBatchPauseMs != 60001 {
 		t.Fatalf("%v %+v", err, c)
 	}
-	c, err = Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest",
+	c, err = Load(env(map[string]string{"WATCHDOG_NETWORK": "testnet4",
 		"WATCHDOG_SYNC_INTERVAL": "9223372036"}))
 	if err != nil || c.SyncInterval <= 0 {
 		t.Fatalf("%v %+v", err, c)
@@ -295,12 +293,12 @@ func TestTrustedOriginsHostRejected(t *testing.T) {
 		t.Fatalf("존 붙은 출처의 글자가 다르다: %q", zoned)
 	}
 	for _, o := range []string{origin("https", "[::ffff:192.0.2.1]", ""), zoned, origin("https", "[::ffff:192.0.2.1]:8443", "")} {
-		_, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest", "WATCHDOG_TRUSTED_ORIGINS": origin("https", "a.b", "") + "," + o}))
+		_, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "testnet4", "WATCHDOG_TRUSTED_ORIGINS": origin("https", "a.b", "") + "," + o}))
 		if err == nil || !strings.HasPrefix(err.Error(), "WATCHDOG_TRUSTED_ORIGINS의 항목") || !strings.HasSuffix(err.Error(), ": "+strconv.Quote(o)) {
 			t.Errorf("%s: %v", o, err)
 		}
 	}
-	c, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "regtest",
+	c, err := Load(env(map[string]string{"WATCHDOG_NETWORK": "testnet4",
 		"WATCHDOG_TRUSTED_ORIGINS": origin("https", "[2001:db8::1]:8443", "") + "," + origin("http", "abcdefghij.onion", "")}))
 	if err != nil || len(c.TrustedOrigins) != 2 {
 		t.Errorf("%v %v", c, err)

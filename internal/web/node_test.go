@@ -43,7 +43,7 @@ type fakeCore struct {
 
 func newFakeCore(t *testing.T) *fakeCore {
 	f := &fakeCore{
-		calls: map[string]int{}, chain: "regtest", blocks: 250, version: 320100,
+		calls: map[string]int{}, chain: "testnet4", blocks: 250, version: 320100,
 		index: `{"basic block filter index":{"synced":true,"best_block_height":250}}`,
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
@@ -208,13 +208,13 @@ func TestRPCPostRejections(t *testing.T) {
 	r = e.post(rpcValues("127.0.0.1", f.port(), fakeUser, fakePass))
 	b = bodyOf(r)
 	wantStatus(t, "chain main", r, 400)
-	if !strings.Contains(b, "노드의 chain이 main이다. 이 인스턴스는 regtest다") {
+	if !strings.Contains(b, "노드의 chain이 main이다. 이 인스턴스는 testnet4다") {
 		t.Fatalf("chain 문구: %s", b)
 	}
 	e.wantNotSaved(t)
 
 	f.mu.Lock()
-	f.chain = "regtest"
+	f.chain = "testnet4"
 	f.mu.Unlock()
 	for name, v := range map[string]url.Values{
 		"비밀번호 없음":   rpcValues("127.0.0.1", f.port(), fakeUser, ""),
@@ -340,7 +340,7 @@ func TestNodeMarkersAndAPI(t *testing.T) {
 
 	wantLocation(t, "저장", e.post(rpcValues("127.0.0.1", f.port(), fakeUser, fakePass)), 303, "/settings")
 	_, page = e.get("/node")
-	for _, want := range []string{`data-node-chain="regtest"`, `data-node-blocks="250"`, `data-node-subversion="/Satoshi:32.1.0/"`} {
+	for _, want := range []string{`data-node-chain="testnet4"`, `data-node-blocks="250"`, `data-node-subversion="/Satoshi:32.1.0/"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("%s 없음", want)
 		}
@@ -350,7 +350,7 @@ func TestNodeMarkersAndAPI(t *testing.T) {
 	}
 	n = e.apiNode(t)
 	bf, _ := n["blockfilterindex"].(map[string]any)
-	if n["configured"] != true || n["reachable"] != true || n["chain"] != "regtest" || n["blocks"] != float64(250) ||
+	if n["configured"] != true || n["reachable"] != true || n["chain"] != "testnet4" || n["blocks"] != float64(250) ||
 		n["headers"] != float64(250) || n["initial_block_download"] != false || n["version"] != float64(320100) ||
 		n["subversion"] != "/Satoshi:32.1.0/" || n["pruned"] != false || n["error"] != nil ||
 		bf["present"] != true || bf["synced"] != true || bf["best_block_height"] != float64(250) {

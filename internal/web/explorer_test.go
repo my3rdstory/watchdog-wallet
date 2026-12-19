@@ -14,7 +14,7 @@ func TestExplorerTxURL(t *testing.T) {
 	for _, c := range []struct{ net, txid, want string }{
 		{"mainnet", id, "https://mempool.space/tx/" + id},
 		{"testnet4", id, "https://mempool.space/testnet4/tx/" + id},
-		{"regtest", id, ""},
+		{"signet", id, ""},
 		{"mainnet", "tx1", ""},
 		{"mainnet", strings.ToUpper(id), ""},
 		{"mainnet", id + `"><script>`, ""},
@@ -25,7 +25,7 @@ func TestExplorerTxURL(t *testing.T) {
 	}
 }
 
-// 거래 ID 조각은 메인넷과 testnet4에서 새 탭 링크이고, regtest에서는 글자만이다.
+// 거래 ID 조각은 메인넷과 testnet4에서 새 탭 링크이고, 그 밖의 네트워크 이름에서는 글자만이다.
 func TestTxidPartial(t *testing.T) {
 	id := strings.Repeat("0f", 32)
 	render := func(network string) string {
@@ -46,7 +46,7 @@ func TestTxidPartial(t *testing.T) {
 	if !strings.Contains(render("mainnet"), `href="https://mempool.space/tx/`+id+`"`) {
 		t.Error("메인넷 링크가 틀리다")
 	}
-	if got := render("regtest"); got != `<code>`+id+`</code>` {
-		t.Errorf("regtest는 글자만: %s", got)
+	if got := render("signet"); got != `<code>`+id+`</code>` {
+		t.Errorf("그 밖의 네트워크는 글자만: %s", got)
 	}
 }

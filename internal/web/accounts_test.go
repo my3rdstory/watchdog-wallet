@@ -74,7 +74,7 @@ type acctCore struct {
 
 func newAcctCore(t *testing.T) *acctCore {
 	c := &acctCore{}
-	c.fakeCore = &fakeCore{calls: map[string]int{}, chain: "regtest", blocks: 250, version: 320100,
+	c.fakeCore = &fakeCore{calls: map[string]int{}, chain: "testnet4", blocks: 250, version: 320100,
 		index: `{"basic block filter index":{"synced":true,"best_block_height":250}}`}
 	c.srv = httptest.NewServer(http.HandlerFunc(c.serve2))
 	t.Cleanup(c.srv.Close)
@@ -309,7 +309,7 @@ func TestAccountNewForm(t *testing.T) {
 	if strings.Contains(b, `id="form-error"`) {
 		t.Error("오류가 없는데 form-error가 있다")
 	}
-	// 파생 경로 칸은 0번 계정 기본값으로 시작한다(regtest 코인 번호 1).
+	// 파생 경로 칸은 0번 계정 기본값으로 시작한다(testnet4 코인 번호 1).
 	if !strings.Contains(b, `name="path" value="84h/1h/0h"`) || !strings.Contains(b, `data-coin="1"`) {
 		t.Error("파생 경로 기본값이 없다")
 	}
@@ -322,7 +322,7 @@ func TestDefaultPath(t *testing.T) {
 		{account.Legacy, "mainnet", "44h/0h/0h"},
 		{account.NativeSegwit, "testnet4", "84h/1h/0h"},
 		{account.Legacy, "testnet4", "44h/1h/0h"},
-		{account.NativeSegwit, "regtest", "84h/1h/0h"},
+		{account.NativeSegwit, "testnet4", "84h/1h/0h"},
 	} {
 		if got := defaultPath(c.st, c.net); got != c.want {
 			t.Errorf("defaultPath(%s, %s) = %s, 기대 %s", c.st, c.net, got, c.want)
@@ -388,7 +388,7 @@ func TestAccountRejections(t *testing.T) {
 		want string
 	}
 	for _, x := range []c{
-		{"xpub 네트워크", func(f url.Values) { f.Set("xpub", extKey(verXpubHex, 3, hard)) }, "이 네트워크(regtest)의 확장 공개 키가 아니다"},
+		{"xpub 네트워크", func(f url.Values) { f.Set("xpub", extKey(verXpubHex, 3, hard)) }, "이 네트워크(testnet4)의 확장 공개 키가 아니다"},
 		{"vpub를 legacy로", func(f url.Values) { f.Set("xpub", extKey(verVpubHex, 3, hard)); f.Set("script_type", "legacy") }, "vpub는 네이티브 세그윗 계정에만 쓴다"},
 		{"upub를 native로", func(f url.Values) { f.Set("xpub", extKey(verUpubHex, 3, hard)) }, "upub는 네스티드 세그윗 계정에만 쓴다"},
 		{"형식 아님", func(f url.Values) { f.Set("xpub", "tpubnotakey") }, "확장 공개 키 형식이 아니다"},
@@ -750,7 +750,7 @@ func TestBodyLimitDeleteAndLogout(t *testing.T) {
 	rq.Host = testHost
 	rq.ContentLength = -1
 	rq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rq.AddCookie(&http.Cookie{Name: "watchdog_session_regtest", Value: e.tok})
+	rq.AddCookie(&http.Cookie{Name: "watchdog_session_testnet4", Value: e.tok})
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, rq)
 	if rec.Code != 413 || e.count(t) != 1 {
